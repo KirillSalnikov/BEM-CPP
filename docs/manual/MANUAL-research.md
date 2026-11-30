@@ -26,10 +26,7 @@ BDM1-решатель. Историческое руководство сохр�
 
 # Простой интерфейс: метод, частица и тип расчёта
 
-Новые команды ветки разработки (16 ноября 2026 г.) работают поверх проверяемых
-решателей. Старые `bem run`, `bem average` и экспертные скрипты сохранены.
-**`bem average` — прежнее численное усреднение по Эйлеровым углам.** Для
-аналитического усреднения через T используйте **`bem solve --task average`**.
+Для аналитического среднего по всем ориентациям используйте `bem solve --task analytic-average`, для численного среднего по углам Эйлера — `bem euler-average`. Подробное описание современных команд, сводки размеров и выходных файлов приведено в [руководстве пользователя](MANUAL.md).
 
 Пошаговый запуск из терминала:
 
@@ -37,7 +34,7 @@ BDM1-решатель. Историческое руководство сохр�
 ./bem wizard
 ```
 
-Команда задаёт вопросы о методе, форме, размере, материале и типе результата,
+Команда спрашивает о задаче, форме, размере и материале, предлагает метод,
 печатает повторяемую командную строку и запускает расчёт. В пакетном режиме:
 
 ```bash
@@ -48,18 +45,18 @@ BDM1-решатель. Историческое руководство сохр�
   --out runs/prism_fixed
 
 # Построить и сохранить полную T, затем аналитически усреднить по SO(3).
-./bem solve --method muller --task average --shape prism \
+./bem solve --method muller --task analytic-average --shape prism \
   --ka 3 --index 1.3116 --wavelength 0.532 --symmetry auto \
   --out runs/prism_T_average
 
 # Экспериментальный Дирак на CPU; те же физические параметры.
-./bem solve --method dirac --task average --shape prism \
+./bem solve --method dirac --task analytic-average --shape prism \
   --ka 3 --index 1.3116 --wavelength 0.532 \
   --out runs/dirac_T_average
 ```
 
-`--task tmatrix` сохраняет T без свёртки SO(3). `--task fixed` не строит T.
-`--task average` сохраняет и T, и все 16 усреднённых элементов Мюллера.
+`--task tmatrix` сохраняет T-матрицу без свёртки SO(3). `--task fixed` решает задачу для двух поляризаций.
+`--task analytic-average` сохраняет T-матрицу и все 16 усреднённых элементов Мюллера.
 `--ntheta 181` задаёт выходные углы рассеяния 0…180°, не число ориентаций.
 Только режим `fixed` принимает `--orientation ALPHA BETA GAMMA`.
 
@@ -106,8 +103,8 @@ FMM, FFT, плотное хранение, GMRES и предобуславлив
 по вершинам, соответствует другому aspect: **1.6495721976846451**. Поэтому:
 
 ```bash
-./bem solve --method muller --task average --shape prism \
-  --ka 20 --aspect 1.6495721976846451 --index 1.3116 \
+./bem solve --method muller --task analytic-average --shape sciice-column \
+  --ka 20 --index 1.3116 \
   --wavelength .532 --dry-run
 ```
 
@@ -117,7 +114,7 @@ FMM, FFT, плотное хранение, GMRES и предобуславлив
 
 ```bash
 # Bullet: длина призматической части 2, диаметр по вершинам 1.
-./bem solve --method muller --task average --particle 2 2 1 \
+./bem solve --method muller --task analytic-average --particle 2 2 1 \
   --ka 3 --symmetry auto --out runs/bullet
 
 # Собственная поверхность. ref здесь задаёт дальнейшее измельчение.
@@ -183,7 +180,7 @@ C6 — вращения вокруг z; C6v добавляет вертикал�
 
 ```bash
 # Показать параметры и точную команду, без сборки и расчёта.
-./bem solve --method dirac --task average --ka 20 --ram-gib 40 --dry-run
+./bem solve --method dirac --task analytic-average --ka 20 --ram-gib 40 --dry-run --verbose
 
 # Возобновить по сохранённой конфигурации и проверенным столбцам.
 ./bem continue runs/dirac_T_average
@@ -395,8 +392,8 @@ T/kernel остаются на диске: страницы освобождаю
 План без запуска длительного расчёта:
 
 ```bash
-./bem solve --method dirac --task average --shape prism --ka 80 --ref 7 \
-  --aspect 1.6495721976846451 --index 1.3116 --wavelength 0.532 \
+./bem solve --method dirac --task analytic-average --shape sciice-column --ka 80 --ref 7 \
+  --index 1.3116 --wavelength 0.532 \
   --dirac-preconditioner panel --batch-size 1 --ram-gib 48 --dry-run
 ```
 
@@ -746,7 +743,7 @@ python3 scripts/tmatrix_so3_mstm.py \
 ```
 
 Её профили описаны в [quality_profiles](../quality_profiles.md).
-Это отдельный маршрут; один расчёт плоской волны не строит T.
+Это отдельный маршрут; один расчёт плоской волны решает задачу для двух поляризаций.
 
 # Большая T: запуск, память и продолжение
 

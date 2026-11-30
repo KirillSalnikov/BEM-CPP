@@ -107,13 +107,31 @@
 \setcounter{tocdepth}{1}
 \tableofcontents
 }
-Это руководство к release \nolinkurl{1.1.0}. Начните с таблицы, выберите
-измеряемую величину, затем откройте главу своего метода. В каждой главе
-приведены уравнение, сборка и команда расчёта.
-\href{../formulas.html}{Формулы с фрагментами исходников} можно открыть
-локально в браузере. \href{MANUAL-research.md}{Исследовательский том}
-сохраняет графики сходимости по сетке, порядку T-матрицы, форме и
+Это руководство к release \nolinkurl{1.1.0}. Для первого запуска
+выполните пример со сферой. Таблица ниже поможет выбрать метод для
+столбика SciIce. В каждой главе приведены уравнение, сборка и команда
+расчёта. \href{../formulas.html}{Формулы с фрагментами исходников} можно
+открыть локально в браузере. \href{MANUAL-research.md}{Исследовательский
+том} сохраняет графики сходимости по сетке, порядку T-матрицы, форме и
 размеру, а также сравнение с MBS-fast.
+
+\textbf{Первый расчёт.} Для первого расчёта нужны Python 3.10+, g++ с
+OpenMP, make и gfortran. Из корня репозитория установите зависимости и
+рассчитайте сферу на CPU.
+
+\begin{verbatim}
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r config/requirements/analysis.txt
+./bem solve --method dirac --shape sphere --ka 1 --task analytic-average --out runs/first-sphere
+\end{verbatim}
+
+Таблица \nolinkurl{runs/first-sphere/result/mueller.csv} содержит угол
+рассеяния \nolinkurl{theta_deg} и элементы
+\nolinkurl{M11}\ldots{}\nolinkurl{M44}. Первая строка данных
+соответствует рассеянию вперёд (0°), последняя --- назад (180°). Сама
+T-матрица сохраняется в \nolinkurl{result/tmatrix.npy} внутри каталога
+запуска.
 
 \textbf{Как выбрать метод.} Для одной ориентации нужны поля двух
 поляризаций. Для многократного использования полной диаграммы,
@@ -180,36 +198,34 @@ ref6 по 16 элементам на 181 полярном угле и трёх �
 \href{../../reference/v1.1.0/ka10_four_plane_waves.json}{Таблица
 результатов}
 
-\textbf{Общая установка.} Из корня исходников выполните команды ниже.
-Python 3.10+, NumPy и SciPy 1.15+ нужны драйверам, GCC с OpenMP ---
-нативным ядрам, gfortran --- аналитическому усреднению. Для GPU
-требуется CUDA с совместимым системным драйвером. Сборка ниже показана
-для GCC 12 и RTX 3090 Ti (sm86). Автосборка GPU учитывает переменные
-CXX, CUDA\_HOME и ARCH. При смене CUDA или архитектуры используйте
-чистый каталог сборки. Для Blackwell используйте
-\href{../INSTALL_RTX50.md}{инструкцию RTX 50}.
-
-\begin{verbatim}
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r config/requirements/analysis.txt
-./bem methods
-./bem wizard
-\end{verbatim}
+\textbf{Пошаговый выбор.} В терминале запустите
+\nolinkurl{./bem wizard --dry-run}. Сначала выберите задачу, затем
+введите форму, размер, материал и длину волны. Для призмы произвольных
+пропорций мастер спросит аспект, для фиксированного падения --- углы
+Эйлера. Мастер предлагает Дирака для поддерживаемой формы при отсутствии
+CUDA, а при доступной CUDA --- для сферы и призм с \(ka\le20\), если
+помещается выбранная конфигурация. Для остальных поддерживаемых задач на
+GPU предлагает Мюллера. Метод можно задать явно. Запуск без
+\nolinkurl{--dry-run} выполняет расчёт. В пакетных командах
+\nolinkurl{bem solve} по умолчанию использует Мюллера. Для GPU нужны
+совместимые драйвер NVIDIA, CUDA Toolkit и компилятор C++.
 
 \textbf{Что ввести.} Внешняя среда имеет показатель 1,
 \(k=2\pi/\lambda\), \(a=(3V/4\pi)^{1/3}\), \(ka=2\pi a/\lambda\). Размер
 в этом интерфейсе задаётся по объёму. Ширина \(D_f\) измеряется между
 противоположными гранями. Пресет призмы по умолчанию имеет
-\(H/D_f=10/7\). Для сравнения со столбиком SciIce задайте его аспект
-явно.
+\(H/D_f=10/7\). Готовая форма \nolinkurl{--shape sciice-column}
+фиксирует \(H/D_f=1.6495721976846451\). Для изменения пропорций
+используйте \nolinkurl{--shape prism --aspect} с нужным отношением.
 
 \textbf{Справочник общей команды.}
 
-\nolinkurl{./bem solve --help} показывает синтаксис. С
-\nolinkurl{--dry-run} выводятся разрешённые значения параметров, команда
-рабочего процесса и переменные окружения. Внутренние переменные BEM из
-старых экспериментов очищаются при запуске через этот интерфейс.
+\nolinkurl{./bem solve --help} показывает синтаксис. Флаг
+\nolinkurl{--dry-run} показывает геометрию в мкм, метод и устройство,
+сетку, порядок мод для T-матрицы, бюджет ОЗУ, оценку места на диске и
+каталог. Добавьте \nolinkurl{--verbose} для полного плана JSON, команды
+и окружения. Внутренние переменные BEM из старых экспериментов очищаются
+при запуске через этот интерфейс.
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
@@ -226,14 +242,16 @@ python3 -m pip install -r config/requirements/analysis.txt
 \endlastfoot
 \nolinkurl{--method}, \nolinkurl{--task} & muller по умолчанию, также
 dirac или pmchwt. fixed по умолчанию, tmatrix сохраняет T-матрицу,
-average дополнительно сохраняет аналитическое среднее. \\
+analytic-average дополнительно сохраняет аналитическое среднее по SO(3).
+Старое имя задачи average также поддерживается. \\
 \nolinkurl{--ka}, \nolinkurl{--radius} & Обязателен один положительный
 размер. Радиус равновеликой сферы в мкм. \\
 \nolinkurl{--wavelength}, \nolinkurl{--index} & По умолчанию 0.532 мкм и
 1.3116. Пассивное поглощение задаётся как 1.3116+0.1i. \\
 \nolinkurl{--shape}, \nolinkurl{--aspect} & prism по умолчанию, также
-sphere и tetra. Аспект призмы есть высота / ширина между гранями. Дирак
-принимает sphere и prism. Для тетраэдра в PMCHWT нужен OBJ. \\
+sphere, tetra и sciice-column. Аспект призмы есть высота / ширина между
+гранями. Дирак принимает sphere, prism и sciice-column. Для тетраэдра в
+PMCHWT нужен OBJ. \\
 \nolinkurl{--particle}, \nolinkurl{--particle-file}, \nolinkurl{--obj} &
 Альтернативы встроенной форме. \href{../mbs_particle_shapes.md}{Коды MBS
 и размеры для каждой частицы}, файл описания частицы, либо замкнутый
@@ -291,14 +309,49 @@ complex128, 1 GiB рабочих файлов и дополнительно 2 Gi
 
 В каталоге запуска находятся \nolinkurl{calculation.json} с параметрами,
 \nolinkurl{launch.json} с командой и окружением,
-\nolinkurl{result_summary.json} с состоянием и временем. При average
-сохраняются \nolinkurl{result/tmatrix.npy},
+\nolinkurl{result_summary.json} с состоянием и временем. При
+analytic-average сохраняются \nolinkurl{result/tmatrix.npy},
 \nolinkurl{result/mueller.npz} и \nolinkurl{result/mueller.csv} с углом
 и 16 элементами. Возобновление выполняется командой
 \nolinkurl{./bem continue runs/muller40}. Храните весь каталог с
 контрольными точками. Для проверки установки на свободной совместимой
 карте выполните \nolinkurl{scripts/release_audit.sh --gpu} и
 \nolinkurl{examples/run_small_sphere_mie_check.sh}.
+
+\textbf{Как выбрать усреднение.}
+\nolinkurl{./bem solve --task analytic-average} строит T-матрицу и
+интегрирует по всем поворотам SO(3). Для численного перебора ориентаций
+используйте \nolinkurl{./bem euler-average --help}. Прежние команды
+\nolinkurl{bem solve --task average} и \nolinkurl{bem average} вызывают
+соответственно аналитический и численный алгоритмы.
+
+\textbf{Сводка серии размеров.} Сложите каталоги аналитических расчётов
+одной частицы в общий каталог, например задавая
+\nolinkurl{--out runs/my-series/ka10} и
+\nolinkurl{--out runs/my-series/ka20}. Команда также читает архивные
+серии узлов с \nolinkurl{results.json}, серии прямых решений и готовые
+сетки \nolinkurl{run_tmatrix_multisize}.
+
+\begin{verbatim}
+./bem series runs/my-series > sizes.csv
+\end{verbatim}
+
+Каждая строка CSV содержит размер \nolinkurl{ka}, источник
+\nolinkurl{source} и путь \nolinkurl{mueller_file}. Значения
+\nolinkurl{direct} и \nolinkurl{reused_direct} обозначают прямое
+решение, \nolinkurl{interpolated} --- интерполяцию, \nolinkurl{pending}
+--- ожидаемый результат, \nolinkurl{missing} --- отсутствующий файл. Для
+общего NPZ столбцы \nolinkurl{array} и \nolinkurl{size_index} задают имя
+массива и индекс размера с нуля. В агрегированной сетке массив
+\nolinkurl{mueller_um2_per_sr} содержит сечение в мкм²/ср. Отдельный
+файл проверки содержит безразмерный массив \nolinkurl{direct}.
+
+Столбец \nolinkurl{interpolation_error_pct} заполнен только для размеров
+с независимым сравнением. Это максимум
+\(100|M_{ij}^{interp}-M_{ij}^{direct}|/M_{11}^{direct}\) по углам и
+элементам согласно сохранённому отчёту. Пустая ячейка означает
+отсутствие измерения. Узлы проверки между точками выходной сетки
+включаются отдельными строками.
 
 \hypertarget{ux43cux44eux43bux43bux435ux440.-ux43fux43eux432ux435ux440ux445ux43dux43eux441ux442ux43dux44bux435-ux442ux43eux43aux438-ux43dux430-gpu}{%
 \chapter{1. Мюллер. Поверхностные токи на
@@ -340,8 +393,8 @@ T-матрицы}\label{ux441ux431ux43eux440ux43aux430-ux438-ux440ux430ux441ux44
 \begin{verbatim}
 make -j2 bin/muller_tmatrix_fmm_server bin/tmatrix_so3_mstm \
   CXX=g++-12 CUDA_HOME=/usr ARCH=-arch=sm_86
-./bem solve --method muller --task average --shape prism \
-  --ka 40 --aspect 1.6495721976846451 --index 1.3116 --wavelength .532 \
+./bem solve --method muller --task analytic-average --shape sciice-column \
+  --ka 40 --index 1.3116 --wavelength .532 \
   --ref 6 --L 65 --tol 2e-6 --symmetry d6h --out runs/muller40
 \end{verbatim}
 
@@ -352,8 +405,8 @@ make -j2 bin/muller_tmatrix_fmm_server bin/tmatrix_so3_mstm \
 \nolinkurl{service_assets.json}, геометрия и коэффициенты. При
 соединении сервис сверяет число неизвестных, ref, ka, показатель, аспект
 и квадратуру. Большие наборы коэффициентов поставляются отдельно. План
-старта и фактическое окружение можно сначала получить с
-\nolinkurl{--dry-run}.
+старта и фактическое окружение можно посмотреть с
+\nolinkurl{--dry-run --verbose}.
 
 Для SciIce при ka80/ref7 и L137 имеется 4 552 704 неизвестных.
 Подготовка рабочего процесса заняла 650.84 с. В отдельном
@@ -440,8 +493,8 @@ python3 benchmarks/clifford_dielectric_20261115/build.py \
   --fast-complex --output build/libdirac.so
 python3 benchmarks/clifford_fmm_20261115/build.py --fmm-only --jobs 8
 make bin/tmatrix_so3_mstm
-./bem solve --method dirac --task average --shape prism \
-  --ka 40 --aspect 1.6495721976846451 --index 1.3116 --wavelength .532 \
+./bem solve --method dirac --task analytic-average --shape sciice-column \
+  --ka 40 --index 1.3116 --wavelength .532 \
   --ref 4 --L 65 --tol 1e-8 --backend fmm-sector \
   --dirac-preconditioner full-p1 --threads 32 --ram-gib 48 \
   --symmetry d6h --out runs/dirac40
@@ -492,8 +545,8 @@ Rao--Wilton--Glisson на двух смежных треугольниках. Н
 
 \begin{verbatim}
 make -j2 bin/bem_cuda_fmm CXX=g++-12 CUDA_HOME=/usr ARCH=-arch=sm_86
-./bem solve --method pmchwt --task fixed --shape prism \
-  --ka 20 --aspect 1.6495721976846451 --index 1.3116 --wavelength .532 \
+./bem solve --method pmchwt --task fixed --shape sciice-column \
+  --ka 20 --index 1.3116 --wavelength .532 \
   --orientation 0 45 0 --symmetry none --ntheta 181 --out runs/pmchwt20
 \end{verbatim}
 

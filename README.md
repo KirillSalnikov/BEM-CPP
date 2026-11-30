@@ -4,6 +4,19 @@
 
 Версия в `main` — `1.1.0`. [Руководство](docs/manual/MANUAL.md) · [PDF](docs/manual/MANUAL.pdf) · [Карта формул и кода, HTML для скачивания](docs/formulas.html) · [История изменений](CHANGELOG.md)
 
+## Первый расчёт на CPU
+
+Для первого расчёта нужны Python 3.10+, g++ с OpenMP, make и gfortran. Из корня репозитория установите зависимости и рассчитайте сферу на CPU.
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r config/requirements/analysis.txt
+./bem solve --method dirac --shape sphere --ka 1 --task analytic-average --out runs/first-sphere
+```
+
+Таблица `runs/first-sphere/result/mueller.csv` содержит угол рассеяния `theta_deg` и элементы `M11`…`M44`. Первая строка данных соответствует рассеянию вперёд (0°), последняя — назад (180°). Сама T-матрица сохраняется в `result/tmatrix.npy` внутри каталога запуска.
+
 ## Какой решатель выбрать
 
 Для шестигранного столбика SciIce на Ryzen 9 7950X и RTX 3090 Ti используйте следующие стартовые конфигурации.
@@ -18,27 +31,26 @@
 
 Для фиксированной ориентации на GPU также доступна постановка PMCHWT с базисом RWG. T-матрицу и аналитическое среднее по ориентациям вычисляют решатели Мюллера и Дирака.
 
-## Установка и запуск
+## Расчёт своей частицы
 
-Из корня репозитория установите зависимости в окружение Python. Для Дирака dense нужны C++ и OpenMP, для усреднения — gfortran, для GPU — совместимые CUDA Toolkit, драйвер и host-компилятор.
+Запустите `./bem wizard --dry-run`, чтобы выбрать задачу, форму, размер и материал и увидеть план. Для расчёта запустите `./bem wizard` или повторите выведенную команду без `--dry-run`. Мастер предложит метод с учётом формы, размера и доступности CUDA. При пакетном запуске метод задаётся через `--method`.
+
+| Что получить | Команда или параметр |
+|---|---|
+| Одно направление падения, две поляризации | `bem solve --task fixed` |
+| Сохранённая T-матрица | `bem solve --task tmatrix` |
+| T-матрица и аналитическое среднее по всем ориентациям | `bem solve --task analytic-average` |
+| Численное среднее по сетке углов Эйлера | `bem euler-average --help` |
+
+Для шестигранного столбика SciIce выберите `--shape sciice-column`. Предпросмотр покажет высоту, ширину между гранями и параметры решателя.
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r config/requirements/analysis.txt
-./bem methods
-./bem wizard
+./bem solve --method muller --task analytic-average --shape sciice-column \
+  --ka 40 --index 1.3116 --wavelength .532 --ref 6 --L 65 --tol 2e-6 \
+  --symmetry d6h --out runs/muller40 --dry-run
 ```
 
-Команда `./bem solve --task average` строит T-матрицу и выполняет аналитическое усреднение по ориентациям. Команда `./bem average` выполняет численное усреднение по сетке углов Эйлера. Флаг `--dry-run` сначала покажет сетку, порядок мод, память, фактическую команду и окружение. Уберите его, чтобы начать расчёт. Для свободной ориентации с полным средним указывать углы Эйлера не требуется.
-
-```bash
-./bem solve --method muller --task average --shape prism \
-  --ka 40 --index 1.3116 --wavelength .532 --aspect 1.6495721976846451 \
-  --ref 6 --L 65 --tol 2e-6 --symmetry d6h --out runs/muller40 --dry-run
-```
-
-Команды сборки и запуска для каждой постановки, ограничения по форме и все пользовательские флаги приведены в [руководстве](docs/manual/MANUAL.md). Для подготовленного FFT используется явный `--fft-case`. Для продолжения запустите `./bem continue runs/muller40`.
+Продолжить сохранённый расчёт можно через `./bem continue runs/muller40`. Для серии размеров команда `./bem series runs/my-series > sizes.csv` записывает список результатов с путями к матрицам Мюллера. Параметры сборки, подготовленный FFT, форматы результатов и все пользовательские флаги описаны в [руководстве](docs/manual/MANUAL.md).
 
 ## Проверка и воспроизведение
 

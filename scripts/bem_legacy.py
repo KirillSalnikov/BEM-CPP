@@ -3141,7 +3141,7 @@ def register(subparsers) -> None:
     add_calculation_arguments(run, average=False)
     run.set_defaults(handler=lambda args: command_calculate(args, "run"))
 
-    average = subparsers.add_parser("average", help="Euler-angle orientation average")
+    average = subparsers.add_parser("euler-average", aliases=["average"], help="численное усреднение по углам Эйлера")
     add_calculation_arguments(average, average=True)
     average.set_defaults(handler=lambda args: command_calculate(args, "average"))
 

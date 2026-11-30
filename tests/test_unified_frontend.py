@@ -192,3 +192,59 @@ def test_pmchwt_plan_describes_full_space_even_on_symmetric_geometry():
     assert plan['symmetry_selected'] == 'none'
     for option in ('dirac_preconditioner', 'batch_size', 'global_patches', 'degree'):
         assert plan[option] is None
+
+
+@pytest.mark.parametrize('method,task', [('dirac', 'analytic-average'), ('muller', 'analytic-average'), ('pmchwt', 'fixed')])
+def test_sciice_preset_matches_explicit_geometry(method, task):
+    from bem_cli import SCIICE_ASPECT
+    common = ('--method', method, '--out', 'runs/test-preset')
+    new = resolve(args(*common, '--task', task, '--shape', 'sciice-column'))
+    old = resolve(args(*common, '--task', 'average' if task == 'analytic-average' else task,
+                       '--shape', 'prism', '--aspect', str(SCIICE_ASPECT)))
+    # Resolve available RAM independently of other processes on this host.
+    new['ram_budget_gib'] = old['ram_budget_gib']
+    assert command(new) == command(old)
+    assert new['shape_preset'] == 'sciice-column'
+    with pytest.raises(ValueError, match='аспект'):
+        resolve(args('--shape', 'sciice-column', '--aspect', '1'))
+
+
+def test_sphere_wizard_only_asks_relevant_questions(capsys):
+    from bem_cli import interactive
+    parser = argparse.ArgumentParser()
+    subs = parser.add_subparsers()
+    register(subs)
+    answers = iter(['analytic-average', 'sphere', '1', '', '', '', '', 'auto'])
+    questions = []
+
+    def answer(prompt):
+        questions.append(prompt)
+        return next(answers)
+
+    with patch('sys.stdin.isatty', return_value=True), patch('bem_cli.cuda_available', return_value=False), \
+         patch('builtins.input', side_effect=answer), patch('bem_cli.run_plan', side_effect=AssertionError('dry run')):
+        assert interactive(subs.choices['solve'], dry_run=True) == 0
+    assert 'Что посчитать' in questions[0]
+    assert not any('между гранями' in q or 'Эйлера' in q for q in questions)
+    output = capsys.readouterr().out
+    assert 'dirac (CPU' in output and 'Окружение запуска:' not in output
+
+
+def test_series_grid_errors_only_at_measured_sizes(tmp_path):
+    import csv
+    import io
+    import json
+    from bem_series import write_series
+    (tmp_path/'model_0').mkdir()
+    (tmp_path/'results.json').write_text(json.dumps(dict(state='complete', stage=0, sizes=3)))
+    (tmp_path/'model_0/model.json').write_text(json.dumps(dict(training=[1, 2, 3], support_indices=[0, 2])))
+    record = dict(ka=1.5, maximum_all16_error_over_reference_M11=.007)
+    (tmp_path/'model_0/validation.json').write_text(json.dumps(dict(records=[record])))
+    np.savez(tmp_path/'model_0/validation_ka1.50000000.npz', direct=np.ones((1,4,4)))
+    np.savez(tmp_path/'size_grid.npz', ka=[1., 2., 3.], mueller_um2_per_sr=np.zeros((3,1,4,4)))
+    stream = io.StringIO()
+    write_series(tmp_path, stream)
+    rows = list(csv.DictReader(io.StringIO(stream.getvalue())))
+    assert [row['source'] for row in rows] == ['direct', 'direct', 'interpolated', 'direct']
+    assert float(rows[1]['interpolation_error_pct']) == pytest.approx(.7)
+    assert rows[2]['interpolation_error_pct'] == '' and rows[2]['size_index'] == '1'

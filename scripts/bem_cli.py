@@ -1,6 +1,7 @@
 """Unified, inspectable entry point; existing expert drivers remain available."""
 from __future__ import annotations
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -16,6 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 DIRAC = ROOT / 'benchmarks/clifford_dielectric_20261115'
 GIB = 2**30
+SCIICE_ASPECT = 1.6495721976846451
+TASKS = {
+    'fixed': 'фиксированное падение, две поляризации',
+    'tmatrix': 'построение T-матрицы',
+    'average': 'T-матрица и аналитическое среднее по ориентациям',
+}
 METHODS = {
     'muller': 'Мюллер P2/BDM1: GPU/FMM, все встроенные формы и OBJ, фиксированное падение, построение T-матрицы и усреднение по SO(3).',
     'dirac': 'Дирак: экспериментальный CPU FP64, сфера/призма, фиксированное падение, построение T-матрицы и усреднение по SO(3).',
@@ -26,14 +33,14 @@ METHODS = {
 def register(subparsers):
     p = subparsers.add_parser('solve', help='единый запуск: метод, частица, фиксированное падение или построение T-матрицы с возможностью усреднения по SO(3)')
     p.add_argument('--method', choices=METHODS, default='muller', help='формулировка; default: muller')
-    p.add_argument('--task', choices=('fixed', 'tmatrix', 'average'), default='fixed',
-                   help='fixed: две поляризации; tmatrix: сохранить T-матрицу; average: сохранить T-матрицу и аналитическое среднее по SO(3)')
+    p.add_argument('--task', choices=('fixed', 'tmatrix', 'analytic-average', 'average'), default='fixed',
+                   help='fixed: две поляризации; tmatrix: сохранить T-матрицу; analytic-average: сохранить T-матрицу и аналитическое среднее по SO(3)')
     geo = p.add_mutually_exclusive_group()
-    geo.add_argument('--shape', choices=('sphere', 'prism', 'tetra'), default=None)
+    geo.add_argument('--shape', choices=('sphere', 'prism', 'sciice-column', 'tetra'), default=None)
     geo.add_argument('--particle', type=float, nargs='+', metavar='TYPE_PARAMS', help='типы MBS 1,2,3,4,10,12,999')
     geo.add_argument('--particle-file', type=Path)
     geo.add_argument('--obj', type=Path, help='замкнутая треугольная поверхность')
-    p.add_argument('--aspect', type=float, default=10/7, help='призма: H / ширина между гранями (default: 10/7)')
+    p.add_argument('--aspect', type=float, help='призма: H / ширина между гранями (default: 10/7)')
     size = p.add_mutually_exclusive_group(required=True)
     size.add_argument('--ka', type=float, help='2*pi*a_eq/lambda')
     size.add_argument('--radius', type=float, help='радиус равновеликой сферы, мкм')
@@ -57,12 +64,16 @@ def register(subparsers):
     p.add_argument('--ntheta', type=int, default=181, help='углы рассеяния 0..180, не ориентации')
     p.add_argument('--out', type=Path, default=None)
     p.add_argument('--dry-run', action='store_true', help='показать план без сборки и расчёта')
+    p.add_argument('--verbose', action='store_true', help='полный план JSON, команда и окружение запуска')
     p.add_argument('--no-build', action='store_true', help='не собирать отсутствующие/устаревшие библиотеки')
     p.set_defaults(handler=execute)
     methods = subparsers.add_parser('methods', help='возможности методов')
     methods.set_defaults(handler=lambda _: show_methods())
     wizard = subparsers.add_parser('wizard', help='пошагово составить и запустить расчёт')
-    wizard.set_defaults(handler=lambda _: interactive(p))
+    wizard.add_argument('--dry-run', action='store_true', help='составить план без запуска')
+    wizard.set_defaults(handler=lambda a: interactive(p, a.dry_run))
+    from bem_series import register_series
+    register_series(subparsers)
     resume = subparsers.add_parser('continue', help='продолжить расчёт, созданный bem solve')
     resume.add_argument('directory', type=Path)
     resume.set_defaults(handler=continue_run)
@@ -135,6 +146,15 @@ def geometry(a):
 
 def resolve(a):
     import psutil
+    a = copy.copy(a)
+    preset = a.shape == 'sciice-column'
+    if preset and a.aspect is not None and a.aspect != SCIICE_ASPECT:
+        raise ValueError('У sciice-column фиксированный аспект. Для другой геометрии задайте --shape prism --aspect.')
+    a.aspect = SCIICE_ASPECT if preset else (10/7 if a.aspect is None else a.aspect)
+    if preset:
+        a.shape = 'prism'
+    if a.task == 'analytic-average':
+        a.task = 'average'
     m = index_value(a.index)
     finite_positive(a.wavelength,'wavelength'); finite_positive(a.aspect,'aspect')
     ka = finite_positive(a.ka if a.ka is not None else 2*math.pi*finite_positive(a.radius,'radius')/a.wavelength,'ka')
@@ -225,7 +245,7 @@ def resolve(a):
     disk = shutil.disk_usage(parent).free/GIB
     disk_required = (6*16*modes*modes/GIB+1) if a.task != 'fixed' else .1
     if disk < disk_required+2:raise ValueError(f'Мало диска: нужно {disk_required+2:.2f} GiB с резервом, доступно {disk:.2f}')
-    return dict(schema=1,method=a.method,task=a.task,shape=shape,ka=ka,index=[m.real,m.imag],
+    return dict(schema=1,method=a.method,task=a.task,shape=shape,shape_preset='sciice-column' if preset else None,ka=ka,index=[m.real,m.imag],
         wavelength_um=a.wavelength,radius_um=ka*a.wavelength/(2*math.pi),aspect=a.aspect,
         orientation_degrees=a.orientation or [0.,0.,0.],symmetry_requested=a.symmetry,symmetry_selected=symmetry,
         geometry_symmetries=detected,ref=ref,L=order,degree=degree if dirac else None,tolerance=tol,
@@ -405,18 +425,49 @@ def run_plan(p,no_build=False,resume=False):
             data=json.loads((out/'result/average.json').read_text())
             save_mueller(out/'result',np.asarray(data['theta']),np.moveaxis(data['mueller'],-1,0))
     write_json(out/'result_summary.json',result)
-    print(json.dumps(result,ensure_ascii=False,indent=2),flush=True)
-    if state['state']!='complete':print('Подробности ошибки: '+str(monitor/'worker.log'),file=sys.stderr)
+    if state['state'] == 'complete':
+        print(f"Расчёт завершён за {state['elapsed_s']:.2f} с. Каталог: {out/'result'}")
+        if p['task'] == 'average':
+            print(f"Матрица Мюллера: {out/'result/mueller.csv'}")
+        if p['task'] != 'fixed':
+            print(f"T-матрица: {out/'result/tmatrix.npy'}")
+    else:
+        print(f"Состояние: {state['state']}. Подробности: {monitor/'worker.log'}", file=sys.stderr)
     return 0 if state['state']=='complete' else 1
+
+
+def show_plan(p):
+    shape = p.get('shape_preset') or p['shape']
+    print(f"Задача: {TASKS[p['task']]}")
+    print(f"Частица: {shape}, ka={p['ka']:g}, радиус равновеликой сферы {p['radius_um']:.6g} мкм")
+    if p['shape'] == 'prism':
+        width = p['radius_um'] * (8*math.pi/(3*math.sqrt(3)*p['aspect']))**(1/3)
+        print(f"Призма: H/Df={p['aspect']:.10g}, высота {width*p['aspect']:.6g} мкм, ширина между гранями {width:.6g} мкм")
+    print(f"Материал: m={p['index'][0]:g}+{p['index'][1]:g}i, длина волны {p['wavelength_um']:g} мкм")
+    device = 'CPU' if p['method'] == 'dirac' else 'GPU'
+    print(f"Метод: {p['method']} ({device}, {p['backend']}), симметрия {p['symmetry_selected']}")
+    discretization = f"ref={p['ref']}, допуск невязки {p['tolerance']:g}"
+    if p['task'] == 'fixed':
+        discretization += ', углы падения ZYZ ' + ' '.join(map(str, p['orientation_degrees'])) + '°'
+    else:
+        discretization += f", L={p['L']}"
+    print(discretization)
+    print(f"Целевая точность {100*p['accuracy_target']:g}%. Проверка сходимости в этот запуск не входит.")
+    print(f"Бюджет ОЗУ {p['ram_budget_gib']:.2f} GiB, оценка места на диске {p['disk_planning_gib']:.2f} GiB")
+    print(f"Каталог: {p['out']}", flush=True)
 
 
 def execute(a):
     try:
-        p=resolve(a);cmd,env=command(p)
-        print(json.dumps(p,ensure_ascii=False,indent=2),flush=True)
-        print('Команда: '+shlex.join(cmd),flush=True)
+        p = resolve(a)
+        if a.verbose:
+            cmd, env = command(p)
+            print(json.dumps(p, ensure_ascii=False, indent=2))
+            print('Команда: ' + shlex.join(cmd))
+            print('Окружение запуска: ' + json.dumps(env, ensure_ascii=False, sort_keys=True), flush=True)
+        else:
+            show_plan(p)
         if a.dry_run:
-            print('Окружение запуска: '+json.dumps(env,ensure_ascii=False,sort_keys=True))
             return 0
         return run_plan(p,a.no_build)
     except (ValueError,OSError,RuntimeError,subprocess.CalledProcessError) as error:
@@ -443,25 +494,66 @@ def continue_run(a):
         print('bem: '+str(error),file=sys.stderr);return 2
 
 
-def interactive(parser):
+def cuda_available():
+    import ctypes
+    try:
+        driver = ctypes.CDLL('libcuda.so.1')
+        count = ctypes.c_int()
+        return (driver.cuInit(0) == 0 and driver.cuDeviceGetCount(ctypes.byref(count)) == 0
+                and count.value > 0)
+    except (OSError, AttributeError):
+        return False
+
+
+def interactive(parser, dry_run=False):
     if not sys.stdin.isatty():
-        print('wizard требует терминал; используйте ./bem solve --help',file=sys.stderr);return 2
-    show_methods()
-    def ask(label,default):return input(f'{label} [{default}]: ').strip() or default
-    method=ask('Метод','muller');task=ask('Расчёт fixed/tmatrix/average','average')
-    shape=ask('Форма sphere/prism/tetra/mbs/obj','prism')
-    argv=['--method',method,'--task',task]
-    if shape=='mbs':argv+=['--particle',*ask('Тип MBS и параметры (например bullet: 2 2 1)','2 2 1').split()]
-    elif shape=='obj':argv+=['--obj',ask('Путь к OBJ','particle.obj')]
-    else:argv+=['--shape',shape]
-    argv+=['--ka',ask('ka','3'),'--index',ask('Показатель n+i*kappa','1.3116'),
-           '--wavelength',ask('Длина волны, мкм','0.532'),
-           '--aspect',ask('Для призмы H/ширина между гранями','1.4285714285714286'),
-           '--symmetry',ask('Симметрия auto/none/c6/c6v/d6h','auto')]
-    if task=='fixed':argv+=['--orientation',*ask('Ориентация alpha beta gamma, градусы','0 0 0').split()]
-    argv+=['--out',ask('Каталог результата','runs/example')]
-    args=parser.parse_args(argv)
-    print('Повторяемый запуск: ./bem solve '+shlex.join(argv))
+        print('Мастеру нужен терминал. Для запуска из скрипта используйте ./bem solve --help', file=sys.stderr)
+        return 2
+
+    def ask(label, default):
+        return input(f'{label} [{default}]: ').strip() or default
+
+    task = ask('Что посчитать? fixed — одно падение, tmatrix — T-матрица, analytic-average — T-матрица и среднее', 'analytic-average')
+    shape = ask('Форма sphere/prism/sciice-column/tetra/mbs/obj', 'sciice-column')
+    argv = ['--task', task]
+    if shape == 'mbs':
+        argv += ['--particle', *ask('Код MBS и размеры частицы', '2 2 1').split()]
+    elif shape == 'obj':
+        argv += ['--obj', ask('Путь к OBJ', 'particle.obj')]
+    else:
+        argv += ['--shape', shape]
+    if shape == 'prism':
+        argv += ['--aspect', ask('Высота / ширина между гранями', str(10/7))]
+    ka = ask('Размер ka', '3')
+    argv += ['--ka', ka, '--index', ask('Показатель n+iκ', '1.3116'),
+             '--wavelength', ask('Длина волны, мкм', '0.532')]
+    if task == 'fixed':
+        argv += ['--orientation', *ask('Углы Эйлера ZYZ, градусы', '0 0 0').split()]
+    gpu = cuda_available()
+    print('CUDA GPU доступен.' if gpu else 'CUDA GPU не обнаружен.')
+    dirac_shape = shape in ('sphere', 'prism', 'sciice-column')
+    if not dirac_shape and not gpu:
+        print('Для этой формы нужен GPU. План можно посмотреть через ./bem wizard --dry-run.')
+    methods = ['muller']
+    if dirac_shape:
+        methods.append('dirac')
+    if task == 'fixed' and shape != 'tetra':
+        methods.append('pmchwt')
+    prefer_cpu = dirac_shape and (not gpu or float(ka) <= 20)
+    if prefer_cpu and gpu:
+        try:
+            resolve(parser.parse_args([*argv, '--method', 'dirac']))
+        except ValueError:
+            prefer_cpu = False
+    method = ask('Метод ' + '/'.join(methods), 'dirac' if prefer_cpu else 'muller')
+    argv += ['--method', method, '--symmetry', ask('Симметрия auto/none/c6/c6v/d6h', 'auto')]
+    out = ask('Каталог результата (auto создаёт новое имя)', 'auto')
+    if out != 'auto':
+        argv += ['--out', out]
+    if dry_run:
+        argv.append('--dry-run')
+    args = parser.parse_args(argv)
+    print('Команда: ./bem solve ' + shlex.join(argv))
     return execute(args)
 
 
@@ -480,6 +572,9 @@ def main() -> int:
     args = parser.parse_args()
     try:
         return int(args.handler(args))
+    except (EOFError, ValueError) as exc:
+        print(f'bem: {exc}', file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print("\nbem: interrupted; compatible checkpoints and caches were kept", file=sys.stderr)
         return 130
