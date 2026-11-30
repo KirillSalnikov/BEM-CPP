@@ -18,7 +18,7 @@ def main() -> int:
     documents = {name: read(name) for name in PRIMARY_DOCUMENTS}
     documents["docs/quality_profiles.md"] = read("docs/quality_profiles.md")
 
-    assert f"Current release: `{version}`" in documents["README.md"]
+    assert f"Версия в `main` — `{version}`" in documents["README.md"]
     assert f"release `{version}`" in documents["MANUAL.md"]
     assert f"Версия программы: {version}" in documents["MANUAL.tex"]
     assert f"reference/v{version}/small_sphere.json" in documents["README.md"]

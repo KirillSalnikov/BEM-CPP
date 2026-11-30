@@ -1,0 +1,197 @@
+{
+  "ka": 10,
+  "index": 1.3116,
+  "geometry": "regular_prism(6,1.1547005383792517,ref,1.,0,false,true)",
+  "size_convention": "equal-volume radius",
+  "incidences": [
+    [
+      0.36,
+      0.48,
+      0.8
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "polarizations_per_incidence": 2,
+  "reference": "benchmarks/clifford_fmm_20261115/bem_reference_r6_k10_mixed.far.bin",
+  "error_definition": "max over 2 incidences, 181 theta_z, 3 phi and 16 elements: abs(Mij-Mij_ref6)/M11_ref6",
+  "scope": "Four cold plane-wave RHS, setup + solves + strict audits + far field. This is not a full T-matrix or analytic orientation average.",
+  "timing_context": "Sequential runs on shared machine. External GPU training untouched. Dirac times reused from earlier same-day validated runs; no idle-GPU hardware ratio is claimed.",
+  "rows": [
+    {
+      "name": "coarse_p3_dense",
+      "label": "Dirac P3/ref2 dense, CPU",
+      "family": "Dirac",
+      "source": "benchmarks/clifford_speed_combinations_20261115/coarse_p3_dense.json",
+      "wall_s": 55.85770367800069,
+      "setup_s": 13.946426089001761,
+      "solve_s": 41.29998127800354,
+      "audit_s": 0.515341341997555,
+      "far_s": 0.07255065699791885,
+      "max_strict_residual": 9.501303416278899e-09,
+      "iterations": [
+        84,
+        84,
+        66,
+        66
+      ],
+      "dofs": 53760,
+      "errors": {
+        "all16_max_over_reference_M11": 0.008443258787642443,
+        "worst": {
+          "incident": 1,
+          "theta_z_deg": 113.0,
+          "phi_rad": 0.37,
+          "element": [
+            3,
+            2
+          ]
+        },
+        "M11_relative_L2": 0.00012729974541633276,
+        "complex_field_relative_L2": 0.0003277191365470569,
+        "all_angles_one_percent": true
+      }
+    },
+    {
+      "name": "refined_four_rhs",
+      "label": "Dirac P2/ref3 FMM, CPU",
+      "family": "Dirac",
+      "source": "benchmarks/clifford_speed_combinations_20261115/refined_four_rhs.json",
+      "wall_s": 151.06420054499904,
+      "setup_s": 29.421958406001067,
+      "solve_s": 116.950669114005,
+      "audit_s": 4.399438044001727,
+      "far_s": 0.2688179570068314,
+      "max_strict_residual": 6.249457275804066e-09,
+      "iterations": [
+        89,
+        88,
+        81,
+        80
+      ],
+      "dofs": 119808,
+      "errors": {
+        "all16_max_over_reference_M11": 0.004393107803311865,
+        "worst": {
+          "incident": 1,
+          "theta_z_deg": 131.0,
+          "phi_rad": 0.37,
+          "element": [
+            2,
+            3
+          ]
+        },
+        "M11_relative_L2": 4.669545131697888e-05,
+        "complex_field_relative_L2": 0.00015949077965748837,
+        "all_angles_one_percent": true
+      }
+    },
+    {
+      "name": "muller_ref5_host_singlecurrent",
+      "label": "Muller ref5 FMM, CPU + GPU",
+      "family": "Muller",
+      "source": "benchmarks/muller_dirac_matched_20261115/muller_ref5_host_singlecurrent.json",
+      "wall_s": 218.11813911,
+      "setup_s": 22.369463936,
+      "solve_s": 178.538608367,
+      "audit_s": 16.835428049,
+      "far_s": 0.079100786,
+      "dofs": 225792,
+      "iterations": [
+        61,
+        61,
+        58,
+        59
+      ],
+      "max_strict_residual": 8.624497967512837e-10,
+      "errors": {
+        "all16_max_over_reference_M11": 0.002909559215540797,
+        "worst": {
+          "incident": 1,
+          "theta_z_deg": 113.0,
+          "phi_rad": 1.1,
+          "element": [
+            2,
+            1
+          ]
+        },
+        "M11_relative_L2": 3.387093073682812e-05,
+        "complex_field_relative_L2": 7.928591675792122e-05,
+        "all_angles_one_percent": true
+      },
+      "same_mesh_vs_previous": {
+        "all16_max_over_reference_M11": 4.357721353542471e-07,
+        "worst": {
+          "incident": 1,
+          "theta_z_deg": 111.0,
+          "phi_rad": 0.37,
+          "element": [
+            4,
+            3
+          ]
+        },
+        "M11_relative_L2": 8.324029340750575e-10,
+        "complex_field_relative_L2": 4.16628143360805e-09,
+        "all_angles_one_percent": true
+      },
+      "sampled_peak_own_gpu_MiB": 1974.0,
+      "external_gpu_work_present": true,
+      "sampled_peak_external_gpu_MiB": 4926.0
+    }
+  ],
+  "best_measured_Muller": "muller_ref5_host_singlecurrent",
+  "Dirac_dense_speedup_vs_best_measured_Muller": 3.9048891155170216,
+  "failures": {
+    "paired_device_ref3": "500 iterations, true residual about 2.5e-6; not accepted; stream binding did not repair it",
+    "paired_host_ref5": "500 iterations, true residual about 1.9e-4; interrupted, no accepted fields",
+    "original_facefft": "integer-boundary ceil mismatch in vertical rows; failed before solving"
+  },
+  "limitations": "Only this flat-faced prism and the sampled directions are verified. No ka40/100 speedup or universal optimal configuration follows. Same target <1%, not equal discretization error.",
+  "FFT_screen": {
+    "completed_rhs": 2,
+    "required_rhs": 4,
+    "elapsed_lower_bound_s": 219.9329109639948,
+    "faster_complete_FMM_s": 218.11813911,
+    "partial_report": {
+      "ref": 5,
+      "ka": 10,
+      "dofs": 225792,
+      "backend": "fft",
+      "solver": "host",
+      "mbj_nodes": 50,
+      "tolerance": 1e-08,
+      "operator_setup_s": 5.434613571,
+      "mbj_setup_s": 19.63175401,
+      "radiation_setup_s": 0.093819412,
+      "setup_s": 25.160199848,
+      "pairs": [
+        {
+          "iterations": [
+            53,
+            54
+          ],
+          "reported_residual": [
+            8.970094665950653e-10,
+            6.539826196996306e-10
+          ],
+          "strict_residual": [
+            8.970089429400821e-10,
+            6.539876666179289e-10
+          ],
+          "solve_s": 187.517587336,
+          "audit_s": 3.561276077,
+          "far_s": 0.040729625
+        }
+      ]
+    },
+    "reason": "FFT run exceeded complete four-RHS FMM wall time with only two RHS accepted; no full FFT timing inferred",
+    "accepted_as_full_benchmark": false,
+    "completed_pair_component_s": 216.279792886,
+    "oblique_all16_max_over_ref6_M11": 0.0008362940447182636,
+    "oblique_complex_field_relative_L2_vs_ref5": 7.381431813471749e-06
+  },
+  "original_report_sha256": "98719e429449470e5637a4ef0ea1fcfa6380efc6fe5ff9e97c1c084052dd7b52"
+}
