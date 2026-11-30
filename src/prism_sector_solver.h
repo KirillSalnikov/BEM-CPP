@@ -13,7 +13,8 @@ inline bem_streaming::HostResult solve_prism_sectors(
         bool use_initial_guess=false,bool verbose=true,bem_streaming::SectorRecycleSpace* recycle=nullptr,
         std::array<int,12>* sector_iterations=nullptr,
         const bem_streaming::Action& encoded_action=bem_streaming::Action(),
-        bool correcting_verified_residual=false) {
+        bool correcting_verified_residual=false,
+        const bem_streaming::Action& first_replacement=bem_streaming::Action()) {
     const int n=sectors.size();
     if(sector_iterations)sector_iterations->fill(0);
     const auto start=std::chrono::steady_clock::now();
@@ -104,11 +105,16 @@ inline bem_streaming::HostResult solve_prism_sectors(
     // The first FP64 application already anchored the warm correction. A
     // loose cold-start gate (e.g. 64) can accept a projected norm near one
     // for verification before any meaningful reduction of this residual.
-    if(correcting_verified_residual && first_pass_factor>1 && first_pass_factor<=64)
+    if(correcting_verified_residual && first_pass_factor>1 && first_pass_factor<=bem_streaming::max_sector_first_pass_factor)
         first_pass_factor=.85;
+    bem_streaming::Action encoded_replacement;
+    if(first_replacement)encoded_replacement=[&](const Complex* a,Complex* out){
+        sectors.decode(a,physical_rhs.data(),true);inverse(physical_rhs.data(),physical_x.data());
+        first_replacement(physical_x.data(),physical_y.data());sectors.encode(physical_y.data(),out,true);
+    };
     auto result=bem_streaming::sector_gmres([&](const Complex* a,Complex* out){composite(a,out,false);},
         [&](const Complex* a,Complex* out){composite(a,out,true);},encoded.data(),coordinates.data(),sectors.offsets,
-        restart,tolerance,limit,verbose,interval,recycle,factor,first_pass_factor);
+        restart,tolerance,limit,verbose,interval,recycle,factor,first_pass_factor,encoded_replacement);
     if(sector_iterations)*sector_iterations=result.sector_iterations;
     sectors.decode(coordinates.data(),physical_rhs.data(),true);inverse(physical_rhs.data(),x);
     result.seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();return result;

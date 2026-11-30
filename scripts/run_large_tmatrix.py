@@ -290,8 +290,8 @@ def main():
     if not 0<args.sector_projected_factor<=.5 or (args.vertical_preconditioner or args.sector_projected_factor!=.5) and not args.sector_gmres:
         parser.error('vertical inverse and projected factor (0,.5] require sector GMRES')
     if args.sector_adaptive_check and not args.sector_gmres:parser.error('adaptive sector checks require sector GMRES')
-    if not 0<=args.sector_first_pass_factor<=64 or args.sector_first_pass_factor and not args.sector_gmres:
-        parser.error('first pass factor requires sector GMRES and a value in [0,64]')
+    if not 0<=args.sector_first_pass_factor<=1024 or args.sector_first_pass_factor and not args.sector_gmres:
+        parser.error('first pass factor requires sector GMRES and a value in [0,1024]')
     if not 0<=args.wave_rank<=512 or args.wave_rank%4 or args.mbj_overlap<0:
         parser.error('invalid wave rank or MBJ overlap')
     if not 0<=args.fft_inner<=32 or args.fft_inner and (args.wave_rank or args.circulant_blend):

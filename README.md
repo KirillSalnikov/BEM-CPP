@@ -2,6 +2,8 @@
 
 **Electromagnetic scattering with surface BEM, T matrices and analytic orientation averaging.**
 
+[Muller GPU solver and full FP64 checks at ka=80, ref=7](benchmarks/ka80_ref7/README.md)
+
 Current release: `1.0.0`. The CPU/GPU profiles below describe the development
 branch, measured on 16–17 November 2026; they are not new release measurements.
 

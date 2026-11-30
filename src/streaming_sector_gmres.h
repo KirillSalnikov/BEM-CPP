@@ -7,35 +7,13 @@
 
 namespace bem_streaming {
 
-// Modified Gram-Schmidt with the DGKS norm-loss test. Keep the second
-// pass for near-dependent vectors. Each sector has a separate Hessenberg block.
 inline double sector_orthogonalize(const Complex* basis, Complex* image, int width,
                                    int col, int stride, Complex* h) {
-    double before=0.;
-    #pragma omp simd reduction(+:before)
-    for(int i=0;i<width;++i)before+=std::norm(image[i]);
-    double after=0.;
-    for(int pass=0;pass<2;++pass) {
-        for(int row=0;row<=col;++row) {
-            const Complex* v=basis+size_t(row)*width;
-            double re=0.,im=0.;
-            #pragma omp simd reduction(+:re,im)
-            for(int i=0;i<width;++i) {
-                re+=v[i].real()*image[i].real()+v[i].imag()*image[i].imag();
-                im+=v[i].real()*image[i].imag()-v[i].imag()*image[i].real();
-            }
-            const Complex a(re,im);
-            h[size_t(row)*stride+col]+=a;
-            #pragma omp simd
-            for(int i=0;i<width;++i)image[i]-=a*v[i];
-        }
-        after=0.;
-        #pragma omp simd reduction(+:after)
-        for(int i=0;i<width;++i)after+=std::norm(image[i]);
-        if(after>=.5*before)break;
-    }
-    return std::sqrt(after);
+    return orthogonalize_sector_columns([&](int row){return basis+size_t(row)*width;},
+                                        image,width,col+1,stride,h+col);
 }
+
+constexpr double max_sector_first_pass_factor=1024.;
 
 // Separate GCRO spaces for the irreducible symmetry sectors. The stored
 // coordinates belong to the fixed, right-preconditioned operator, so a
@@ -67,6 +45,27 @@ struct SectorResult:HostResult {
     std::array<int,12> sector_iterations{};
     size_t basis_peak_bytes=0;
 };
+inline bool sector_recycle_dgks_enabled() {
+    const char* value=std::getenv("BEM_SECTOR_RECYCLE_DGKS");
+    if(!value || std::strcmp(value,"0")==0)return false;
+    if(std::strcmp(value,"1")==0)return true;
+    throw std::invalid_argument("BEM_SECTOR_RECYCLE_DGKS must be 0 or 1");
+}
+inline bool sector_recycle_fast_update_enabled() {
+    const char* value=std::getenv("BEM_SECTOR_RECYCLE_FAST_UPDATE");
+    if(!value || std::strcmp(value,"0")==0)return false;
+    if(std::strcmp(value,"1")==0)return true;
+    throw std::invalid_argument("BEM_SECTOR_RECYCLE_FAST_UPDATE must be 0 or 1");
+}
+inline unsigned sector_recycle_refresh_interval() {
+    const char* setting=std::getenv("BEM_SECTOR_RECYCLE_REFRESH");
+    if(!setting)return 1;
+    char* end=nullptr;
+    const long value=std::strtol(setting,&end,10);
+    if(end==setting || *end || value<1 || value>64)
+        throw std::invalid_argument("BEM_SECTOR_RECYCLE_REFRESH must be between 1 and 64");
+    return static_cast<unsigned>(value);
+}
 inline bool adaptive_sector_checks() {
     const char* value=std::getenv("BEM_SECTOR_ADAPTIVE_CHECK");
     if(!value || std::strcmp(value,"0")==0)return false;
@@ -80,11 +79,12 @@ inline bool adaptive_sector_checks() {
 inline SectorResult sector_gmres(const Action& action,const Action& strict,
         const Complex* b,Complex* x,const std::array<int,13>& offsets,
         int restart,double tol,int limit,bool verbose=true,int strict_interval=4,
-        SectorRecycleSpace* recycle=nullptr,double projected_factor=.5,double first_pass_factor=0) {
+        SectorRecycleSpace* recycle=nullptr,double projected_factor=.5,double first_pass_factor=0,
+        const Action& first_replacement=Action()) {
     const auto start=std::chrono::steady_clock::now();const int n=offsets[12];
     if(n<1 || offsets[0]!=0 || restart<1 || limit<1 || tol<=0 || !std::isfinite(tol) || strict_interval<1 ||
        !std::isfinite(projected_factor) || projected_factor<=0 || projected_factor>.5 ||
-       !std::isfinite(first_pass_factor) || first_pass_factor<0 || first_pass_factor>64)
+       !std::isfinite(first_pass_factor) || first_pass_factor<0 || first_pass_factor>max_sector_first_pass_factor)
         throw std::invalid_argument("sector GMRES dimensions");
     for(int s=0;s<12;++s)if(offsets[s]>offsets[s+1])throw std::invalid_argument("sector offsets");
     if(recycle && !recycle->matches(offsets))throw std::invalid_argument("sector recycle layout mismatch");
@@ -100,8 +100,24 @@ inline SectorResult sector_gmres(const Action& action,const Action& strict,
     for(auto& q:states){q.h.resize(size_t(restart+1)*restart);q.c.resize(restart);q.s.resize(restart);q.g.resize(restart+1);q.y.resize(restart);q.rc.resize(restart+1);if(recycle)q.raw_h.resize(q.h.size());}
     const double target=tol*bn/std::sqrt(12.);int cycles=0;bool use_recycle=true;
     const bool adaptive_checks=adaptive_sector_checks();
+    const bool adaptive_projection=sector_recycle_dgks_enabled();
+    const unsigned refresh_interval=sector_recycle_refresh_interval();
+    const bool fast_update=sector_recycle_fast_update_enabled();
     double inner_factor=first_pass_factor>0?first_pass_factor:projected_factor;
+    bool tried_replacement=false;
+    const char* release_setting=std::getenv("BEM_SECTOR_RELEASE_CHECK_BASIS");
+    const bool release_basis=release_setting && std::strcmp(release_setting,"1")==0;
     const auto check_strict=[&]() {
+        // The residual check follows the solution update and recycle-space learning.
+        // The next Arnoldi cycle builds every live basis vector again from r.
+        if(release_basis) {
+            size_t bytes=0;
+            for(auto& q:states) {
+                bytes+=q.basis.size()*sizeof(Complex);
+                std::vector<Complex>().swap(q.basis);
+            }
+            if(verbose)std::printf("  [sector basis] released before strict check: %.3f MiB\n",bytes/1048576.);
+        }
         const auto before=std::chrono::steady_clock::now();strict(x,w.data());
         result.strict_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-before).count();++result.strict_checks;cycles=0;
         for(int i=0;i<n;++i)r[i]=b[i]-w[i];
@@ -160,7 +176,11 @@ inline SectorResult sector_gmres(const Action& action,const Action& strict,
                 if(!q.active)continue;
                 const int width=hi-lo;q.basis.resize(size_t(col+2)*width);
                 Complex* next_basis=q.basis.data()+size_t(col+1)*width;
-                if(q.rank)recycle->sector(s).project(w.data()+lo,col,restart,q.couplings);
+                if(q.rank) {
+                    const auto& space=recycle->sector(s);
+                    if(adaptive_projection)space.project_sector(w.data()+lo,col,restart,q.couplings);
+                    else space.project(w.data()+lo,col,restart,q.couplings);
+                }
                 const double next=sector_orthogonalize(q.basis.data(),w.data()+lo,width,col,restart,q.h.data());
                 q.h[size_t(col+1)*restart+col]=next;
                 if(recycle)for(int row=0;row<=col+1;++row)q.raw_h[size_t(row)*restart+col]=q.h[size_t(row)*restart+col];
@@ -224,11 +244,29 @@ inline SectorResult sector_gmres(const Action& action,const Action& strict,
             for(int s=0;s<12;++s) {
                 auto& q=states[s];const int lo=offsets[s],count=offsets[s+1]-lo;
                 const Action identity=[&](const Complex* a,Complex* out){std::copy(a,a+count,out);};
-                recycle->sector(s).learn_strided(q.basis.data(),count,q.raw_h,restart,q.used,identity,q.couplings,q.rank);
+                recycle->sector(s).learn_strided(q.basis.data(),count,q.raw_h,restart,q.used,identity,q.couplings,q.rank,refresh_interval,fast_update);
             }
             result.recycle_seconds+=std::chrono::duration<double>(std::chrono::steady_clock::now()-before).count();
         }
         if(verify) {
+            // A loose first pass only needs a defect for iterative refinement.
+            // An approximate image may start a correction, but cannot accept a
+            // solution, be the final check at the limit, or be used twice.
+            if(first_replacement && !tried_replacement && result.strict_checks==0 &&
+               first_pass_factor>1 && result.iterations>0 && result.iterations<limit &&
+               projected_norm>tol*bn) {
+                tried_replacement=true;
+                first_replacement(x,w.data());
+                for(int i=0;i<n;++i)r[i]=b[i]-w[i];
+                const double estimate=norm(r.data(),n)/bn;
+                if(std::isfinite(estimate) && estimate>4*tol && estimate<1.) {
+                    result.residual=estimate;
+                    cycles=0;
+                    inner_factor=adaptive_checks?1.7*projected_factor:projected_factor;
+                    if(verbose)std::printf("  [sector GMRES] intermediate residual %.6e\n",estimate);
+                    continue;
+                }
+            }
             check_strict();
         }else ++result.deferred_strict_checks;
     }

@@ -290,7 +290,8 @@ class TorchSymmetricAction:
         import torch
         from bounded_spectral_storage import decode_half_symbol
         if 'streamed' in group:return group['streamed'](spectrum,rows)
-        if group.get('direct_currents') and spectrum.shape[-1]<=2:
+        if group.get('direct_currents') and (spectrum.shape[-1]<=2 or
+                                             group.get('wide_panels') and spectrum.shape[-1] in (6,12)):
             from spectral_panel_kernel import current_product
             return current_product(group['symbol_half'],group['symbol_scale'],spectrum)
         if 'symbol_half' not in group:return torch.bmm(group['symbol'].reshape(len(spectrum),rows,-1),spectrum)

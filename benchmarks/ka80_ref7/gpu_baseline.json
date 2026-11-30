@@ -1,0 +1,90 @@
+{
+  "passed_packets": 4,
+  "worker_setup_seconds": 650.8378788169975,
+  "native_operator_error": 2.9691065303312203e-13,
+  "degree_scenarios": {
+    "remaining_full_packets": 1499,
+    "median_pending_degree": 99.0,
+    "fraction_with_degree_above_68": 0.7771847898599066,
+    "uninterrupted_days": {
+      "low_m_endpoint": 7.767169940462512,
+      "linear_in_m": 7.631296104144851,
+      "high_m_endpoint": 7.489080555185917
+    },
+    "assumption": "Linear in degree between measured packets. Above degree 68 the three scenarios use low-order, order-interpolated, or high-order costs. Sparse control samples do not bound runtime or describe restart costs."
+  },
+  "packets": [
+    {
+      "degree": 5,
+      "m": [
+        0,
+        5
+      ],
+      "reference_columns": 12,
+      "seconds": 515.0004239289992,
+      "checks": [
+        2,
+        2
+      ],
+      "residuals": [
+        9.970313551948295e-07,
+        1.6627187567082005e-06
+      ],
+      "max_reference_column_error": 9.061789852306314e-06
+    },
+    {
+      "degree": 68,
+      "m": [
+        0,
+        5
+      ],
+      "reference_columns": 12,
+      "seconds": 452.1525602360016,
+      "checks": [
+        2,
+        2
+      ],
+      "residuals": [
+        9.910113869978325e-07,
+        1.5857589496849875e-06
+      ],
+      "max_reference_column_error": 9.48697277493756e-06
+    },
+    {
+      "degree": 137,
+      "m": [
+        132,
+        137
+      ],
+      "reference_columns": 2,
+      "seconds": 343.6107069509999,
+      "checks": [
+        2,
+        1
+      ],
+      "residuals": [
+        9.952085435637042e-07,
+        1.0274276394880522e-06
+      ],
+      "max_reference_column_error": 6.759192058334367e-05
+    },
+    {
+      "degree": 137,
+      "m": [
+        0,
+        5
+      ],
+      "reference_columns": 2,
+      "seconds": 380.2298326830023,
+      "checks": [
+        2,
+        2
+      ],
+      "residuals": [
+        9.89597850431638e-07,
+        1.5757986788976937e-06
+      ],
+      "max_reference_column_error": 1.2263633813691334e-05
+    }
+  ]
+}

@@ -1,17 +1,20 @@
 // Persistent matrix-free BEM worker. A private Unix socket carries two
 // incident E/H fields at a time; stdout remains available for solver logs.
+#include "gpu_select.h"
 #include "muller_fmm.h"
 #include "muller_mbj.h"
 #include "muller_paired_gmres.h"
 #include "quadrature.h"
 #include "streaming_host_gmres.h"
 #include "tmatrix_symmetry_warm_start.h"
+#include "prism_sector_warm_start.h"
 #include "tmatrix_rhs_assembly.h"
 #include "prism_circulant_inverse.h"
 #include "global_coarse_inverse.h"
 #include "prism_wave_basis.h"
 #include "streaming_polynomial_inverse.h"
 #include "prism_sector_solver.h"
+#include "prism_near_warm_start.h"
 #include "sector_recycle_rebudget.h"
 #include "prism_vertical_inverse.h"
 #include "prism_symmetric_circulant.h"
@@ -28,6 +31,7 @@
 #include "resident_prism_inverse.h"
 #include "resident_sector_operator.h"
 #include "external_fft_action.h"
+#include "regular_near_action.h"
 #ifdef BEM_ENABLE_FINUFFT
 #include "muller_face_radiation.h"
 #include "muller_dense.h"
@@ -266,7 +270,7 @@ int main(int argc,char** argv) try {
     if(const char* value=std::getenv("BEM_SECTOR_FIRST_PASS_FACTOR")) {
         char* end=nullptr;sector_first_pass_factor=std::strtod(value,&end);
         if(end==value || *end || !std::isfinite(sector_first_pass_factor) || sector_first_pass_factor<0 ||
-           sector_first_pass_factor>64 || (sector_first_pass_factor && !sector_solver))
+           sector_first_pass_factor>bem_streaming::max_sector_first_pass_factor || (sector_first_pass_factor && !sector_solver))
             throw std::invalid_argument("sector first pass factor");
     }
     if(sector_recycle_capacity && !sector_solver)throw std::runtime_error("sector recycling requires sector GMRES");
@@ -406,6 +410,14 @@ int main(int argc,char** argv) try {
     const char* warm_setting=std::getenv("BEM_TMATRIX_SYMMETRY_WARM_START");
     const bool symmetry_warm_start=!device_solver && d6h_geometry &&
         warm_setting && std::strcmp(warm_setting,"0")!=0;
+    const int near_warm_steps=sector_integer("BEM_TMATRIX_NEAR_WARM_STEPS",0,16);
+    const bool near_warm_gcr=sector_integer("BEM_TMATRIX_NEAR_WARM_GCR",0,1)!=0;
+    if(near_warm_gcr && near_warm_steps<2)
+        throw std::invalid_argument("BEM_TMATRIX_NEAR_WARM_GCR requires at least two near warm steps");
+    if(near_warm_steps && (!sector_solver || !symmetry_warm_start ||
+        op.correction.row_offsets.size()!=size_t(op.current_dofs+1) ||
+        op.correction.size()!=size_t(op.correction.row_offsets.back())))
+        throw std::invalid_argument("near warm start requires sector GMRES, symmetry fitting and host near rows");
     if(symmetry_warm_start && !sector_solver) symmetry_orbit.build(op.mesh);
     std::unique_ptr<ResidentPrismInverse> resident_inverse;
     std::unique_ptr<ResidentSectorOperator> resident_composite;
@@ -616,6 +628,29 @@ int main(int argc,char** argv) try {
             cpu_backend.backend.c_str(),cpu_checker->workspace_bytes()/1073741824.,cpu_estimated_peak_bytes/1073741824.,cpu_validation_error,cpu_D6h_error,cpu_setup_seconds);
     }
     const double mbj_seconds=seconds(mbj_start);
+    std::unique_ptr<RegularNearAction> regular_near;
+    const char* split_path=std::getenv("BEM_TMATRIX_REGULAR_NEAR_SOCKET");
+    const char* full_path=std::getenv("BEM_TMATRIX_FULL_STRICT_SOCKET");
+    if(split_path && full_path)throw std::invalid_argument("select one external strict action");
+    if(const char* path=full_path?full_path:split_path) {
+        if(shape!="prism" || !d6h_mesh || ref!=7 || ka!=80. || ri!=Complex(1.3116,0.) ||
+           std::abs(prism_aspect-1.6495721976846451)>1e-12 || duffy_order!=6 ||
+           !sector_solver || hybrid_requested || device_solver || resident_requested || gpu_batch2 ||
+           op.gpu_operator_assembly || op.use_pfft || op.prism_fft_exterior || !op.banded_fmm ||
+           op.fmm_near_radius!=3 || op.fmm_exterior.tree.max_level!=6 || op.fmm_interior.tree.max_level!=6 ||
+           !op.fmm_exterior.p2p_enabled || !op.fmm_interior.p2p_enabled ||
+           op.fmm_exterior_coarse.p2p_enabled || op.fmm_interior_coarse.p2p_enabled ||
+           (op.banded_fmm_middle && (op.fmm_exterior_middle.p2p_enabled || op.fmm_interior_middle.p2p_enabled)) ||
+           bem_env_flag_enabled("BEM_FMM_HOST_FUSE_MEDIA") || !bem_env_flag_enabled("BEM_FMM_MULTILEVEL"))
+            throw std::invalid_argument("regular near service requires the matched ka80 ref7 host-sector multilevel operator");
+        regular_near.reset(new RegularNearAction(path,op.system_dofs,ref,ka,ri,prism_aspect,duffy_order,full_path!=nullptr));
+    }
+    const size_t correction_bytes_before = op.correction.storage_bytes();
+    if (bem_env_flag_enabled("BEM_TMATRIX_PACK_HOST_CORRECTION")) {
+        op.correction.pack();
+        std::printf("[host correction] entries=%zu unique=%zu before_bytes=%zu after_bytes=%zu\n",
+            op.correction.size(),op.correction.unique_coefficients(),correction_bytes_before,op.correction.storage_bytes());
+    }
     std::unique_ptr<ExternalFFTAction> external_fft;
     double external_fft_error=0,external_fft_setup_s=0;
     double checker_baseline_s=0,checker_candidate_s=0,checker_difference=0;
@@ -631,14 +666,17 @@ int main(int argc,char** argv) try {
         const bool compare_checker=std::getenv("BEM_TMATRIX_CHECKER_COMPARE") &&
             std::strcmp(std::getenv("BEM_TMATRIX_CHECKER_COMPARE"),"0")!=0;
         if(compare_checker) {
-            const char* keys[]={"BEM_FMM_P2P_DS_THREADS","BEM_FMM_P2P_DS_LEAF_SPLIT","BEM_FMM_P2P_DS_FACTORED"};
-            std::array<std::string,3> saved;std::array<bool,3> present;
-            for(int i=0;i<3;++i){const char* value=std::getenv(keys[i]);present[i]=value;saved[i]=value?value:"";}
-            const auto restore=[&](){for(int i=0;i<3;++i){if(present[i])setenv(keys[i],saved[i].c_str(),1);else unsetenv(keys[i]);}};
+            const char* keys[]={"BEM_FMM_P2P_DS_THREADS","BEM_FMM_P2P_DS_LEAF_SPLIT","BEM_FMM_P2P_DS_FACTORED","BEM_FMM_P2P_RADIAL_TABLE"};
+            std::array<std::string,4> saved;std::array<bool,4> present;
+            for(size_t i=0;i<saved.size();++i){const char* value=std::getenv(keys[i]);present[i]=value;saved[i]=value?value:"";}
+            const auto restore=[&](){for(size_t i=0;i<saved.size();++i){if(present[i])setenv(keys[i],saved[i].c_str(),1);else unsetenv(keys[i]);}};
             // ABBA on this exact operator; the first call materializes scratch.
             for(int trial=0;trial<4;++trial) {
                 const bool candidate=trial==1 || trial==2;
-                restore();if(!candidate){setenv(keys[0],"128",1);setenv(keys[1],"32",1);setenv(keys[2],"0",1);}
+                restore();if(!candidate){
+                    if(bem_env_flag_enabled("BEM_FMM_P2P_RADIAL_TABLE"))setenv(keys[3],"0",1);
+                    else {setenv(keys[0],"128",1);setenv(keys[1],"32",1);setenv(keys[2],"0",1);}
+                }
                 const auto before=Clock::now();op.matvec_strict(probe.data(),actual.data());const double elapsed=seconds(before);
                 if(trial==0)reference=actual;
                 else {
@@ -654,6 +692,7 @@ int main(int argc,char** argv) try {
             if(!std::isfinite(checker_difference) || checker_difference>1e-10)
                 throw std::runtime_error("checker optimization changed accurate action");
         }else op.matvec_strict(probe.data(),reference.data());
+        if(regular_near)regular_near->audit(op,probe,reference);
         external_fft.reset(new ExternalFFTAction(path,count,ref,ka,ri,prism_aspect,7,duffy_order));
         external_fft->apply(probe.data(),actual.data());
         long double numerator=0,denominator=0;
@@ -676,6 +715,11 @@ int main(int argc,char** argv) try {
         external_fft_setup_s=seconds(begin);
         std::printf("[compressed FFT] original-checker error=%.3e setup/audit=%.3fs\n",external_fft_error,external_fft_setup_s);
     }
+    if(regular_near && !external_fft){
+        std::vector<Complex> probe(op.system_dofs),reference(op.system_dofs);
+        for(size_t i=0;i<probe.size();++i)probe[i]=Complex(std::sin(.021*i),std::cos(.031*i));
+        op.matvec_strict(probe.data(),reference.data());regular_near->audit(op,probe,reference);
+    }
     const TriQuad quad=tri_quadrature(13);
     bem_tmatrix::StreamingRhsAssembler rhs_assembler(quad.npts);
     const size_t sample_count=op.mass_quadrature.size();
@@ -694,7 +738,14 @@ int main(int argc,char** argv) try {
          <<",\"prism_dihedral_mesh\":"<<(shape=="prism" && d6h_mesh ? "true":"false")
          <<",\"geometry_d6h_verified\":"<<(generic_d6h?"true":"false")
          <<",\"prism_height_to_width_across_flats\":"<<prism_aspect
+         <<",\"external_regular_near\":"<<(regular_near && !regular_near->complete?"true":"false")
+         <<",\"external_full_strict\":"<<(regular_near && regular_near->complete?"true":"false")
+         <<",\"regular_near_native_error\":"<<(regular_near?regular_near->audit_error:0.)
+         <<",\"regular_near_audit_s\":"<<(regular_near?regular_near->audit_seconds:0.)
          <<",\"duffy_order\":"<<duffy_order
+         <<",\"host_correction_packed\":"<<(op.correction.packed()?"true":"false")
+         <<",\"host_correction_bytes_before\":"<<correction_bytes_before
+         <<",\"host_correction_bytes\":"<<op.correction.storage_bytes()
          <<",\"rhs_assembly\":\"cached_element_chunks\""
          <<",\"rhs_chunk_elements\":"<<rhs_assembler.chunk_points()/quad.npts
          <<",\"rhs_threads_max\":"<<rhs_assembler.thread_limit()
@@ -733,6 +784,9 @@ int main(int argc,char** argv) try {
          <<",\"cpu_fft_relative_error\":"<<cpu_fft_error<<",\"cpu_fft_storage_bytes\":"<<circulant.cpu_storage_bytes()
          <<",\"gpu_operator_assembly\":"<<(op.gpu_operator_assembly?"true":"false")
          <<",\"gpu_host_correction\":"<<(op.gpu_host_correction?"true":"false")
+         <<",\"sector_recycle_dgks\":"<<(bem_streaming::sector_recycle_dgks_enabled()?"true":"false")
+         <<",\"sector_recycle_fast_update\":"<<(bem_streaming::sector_recycle_fast_update_enabled()?"true":"false")
+         <<",\"sector_recycle_refresh\":"<<bem_streaming::sector_recycle_refresh_interval()
          <<",\"sector_recycle_capacity\":"<<sector_recycle_capacity<<",\"sector_recycle_mask\":"<<sector_recycle_mask
          <<",\"sector_budget_training_packets\":"<<sector_budget_packets
          <<",\"sector_recycle_disk_checkpoint\":false"
@@ -779,6 +833,8 @@ int main(int argc,char** argv) try {
          <<",\"fft_inner_steps\":"<<fft_inner<<",\"flexible_gmres\":"<<(fft_inner?"true":"false")
          <<",\"fft_correction_radius_h\":"<<fft_radius
          <<",\"symmetry_warm_start\":"<<(symmetry_warm_start?"true":"false")
+         <<",\"near_warm_steps\":"<<near_warm_steps
+         <<",\"near_warm_gcr\":"<<(near_warm_gcr?"true":"false")
          <<",\"krylov_recycle_capacity\":"<<recycle_capacity
          <<",\"krylov_recycle_loaded\":"<<(recycle_loaded?"true":"false")
          <<",\"solver_backend\":\""<<(device_solver?"paired_device_gmres":"host_gmres_gpu_banded_fmm")<<"\""
@@ -797,6 +853,8 @@ int main(int argc,char** argv) try {
         std::vector<Complex> rhs[2],solution[2];
         MullerPairedGmresResult result;
         bem_tmatrix::WarmStartResult warm;
+        bem_tmatrix::NearWarmResult near_warm;
+        bool used_sector_fit=false;
         int iterations_x=0,iterations_y=0,strict_checks_x=0,strict_checks_y=0,deferred_checks_x=0,deferred_checks_y=0;
         double recycle_update_seconds=0,host_action_seconds=0,host_strict_seconds=0,host_orthogonalization_seconds=0;
         int32_t operation=0;double rhs_seconds=0,batch_seconds=0,tolerance=0;bool hybrid=false;
@@ -804,7 +862,8 @@ int main(int argc,char** argv) try {
         double accounted_owner_wait=0,accounted_cpu_wait=0,accounted_cpu_tail=0;
         size_t ritz_physical_calls=0,ritz_encoded_calls=0;
         size_t resident_action_calls=0;
-        uint64_t external_fft_calls=0;
+        int replacement_calls=0;double replacement_seconds=0;
+        uint64_t external_fft_calls=0,recycle_refreshes=0,recycle_deferred_updates=0;
         std::array<int,12> sector_iterations_x{},sector_iterations_y{},sector_capacities_used{};
         Clock::time_point started;
         bem_streaming::HybridScheduler::Statistics hybrid_stats;
@@ -848,8 +907,13 @@ int main(int argc,char** argv) try {
         const double tol=packet.tolerance;
         auto& rhs=packet.rhs;auto& solution=packet.solution;auto& result=packet.result;auto& warm=packet.warm;
         const int32_t operation=packet.operation;
-        if(operation==3 && active_recycle)for(int s=0;s<12;++s)
-            packet.sector_capacities_used[s]=active_recycle->sector(s).capacity();
+        uint64_t refresh_before=0,deferred_before=0;
+        if(operation==3 && active_recycle)for(int s=0;s<12;++s) {
+            const auto& space=active_recycle->sector(s);
+            packet.sector_capacities_used[s]=space.capacity();
+            refresh_before+=space.generation();
+            deferred_before+=space.deferred_updates();
+        }
         auto& iterations_x=packet.iterations_x;
         auto& iterations_y=packet.iterations_y;
         auto& strict_checks_x=packet.strict_checks_x;
@@ -875,6 +939,7 @@ int main(int argc,char** argv) try {
                 else if(scheduler)scheduler->gpu(lane,[&]{op.matvec(x,y);});else op.matvec(x,y);
             };
             const bem_streaming::Action strict=[&](const Complex* x,Complex* y){
+                if(regular_near){regular_near->apply(op,x,y);return;}
                 if(!scheduler){op.matvec_strict(x,y);return;}
                 // The CPU task owns the exact candidate being checked. The
                 // owning solver cannot advance until its original gate returns.
@@ -903,15 +968,42 @@ int main(int argc,char** argv) try {
                 if(scheduler)scheduler->gpu(lane,[&]{resident_composite->apply(a,b,circ_blend);});
                 else resident_composite->apply(a,b,circ_blend);
             };
-            const auto x=sector_solver?bem_tmatrix::solve_prism_sectors_with_ritz(action,strict,inverse,encoded_inverse,symmetry_sectors,
+            std::vector<Complex> checked_current,checked_image;
+            bem_streaming::Action x_strict=strict;
+            if(near_warm_steps && operation==3)x_strict=[&](const Complex* current,Complex* image) {
+                strict(current,image);
+                checked_current.assign(current,current+n);
+                checked_image.assign(image,image+n);
+            };
+            bem_streaming::Action first_replacement;
+            if(operation==3 && external_fft && !scheduler && op.fmm_near_fp32 &&
+               bem_env_flag_enabled("BEM_SECTOR_NATIVE_FIRST_REPLACEMENT"))
+                first_replacement=[&](const Complex* current,Complex* image){
+                    const auto before=Clock::now();
+                    op.matvec(current,image);
+                    packet.replacement_seconds+=seconds(before);
+                    ++packet.replacement_calls;
+                };
+            const auto x=sector_solver?bem_tmatrix::solve_prism_sectors_with_ritz(action,x_strict,inverse,encoded_inverse,symmetry_sectors,
                 rhs[0].data(),solution[0].data(),restart,tol,maxiter,false,true,
-                operation==3 && sector_recycle_capacity?active_recycle:nullptr,&packet.sector_iterations_x,encoded_action):
+                operation==3 && sector_recycle_capacity?active_recycle:nullptr,&packet.sector_iterations_x,encoded_action,first_replacement):
                 bem_streaming::gmres(action,strict,inverse,rhs[0].data(),solution[0].data(),n,restart,tol,maxiter,
                 true,false,fft_inner?nullptr:&recycle,operation==3,fft_inner>0);
             // Operation 3 is reserved for production packets. Independent
             // reference columns and phase-code audits always use operation 1.
             if(symmetry_warm_start && operation==3 && x.residual<=tol) {
-                warm=bem_tmatrix::symmetry_guess(symmetry_orbit,rhs[0],solution[0],rhs[1],solution[1]);
+                packet.used_sector_fit=false;
+                if(sector_solver && bem_env_flag_enabled("BEM_TMATRIX_SECTOR_WARM_FIT")){
+                    warm=bem_tmatrix::sector_symmetry_guess(symmetry_sectors,rhs[0],solution[0],rhs[1],solution[1]);
+                    packet.used_sector_fit=warm.fitted;
+                }
+                if(!packet.used_sector_fit)warm=bem_tmatrix::symmetry_guess(symmetry_orbit,rhs[0],solution[0],rhs[1],solution[1]);
+                if(warm.fitted && !checked_current.empty() && checked_current==solution[0]) {
+                    std::vector<Complex>().swap(checked_current);
+                    packet.near_warm=bem_tmatrix::refine_near_warm_start(symmetry_orbit,warm,solution[0],
+                        std::move(checked_image),rhs[1],solution[1],tol,near_warm_steps,
+                        [&](const Complex* a,Complex* b){op.add_host_correction(a,b);},inverse,action,near_warm_gcr);
+                }
                 std::printf("  [T symmetry warm start] rank=%d rhs_fit=%.6e amplification=%.3f fitted=%d seconds=%.3f\n",
                     warm.rank,warm.relative_rhs_error,warm.amplification,warm.fitted,warm.seconds);
                 std::fflush(stdout);
@@ -921,6 +1013,14 @@ int main(int argc,char** argv) try {
                 operation==3 && sector_recycle_capacity?active_recycle:nullptr,&packet.sector_iterations_y,encoded_action):
                 bem_streaming::gmres(action,strict,inverse,rhs[1].data(),solution[1].data(),n,restart,tol,maxiter,
                 true,warm.fitted,fft_inner?nullptr:&recycle,operation==3,fft_inner>0);
+            if(operation==3 && active_recycle) {
+                for(int s=0;s<12;++s) {
+                    packet.recycle_refreshes+=active_recycle->sector(s).generation();
+                    packet.recycle_deferred_updates+=active_recycle->sector(s).deferred_updates();
+                }
+                packet.recycle_refreshes-=refresh_before;
+                packet.recycle_deferred_updates-=deferred_before;
+            }
             recycle_update_seconds=x.recycle_seconds+y.recycle_seconds;
             host_action_seconds=x.action_seconds+y.action_seconds;
             host_strict_seconds=x.strict_seconds+y.strict_seconds;
@@ -929,7 +1029,7 @@ int main(int argc,char** argv) try {
             strict_checks_x=x.strict_checks;strict_checks_y=y.strict_checks;
             deferred_checks_x=x.deferred_strict_checks;deferred_checks_y=y.deferred_strict_checks;
             result.iterations=std::max(x.iterations,y.iterations);
-            result.seconds=x.seconds+y.seconds+warm.seconds;
+            result.seconds=x.seconds+y.seconds+warm.seconds+packet.near_warm.seconds;
             result.final_residual_x=x.residual;result.final_residual_y=y.residual;
             result.converged_x=x.residual<=tol;result.converged_y=y.residual<=tol;
         }
@@ -1042,6 +1142,8 @@ int main(int argc,char** argv) try {
               <<",\"sector_gmres\":"<<(sector_solver?"true":"false")
               <<",\"host_timings_available\":"<<(!device_solver?"true":"false")
               <<",\"host_krylov_action_s\":"<<host_action_seconds
+              <<",\"first_replacement_s\":"<<packet.replacement_seconds
+              <<",\"first_replacement_calls\":"<<packet.replacement_calls
               <<",\"host_strict_s\":"<<host_strict_seconds
               <<",\"physical_ritz_inverse_calls\":"<<packet.ritz_physical_calls
               <<",\"physical_ritz_encoded_calls\":"<<packet.ritz_encoded_calls
@@ -1055,11 +1157,17 @@ int main(int argc,char** argv) try {
               <<",\"krylov_recycle_rank\":"<<(sector_solver?sector_recycle.rank():recycle.rank())
               <<",\"krylov_recycle_gib\":"<<(sector_solver?sector_recycle.storage_gib():recycle.storage_gib())
               <<",\"krylov_recycle_update_s\":"<<recycle_update_seconds
+              <<",\"sector_updates_with_new_vectors\":"<<packet.recycle_refreshes
+              <<",\"sector_updates_deferred\":"<<packet.recycle_deferred_updates
               <<",\"krylov_recycle_checkpoint_s\":"<<recycle_checkpoint_seconds
+              <<",\"used_sector_warm_fit\":"<<(packet.used_sector_fit?"true":"false")
               <<",\"symmetry_warm_start_fitted\":"<<(warm.fitted?"true":"false")
               <<",\"symmetry_warm_start_requested\":"<<(symmetry_warm_start && operation==3?"true":"false")
               <<",\"symmetry_warm_start_rhs_error\":"<<warm.relative_rhs_error
               <<",\"symmetry_warm_start_s\":"<<warm.seconds
+              <<",\"near_warm_s\":"<<packet.near_warm.seconds
+              <<",\"near_warm_predicted_residual\":"<<packet.near_warm.predicted_residual
+              <<",\"near_warm_updates\":"<<packet.near_warm.updates
               <<",\"rhs_s\":"<<rhs_seconds<<",\"strict_residual_x\":"<<rx<<",\"strict_residual_y\":"<<ry
               <<",\"check_s\":"<<check_seconds<<",\"farfield_s\":"<<farfield_seconds
               <<",\"radiation_backend\":\""<<radiation_backend<<"\",\"radiation_audit_s\":"<<radiation_audit_seconds

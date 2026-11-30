@@ -366,6 +366,9 @@ def main():
     fingerprint['incident_schedule_digest']=hashlib.sha256((ROOT/'scripts/tmatrix_pipeline.py').read_bytes()).hexdigest()
     if args.separable_incident_cache:
         fingerprint['separable_incident_digest']=hashlib.sha256((ROOT/'scripts/tmatrix_incident.py').read_bytes()).hexdigest()
+        if os.environ.get('BEM_TMATRIX_INCIDENT_LIBRARY'):
+            fingerprint['incident_kernel_sha256']=hashlib.sha256(Path(os.environ['BEM_TMATRIX_INCIDENT_LIBRARY']).read_bytes()).hexdigest()
+            fingerprint['incident_kernel_binding_sha256']=hashlib.sha256((ROOT/'scripts/tmatrix_packet_native.py').read_bytes()).hexdigest()
     else:
         fingerprint.pop('separable_incident_cache')
     fingerprint.pop('no_incident_cache')
@@ -397,6 +400,12 @@ def main():
                 code.update(Path(__file__).with_name('spectral_panel_kernel.py').read_bytes())
             if rank_options.get('transverse'):
                 code.update(Path(__file__).with_name('transverse_fft_interpolation.py').read_bytes())
+        if os.environ.get('BEM_TMATRIX_FFT_LOSSLESS_SYMBOLS')=='1':
+            for name in ('spectral_symbol_transport.py','spectral_symbol_decode.py'):
+                code.update(Path(__file__).with_name(name).read_bytes())
+        if os.environ.get('BEM_TMATRIX_FFT_FP16_HEAD_RANK') is not None:
+            for name in ('spectral_factor_transport.py','spectral_factor_decode.py'):
+                code.update(Path(__file__).with_name(name).read_bytes())
         if rank_plan or os.environ.get('BEM_TMATRIX_FFT_PINNED_BUDGET_MIB','0')!='0':
             code.update(Path(__file__).with_name('bounded_spectral_storage.py').read_bytes())
         fingerprint['compressed_fft_code_digest']=code.hexdigest()
@@ -900,19 +909,28 @@ def main():
         validation,power,extinction=assemble(out,column_dir,phase,args.ka,check_basis,observed_fields)
         print(f'new-direction field error vs direct FMM: {validation:.3e}',flush=True)
     column_physics=[]
+    t=np.load(out/'tmatrix.npy',mmap_mode='r') if complete else None
+    forbidden=None
+    if args.shape=='prism' and args.obj is None:
+        residues=np.array([m%6 for _,_,m in modal_list])
+        forbidden=[residues!=i for i in range(6)]
     for index in requested:
-        if not (column_dir/f'{index:06d}.json').exists():
-            continue
-        column=np.load(column_dir/f'{index:06d}.npy')
-        t_column=-1j*args.ka/(4*np.pi)*phase*column*phase[index].conj()
-        scattered=float(np.linalg.norm(t_column)**2)
+        if complete:
+            t_column=t[:,index]
+        else:
+            if not (column_dir/f'{index:06d}.json').exists():
+                continue
+            column=np.load(column_dir/f'{index:06d}.npy')
+            t_column=(-1j*args.ka/(4*np.pi))*phase*column*phase[index].conj()
+        amplitude=np.linalg.norm(t_column)
+        scattered=float(amplitude**2)
         extinct=float(-t_column[index].real)
         check={'column':index,'mode':modal_list[index],
                'scattered_modal_power':scattered,'extinction_modal_power':extinct,
                'energy_balance_relative_error':abs(extinct-scattered)/max(scattered,1e-300)}
-        if args.shape=='prism' and args.obj is None:
-            mask=np.array([(mode[2]-modal_list[index][2])%6!=0 for mode in modal_list])
-            check['sixfold_forbidden_mode_leakage']=float(np.linalg.norm(t_column[mask])/max(np.linalg.norm(t_column),1e-300))
+        if forbidden is not None:
+            mask=forbidden[modal_list[index][2]%6]
+            check['sixfold_forbidden_mode_leakage']=float(np.linalg.norm(t_column[mask])/max(amplitude,1e-300))
         column_physics.append(check)
     report={'signature':signature,'parameters':fingerprint,'operator':hello,'mode_count':count,
             'completed_columns':len(all_status),'complete':complete,'elapsed_this_run_s':total_seconds,
@@ -977,7 +995,6 @@ def main():
             'tight_attempts_this_run':sum(t['requested_tolerance']==args.adaptive_tight_tol for t in timings),
             'retries_recorded':len(list(adaptive_dir.glob('*.json')))}
     if complete:
-        t=np.load(out/'tmatrix.npy',mmap_mode='r')
         report['scattering_cross_section']=float(2*np.pi/args.ka**2*power)
         report['extinction_cross_section']=float(2*np.pi/args.ka**2*extinction)
         if not args.no_average:

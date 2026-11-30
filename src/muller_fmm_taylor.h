@@ -56,7 +56,7 @@ public:
         }
         if(!op.correction.row_offsets.empty()){
             double delta=0,norm=0;for(int row=0;row<op.current_dofs;++row){std::map<int,std::array<C,3>> original;
-                for(int q=op.correction.row_offsets[row];q<op.correction.row_offsets[row+1];++q){const auto& e=op.correction.entries[q];original[e.column]={{C(0,1)/k*e.k1,e.k2_epsilon,e.k2_mu}};}
+                for(int q=op.correction.row_offsets[row];q<op.correction.row_offsets[row+1];++q){const auto& e=op.correction[q];original[e.column]={{C(0,1)/k*e.k1,e.k2_epsilon,e.k2_mu}};}
                 for(int q=correction.offsets[row];q<correction.offsets[row+1];++q){const auto& e=correction.entries[q];const auto ref=original[e.column];
                     delta+=std::norm(e.value.diagonal[0]-ref[0])+std::norm(e.value.epsilon[0]-ref[1])+std::norm(e.value.mu[0]-ref[2]);
                     for(C z:ref)norm+=std::norm(z);

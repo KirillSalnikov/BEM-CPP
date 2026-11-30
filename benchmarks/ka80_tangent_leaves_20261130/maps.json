@@ -1,0 +1,14 @@
+[
+  {
+    "interior": false,
+    "source_relative": 2.0491990639461361e-16,
+    "test_field_relative": 2.7090374363831854e-16,
+    "relative": 2.7090374363831854e-16
+  },
+  {
+    "interior": true,
+    "source_relative": 2.02069336231834e-16,
+    "test_field_relative": 2.755684000607698e-16,
+    "relative": 2.755684000607698e-16
+  }
+]

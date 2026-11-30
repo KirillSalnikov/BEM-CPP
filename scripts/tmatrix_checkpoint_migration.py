@@ -8,11 +8,13 @@ import numpy as np
 from tmatrix_symmetry import c2x_plan, c2x_partner_column, vertical_mirror_plan
 
 SOLVER_ENV = {'BEM_TMATRIX_WAVE_RANK','BEM_TMATRIX_MBJ_OVERLAP','BEM_TMATRIX_MBJ_NODES','BEM_TMATRIX_FFT_INNER',
-              'BEM_TMATRIX_CIRCULANT_BLEND','BEM_CIRCULANT_SHIFT','BEM_TMATRIX_FFT_RADIUS','BEM_PFFT_CORR_MEMORY',
+              'BEM_TMATRIX_CIRCULANT_BLEND','BEM_CIRCULANT_SHIFT','BEM_TMATRIX_FFT_RADIUS','BEM_TMATRIX_FFT_WIDE_PANELS','BEM_TMATRIX_FFT_FP16_HEAD_RANK','BEM_TMATRIX_FFT_LOSSLESS_SYMBOLS','BEM_PFFT_CORR_MEMORY',
               'BEM_HOST_GMRES_STRICT_INTERVAL','BEM_TMATRIX_SECTOR_GMRES','BEM_TMATRIX_ORBIT_NODES','BEM_TMATRIX_ORBIT_HALO','BEM_TMATRIX_ORBIT_BITS',
-              'BEM_TMATRIX_SECTOR_RECYCLE_RANK','BEM_TMATRIX_SECTOR_RECYCLE_MASK',
-              'BEM_TMATRIX_VERTICAL_PRECONDITIONER','BEM_SECTOR_PROJECTED_FACTOR',
-              'BEM_SECTOR_FIRST_PASS_FACTOR','BEM_SECTOR_ADAPTIVE_CHECK',
+              'BEM_TMATRIX_SECTOR_RECYCLE_RANK','BEM_TMATRIX_SECTOR_RECYCLE_MASK','BEM_SECTOR_RECYCLE_DGKS',
+              'BEM_SECTOR_RECYCLE_REFRESH','BEM_SECTOR_RECYCLE_FAST_UPDATE',
+              'BEM_TMATRIX_VERTICAL_PRECONDITIONER','BEM_SECTOR_PROJECTED_FACTOR','BEM_TMATRIX_NEAR_WARM_STEPS','BEM_TMATRIX_NEAR_WARM_GCR',
+              'BEM_SECTOR_FIRST_PASS_FACTOR','BEM_SECTOR_ADAPTIVE_CHECK','BEM_SECTOR_NATIVE_FIRST_REPLACEMENT',
+              'BEM_FMM_HOST_ANCHOR_TABLE','BEM_TMATRIX_SECTOR_WARM_FIT',
               'BEM_CIRCULANT_OPPOSITE_WEIGHT','BEM_CIRCULANT_OPPOSITE_MASK',
               # Only the FP32 near kernel reads this; the strict action is unchanged.
               'BEM_FMM_P2P_LOCAL_COORDINATES',
@@ -57,6 +59,47 @@ def identical_solver_parameters(parameters):
     result['BEM_environment']={k:v for k,v in result.get('BEM_environment',{}).items() if k not in LOCATION_ENV}
     return without_vertical_schedule(result)
 
+def without_incident_encoding(parameters):
+    """Only independently validated incident/phase changes may use this comparison."""
+    fields={'c6_implementation_digest','incident_digest','separable_incident_digest',
+            'incident_kernel_sha256','incident_kernel_binding_sha256'}
+    result={k:v for k,v in parameters.items() if k not in fields}
+    result['BEM_environment']={k:v for k,v in parameters['BEM_environment'].items()
+                               if k not in {'BEM_TMATRIX_PHASE_LAYOUT','BEM_TMATRIX_INCIDENT_LIBRARY'}}
+    return result
+
+def validate_encoding_controls(source,old,parameters,modal,tolerance,signature,proof,proof_dir):
+    from tmatrix_c6 import audit_packets
+    evidence=proof.get('incident_encoding_validation',{})
+    if (not parameters.get('c6_pack') or not parameters.get('mirror_pack') or
+            evidence.get('source_signature')!=old['signature'] or evidence.get('target_signature')!=signature or
+            proof.get('reuse_identical_solver_audits',False)):
+        raise ValueError('encoding migration needs matched source and target packet controls')
+    controls=evidence.get('columns',{})
+    required={i for group in audit_packets(modal,parameters['order'],True) for i in group}
+    if not required or not required.issubset({int(i) for i in controls}):
+        raise ValueError('incomplete independent encoding controls')
+    for key,record in controls.items():
+        i=int(key)
+        if not 0<=i<len(modal):raise ValueError('invalid encoding control index')
+        meta=source/'columns'/f'{i:06d}.json'
+        raw=json.loads(meta.read_text())
+        if 'c6_batch' in raw or 'derived_by' in raw or raw['mode']!=list(modal[i]):
+            raise ValueError('encoding control requires independent source column')
+        ref_path=meta.with_suffix('.npy')
+        measured=proof_dir/record['file']
+        if digest(measured)!=record['sha256'] or digest(ref_path)!=record['source_sha256']:
+            raise ValueError('encoding control checksum mismatch')
+        a=np.load(measured,allow_pickle=False);b=np.load(ref_path,allow_pickle=False)
+        if a.shape!=b.shape or b.shape!=(len(modal),) or not np.isfinite(a).all() or not np.isfinite(b).all():
+            raise ValueError('invalid encoding control column')
+        error=np.linalg.norm(a-b)/max(np.linalg.norm(b),1e-300)
+        residuals=[record[k] for k in ('strict_residual_x','strict_residual_y')]
+        residuals.extend(raw['status'][k] for k in ('strict_residual_x','strict_residual_y'))
+        if (not error<=min(1e-4,parameters['c6_audit_tol']) or
+                not all(0<=v<=tolerance for v in residuals)):
+            raise ValueError('encoding control fails field or strict residual bound')
+
 def migrate(source,destination,parameters,directions,modal,tolerance,signature,proof_path):
     source,destination=Path(source).resolve(),Path(destination).resolve()
     if source==destination:raise ValueError('solver restart requires a new destination')
@@ -64,7 +107,9 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
     direction_bytes=(source/'directions.bin').read_bytes()
     old_signature=hashlib.sha256(json.dumps(old['parameters'],sort_keys=True).encode()+direction_bytes).hexdigest()
     if old_signature!=old['signature']:raise ValueError('source manifest checksum mismatch')
-    if (physical_parameters(old['parameters'])!=physical_parameters(parameters)
+    old_physics=physical_parameters(old['parameters']);new_physics=physical_parameters(parameters)
+    changed_encoding=old_physics!=new_physics
+    if ((changed_encoding and without_incident_encoding(old_physics)!=without_incident_encoding(new_physics))
             or direction_bytes!=directions.tobytes() or old['modes']!=[list(m) for m in modal]):
         raise ValueError('solver migration changes the physical operator, projection, or numerical gates')
     proof=json.loads(Path(proof_path).read_text());before=proof.get('physical_source_hashes_before',{})
@@ -77,6 +122,8 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
             or not 0<=proof.get('maximum_field_relative_difference',float('inf'))<=1e-4
             or not 0<=proof.get('maximum_strict_residual',float('inf'))<=tolerance):
         raise ValueError('missing or invalid solver-change validation proof')
+    if changed_encoding:
+        validate_encoding_controls(source,old,parameters,[tuple(m) for m in modal],tolerance,signature,proof,Path(proof_path).parent)
     reuse_audits=proof.get('reuse_identical_solver_audits',False)
     if reuse_audits and (proof.get('equivalence_kind')!='identical_worker_and_incident_inputs'
             or proof.get('identical_incident_fields') is not True
@@ -167,7 +214,11 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
         meta=json.loads(old_meta.read_text());meta['solver_migration_source']=provenance
         atomic_json(columns/old_meta.name,meta)
     for batch,receipt in receipts.items():
-        atomic_json(batches/f'{batch}.json',dict(receipt,signature=signature,solver_migration_source=provenance))
+        migrated=dict(receipt,signature=signature,solver_migration_source=provenance)
+        if changed_encoding:
+            migrated.setdefault('measured_phase_layout',old['parameters']['BEM_environment'].get('BEM_TMATRIX_PHASE_LAYOUT','standard'))
+            migrated.setdefault('measured_source_signature',old_signature)
+        atomic_json(batches/f'{batch}.json',migrated)
     # A changed solver repeats coded audits. Pure scheduling changes may retain
     # them only with identical executable/settings/incident formulas and an
     # explicit input-equivalence proof. Never treat this as a fresh measurement.

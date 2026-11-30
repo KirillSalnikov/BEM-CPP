@@ -27,7 +27,7 @@ class DirectPanelTests(unittest.TestCase):
         def compare(y,reference):
             relative=torch.linalg.vector_norm(y-reference)/torch.linalg.vector_norm(reference)
             self.assertLess(float(relative),2e-6)
-        for rhs in (1,2):
+        for rhs in (1,2,6,12):
             for size in (13,513):
                 a=sample((5,11,size,2),torch.float16)
                 x=sample((rhs,size,5),torch.complex64).permute(2,1,0)
@@ -42,7 +42,7 @@ class DirectPanelTests(unittest.TestCase):
                 compare(interpolate(x,stencil_table(matrix,device),2),
                         lines.apply(x,torch.as_tensor(matrix,device=device),2))
 
-    @unittest.skipUnless(torch.cuda.is_available(),'CUDA streams required')
+    @unittest.skipUnless(not interpreted and torch.cuda.is_available(),'CUDA streams required')
     def test_streamed_and_resident_routes(self):
         from bounded_spectral_storage import StreamedSpectralBlock,SharedStreamBuffers
         from symmetric_galerkin_fft import TorchSymmetricAction
@@ -51,10 +51,10 @@ class DirectPanelTests(unittest.TestCase):
                 [((9,3,7,5,2),'f2'),((9,1,1),'f4')]]
         pool=SharedStreamBuffers('cuda')
         streamed=StreamedSpectralBlock(arrays,device='cuda',batch=4,half_matrix=True,pool=pool)
-        streamed.enable_direct_panels()
-        resident=dict(symbol_half=torch.as_tensor(arrays[0],device='cuda'),
+        streamed.enable_direct_panels(wide=True)
+        resident=dict(wide_panels=True,symbol_half=torch.as_tensor(arrays[0],device='cuda'),
                       symbol_scale=torch.as_tensor(arrays[1],device='cuda'),direct_currents=True)
-        for rhs in (1,2,6):
+        for rhs in (1,2,6,12):
             x=torch.randn(9,10,rhs,device='cuda',dtype=torch.complex64)
             ref=torch.bmm(decode_half_symbol(resident['symbol_half']),x)*resident['symbol_scale']
             for y in (streamed(x,14),TorchSymmetricAction.symbol_product(resident,x,14)):
@@ -71,8 +71,8 @@ class DirectPanelTests(unittest.TestCase):
             opts=dict(degree=3,edge=2,stride=2)
             block.set_transverse_lines(TransverseLines(13,52,**opts),TransverseLines(12,48,**opts),guard=2)
             block.pin_coefficients()
-        blocks[1].enable_direct_panels()
-        for rhs in (1,2,6):
+        blocks[1].enable_direct_panels(wide=True)
+        for rhs in (1,2,6,12):
             x=torch.randn(9,48,rhs,device='cuda',dtype=torch.complex64)
             ref,y=(block(x,52) for block in blocks)
             self.assertLess(float(torch.linalg.vector_norm(y-ref)/torch.linalg.vector_norm(ref)),2e-6)

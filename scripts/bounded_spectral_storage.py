@@ -152,6 +152,9 @@ def factor_batch_views(arrays,first,count,rank):
 
 class StreamedSpectralBlock:
     """Two bounded pinned/device slots, with H2D copies overlapping products."""
+    factor_transport=None
+    symbol_transport=None
+
     def __init__(self, arrays, *, device, batch, half=False, half_matrix=False,pool=None,trim_zero_rank=False,rank_cache=None):
         import torch
         if torch.device(device).type!='cuda':raise ValueError('Streaming requires CUDA')
@@ -219,8 +222,42 @@ class StreamedSpectralBlock:
             dimension=len(target.indices)+len(source.indices) if compact else left.shape[1]+right.shape[2]
             self.transfer_bytes+=min(self.batch,self.nf-j*self.batch)*rank*dimension*2*left.itemsize
 
-    def enable_direct_panels(self):
-        """Decode streamed factors in registers for one or two right-hand sides."""
+    def set_symbol_transport(self):
+        """Encode streamed dense symbols while preserving every FP16 component bit."""
+        import torch
+        from spectral_symbol_transport import SymbolTransport
+        if not self.half_matrix or self.arrays[0].ndim!=5 or self.pinned_batches is not None or self.symbol_transport is not None:
+            raise ValueError('Configure transport on a packed symbol before pinning')
+        codec=SymbolTransport(self.arrays[0],self.batch)
+        if codec.bytes>=self.arrays[0].nbytes:return
+        self.symbol_transport=codec
+        self.symbol_table=torch.as_tensor(codec.table,device=self.device)
+        self.bytes+=self.symbol_table.numel()*self.symbol_table.element_size()
+        self.transfer_bytes=codec.bytes+self.arrays[1].nbytes
+
+    def set_factor_transport(self,protected_rank):
+        """Budget and pack the low-rank tails after rank trimming and spatial interpolation."""
+        from spectral_factor_transport import packed_layout
+        if not self.half or self.pinned_batches is not None or self.factor_transport is not None:
+            raise ValueError('Configure factor transport once, before coefficient pinning')
+        layouts=[]
+        total=0
+        for number,first in enumerate(range(0,self.nf,self.batch)):
+            a,b,scale=self.batch_sources(first)
+            ashape,bshape=list(a.shape),list(b.shape)
+            if self.transverse and self.compact_panels[number]:
+                ashape[1]=len(self.transverse[0].indices)
+                bshape[2]=len(self.transverse[1].indices)
+            pair=[packed_layout(ashape,protected_rank,left=True),packed_layout(bshape,protected_rank,left=False)]
+            layouts.append(pair)
+            total+=scale.nbytes
+            for shape,layout in zip((ashape,bshape),pair):
+                total+=int(np.prod(shape))*a.itemsize if layout is None else layout[7]
+        self.factor_transport=layouts
+        self.transfer_bytes=total
+
+    def enable_direct_panels(self,*,wide=False):
+        """Decode streamed coefficients directly for thin or grouped face panels."""
         if not self.half and not (self.half_matrix and self.arrays is not None and self.arrays[0].ndim==5):
             raise ValueError('Direct panels require encoded factors or packed current blocks')
         if self.direct_panels:return
@@ -231,6 +268,7 @@ class StreamedSpectralBlock:
             self.direct_restrict=stencil_table(source.matrix.T,self.device)
             self.bytes+=sum(t.numel()*t.element_size() for t in self.direct_lift+self.direct_restrict)
         self.direct_panels=True
+        self.direct_rhs=(1,2,6,12) if wide else (1,2)
 
     def pin_coefficients(self):
         """Pack immutable coefficient panels once, then DMA directly from them."""
@@ -247,6 +285,12 @@ class StreamedSpectralBlock:
                 left,right,scale=sources
                 target,source_lines=self.transverse
                 sources=(np.take(left,target.indices,axis=1),np.take(right,source_lines.indices,axis=2),scale)
+            if self.symbol_transport is not None:
+                sources=(self.symbol_transport.batches[first//self.batch],sources[1])
+            if self.factor_transport is not None:
+                from spectral_factor_transport import pack_factor
+                pair=self.factor_transport[first//self.batch]
+                sources=(pack_factor(sources[0],pair[0]),pack_factor(sources[1],pair[1]),sources[2])
             for a in sources:
                 source=torch.from_numpy(a)
                 target=raw[offset:offset+a.nbytes].view(source.dtype).view(a.shape)
@@ -257,13 +301,14 @@ class StreamedSpectralBlock:
         if offset!=self.transfer_bytes:
             raise ValueError('Pinned coefficient length mismatch')
         self.pinned_batches=batches
+        if self.symbol_transport is not None:self.symbol_transport.batches=[]
         self.host_bytes+=offset
         self.arrays=None
 
     def __call__(self, spectrum, rows):
         import torch
         if len(spectrum)!=self.nf:raise ValueError('Spectral frequency count mismatch')
-        if self.transverse and self.pinned_batches is None:
+        if (self.transverse or self.factor_transport is not None or self.symbol_transport is not None) and self.pinned_batches is None:
             raise RuntimeError('Pin the compact transverse factors before applying them')
         current=torch.cuda.current_stream(self.device)
         slots=self.pool.views(self.spec) if self.pool is not None else self.slots
@@ -275,7 +320,7 @@ class StreamedSpectralBlock:
             count=min(self.batch,self.nf-first)
             if self.pinned_batches is not None:
                 host=self.pinned_batches[first//self.batch]
-                gpu=[a.reshape(-1)[:s.numel()].view(s.shape) for a,s in zip(slot['gpu'],host)]
+                gpu=[a.view(s.dtype).reshape(-1)[:s.numel()].view(s.shape) for a,s in zip(slot['gpu'],host)]
                 with torch.cuda.stream(self.copy_stream):
                     if slot['used']:self.copy_stream.wait_event(slot['consumed'])
                     for target,source in zip(gpu,host):target.copy_(source,non_blocking=True)
@@ -306,7 +351,7 @@ class StreamedSpectralBlock:
             current.wait_event(slot['ready']);data=slot['active_gpu']
             if self.half:
                 source=spectrum[first:first+count]
-                direct=self.direct_panels and source.shape[-1]<=2
+                direct=self.direct_panels and source.shape[-1] in self.direct_rhs
                 if direct:
                     from spectral_panel_kernel import half_product,interpolate
                 compact=self.transverse and self.compact_panels[number]
@@ -314,6 +359,11 @@ class StreamedSpectralBlock:
                     target,source_lines=self.transverse
                     source=(interpolate(source,self.direct_restrict,source_lines.channels) if direct else
                             source_lines.apply(source,self.restrict,source_lines.channels))
+                if self.factor_transport is not None:
+                    from spectral_factor_decode import unpack_factor
+                    dtype=torch.float16 if direct else torch.float32
+                    data=[unpack_factor(t,layout,dtype) if layout is not None else t
+                          for t,layout in zip(data[:2],self.factor_transport[number])]+[data[2]]
                 if direct:
                     product=half_product(data[0],half_product(data[1],source))*data[2]
                 else:
@@ -324,7 +374,10 @@ class StreamedSpectralBlock:
                              target.apply(product,self.lift,target.channels))
                 result[first:first+count]=product
             elif self.half_matrix:
-                if self.direct_panels and spectrum.shape[-1]<=2:
+                if self.symbol_transport is not None and self.symbol_transport.sizes[number] is not None:
+                    from spectral_symbol_decode import unpack_symbol
+                    data=[unpack_symbol(data[0],self.symbol_transport.sizes[number],self.symbol_table,self.symbol_transport.shape),data[1]]
+                if self.direct_panels and spectrum.shape[-1] in self.direct_rhs:
                     from spectral_panel_kernel import current_product
                     result[first:first+count]=current_product(data[0],data[1],spectrum[first:first+count])
                 else:

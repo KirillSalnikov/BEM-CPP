@@ -8,6 +8,7 @@ the residual of each unpacked surface solution.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -87,7 +88,24 @@ def phase_codes(modal, indices, reflection=False):
     residues = [sector(modal[i],reflection) for i in indices]
     if not indices or len(residues) != len(set(residues)):
         raise ValueError('C6 packet must contain distinct m mod 6')
-    return np.vstack((np.ones(len(indices), complex), np.exp(2j*np.pi*np.array(residues)/(12 if reflection else 6))))
+    angles = np.array(residues)
+    layout = os.environ.get('BEM_TMATRIX_PHASE_LAYOUT', 'standard')
+    if reflection and layout != 'standard':
+        rotation = angles % 6
+        mirror = angles // 6
+        if layout == 'cartesian':
+            # Cluster sectors with the same half-turn and mirror parities.
+            parity = rotation % 2 + 2*mirror
+            angles = 3*parity + rotation//2 - 1
+        elif layout == 'rotation':
+            angles = 2*rotation + mirror
+        elif layout == 'paired':
+            # Mirror partners differ by 30 degrees instead of 180. Within
+            # each half-turn parity keep the old spacing between rotations.
+            angles = 6*(rotation%2) + 2*(rotation//2) + mirror
+        else:
+            raise ValueError('unknown C6 mirror phase layout: '+layout)
+    return np.vstack((np.ones(len(indices), complex), np.exp(2j*np.pi*angles/(12 if reflection else 6))))
 
 
 def encode_fields(positions, modal, indices, ka, fields, field_function=regular_fields,
@@ -98,6 +116,10 @@ def encode_fields(positions, modal, indices, ka, fields, field_function=regular_
     the worker still solves only two surface-current columns at a time.
     """
     codes = phase_codes(modal, indices,reflection)
+    if (isinstance(field_cache,SeparableFieldCache) and field_cache.packet_kernels is not None
+            and fields.dtype==np.complex128 and fields.flags.c_contiguous and fields.flags.writeable
+            and fields.shape==(2,len(field_cache.phi),6)):
+        return field_cache.packet_kernels.encode(field_cache,[modal[i] for i in indices],fields,codes)
     scales = []
     scratch = np.empty_like(fields[0])
     fields.fill(0)

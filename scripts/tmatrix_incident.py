@@ -115,6 +115,12 @@ class SeparableFieldCache:
         del radial
         self.theta, polar = np.unique(theta, return_inverse=True)
         self.polar_index = polar.astype(np.int32 if len(self.theta) <= np.iinfo(np.int32).max else np.intp)
+        self.packet_kernels = None
+        library = os.environ.get('BEM_TMATRIX_INCIDENT_LIBRARY')
+        if (library and positions.shape == (len(positions),3) and positions.dtype == np.float64 and positions.flags.c_contiguous
+                and self.radial_index.dtype == np.int32 and self.polar_index.dtype == np.int32):
+            from tmatrix_packet_native import PacketKernels
+            self.packet_kernels = PacketKernels(library)
         self.phi = np.arctan2(positions[:, 1], positions[:, 0])
         self.phi[radius==0] = 0.
         self.degree = None
@@ -155,6 +161,10 @@ class SeparableFieldCache:
                 self.y[sl],self.xt[sl],self.xp[sl] = y.real,xt.real,xp.imag
             self._chunks(len(self.theta), angular)
             self.angular_mode = l,m
+
+        if (self.packet_kernels is not None and destination.flags.c_contiguous and destination.flags.writeable
+                and destination.dtype == np.complex128 and destination.shape == (len(self.phi),6)):
+            return self.packet_kernels.field(self,mode,destination)
 
         def reconstruct(sl):
             ri,ti = self.radial_index[sl],self.polar_index[sl]

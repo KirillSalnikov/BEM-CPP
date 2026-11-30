@@ -8,6 +8,13 @@
 #include <complex>
 #include <vector>
 
+// Weighted exterior-minus-interior near curl; Hessian weights are +1,-1.
+struct FmmNearDifference {
+    std::complex<double> interior_k;
+    std::complex<double> interior_curl_weight;
+    bool intermediate;
+};
+
 struct HelmholtzFMM {
     Octree tree;
     SphereQuad squad;
@@ -347,6 +354,11 @@ struct HelmholtzFMM {
         cdouble* hessian_action,
         HelmholtzFMM* middle = nullptr,
         HelmholtzFMM* coarse = nullptr);
+
+    void evaluate_vector_actions_batch3_near(
+        const cdouble* charges_x,const cdouble* charges_y,const cdouble* charges_z,
+        cdouble* curl_result,cdouble* hessian_action,HelmholtzFMM* middle,HelmholtzFMM* coarse,
+        bool include_near,const FmmNearDifference* difference);
 
     // Keep the contracted vector action on the device. The source arrays are
     // split-complex device buffers. Results remain in d_grad_{re,im} (curl)

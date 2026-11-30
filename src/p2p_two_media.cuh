@@ -34,13 +34,13 @@ __device__ __forceinline__ void p2p_two_media_source(
 }
 
 #ifdef __CUDACC__
-template<class R,int Tile=128>
+template<class R,class Radial,int Tile=128>
 __global__ void p2p_two_media_shared_kernel(
     const double* tgt,const double* src,const double* qxr,const double* qxi,
     const double* qyr,const double* qyi,const double* qzr,const double* qzi,
     const int* to,const int* ti,const int* no,const int* ni,int leaves,int split,
     double ker,double kei,double kir,double kii,double cer,double cei,double cir,double cii,
-    double* cr,double* ci,double* ar,double* ai) {
+    double* cr,double* ci,double* ar,double* ai,Radial radial) {
     const int leaf=blockIdx.x/split,part=blockIdx.x%split;
     if(leaf>=leaves||to[leaf]==to[leaf+1])return;
     const int origin=ti[to[leaf]];const double ox=tgt[3*origin],oy=tgt[3*origin+1],oz=tgt[3*origin+2];
@@ -56,7 +56,9 @@ __global__ void p2p_two_media_shared_kernel(
                 data[3][j]=R(qxr[s]);data[4][j]=R(qxi[s]);data[5][j]=R(qyr[s]);data[6][j]=R(qyi[s]);data[7][j]=R(qzr[s]);data[8][j]=R(qzi[s]);}
             __syncthreads();
             if(active)for(int j=0;j<size;++j){const R qr[3]={data[3][j],data[5][j],data[7][j]},qi[3]={data[4][j],data[6][j],data[8][j]};
-                p2p_two_media_source(tx-data[0][j],ty-data[1][j],tz-data[2][j],R(ker),R(kei),R(kir),R(kii),R(cer),R(cei),R(cir),R(cii),qr,qi,c_r,c_i,a_r,a_i);}
+                const R dx=tx-data[0][j],dy=ty-data[1][j],dz=tz-data[2][j];
+                if(!radial.apply(dx,dy,dz,qr,qi,c_r,c_i,a_r,a_i))
+                    p2p_two_media_source(dx,dy,dz,R(ker),R(kei),R(kir),R(kii),R(cer),R(cei),R(cir),R(cii),qr,qi,c_r,c_i,a_r,a_i);}
             __syncthreads();
         }
         if(active)for(int d=0;d<3;++d){const int dst=3*id+d;

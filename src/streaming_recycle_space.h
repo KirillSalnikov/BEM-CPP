@@ -31,6 +31,37 @@ inline double norm(const Complex* x,int n) {
     return std::sqrt(squared<0?0:squared);
 }
 
+// Modified Gram-Schmidt with the DGKS norm-loss test. Keep the second
+// pass for near-dependent vectors. Each sector has a separate Hessenberg block.
+template<class BasisColumn>
+inline double orthogonalize_sector_columns(BasisColumn column, Complex* image, int width,
+                                            int count, int stride, Complex* coefficients) {
+    double before=0.;
+    #pragma omp simd reduction(+:before)
+    for(int i=0;i<width;++i)before+=std::norm(image[i]);
+    double after=0.;
+    for(int pass=0;pass<2;++pass) {
+        for(int row=0;row<count;++row) {
+            const Complex* v=column(row);
+            double re=0.,im=0.;
+            #pragma omp simd reduction(+:re,im)
+            for(int i=0;i<width;++i) {
+                re+=v[i].real()*image[i].real()+v[i].imag()*image[i].imag();
+                im+=v[i].real()*image[i].imag()-v[i].imag()*image[i].real();
+            }
+            const Complex a(re,im);
+            coefficients[size_t(row)*stride]+=a;
+            #pragma omp simd
+            for(int i=0;i<width;++i)image[i]-=a*v[i];
+        }
+        after=0.;
+        #pragma omp simd reduction(+:after)
+        for(int i=0;i<width;++i)after+=std::norm(image[i]);
+        if(after>=.5*before)break;
+    }
+    return std::sqrt(after);
+}
+
 // A bounded GCRO-style space: C is orthonormal and A_inner U ~= C.
 // Images come from the unrotated Arnoldi relation, without new FMM actions.
 // They are an inner-solver model, NEVER a substitute for a strict residual.
@@ -40,10 +71,26 @@ class RecycleSpace {
     std::vector<Vector> solutions_,images_;
     bool dirty_=false;
     std::uint64_t generation_=0;
+    unsigned saturated_updates_=0;
+    std::uint64_t deferred_updates_=0;
     static std::uint64_t hash_bytes(std::uint64_t h,const void* pointer,size_t bytes) {
         const auto* data=static_cast<const unsigned char*>(pointer);
         for(size_t i=0;i<bytes;++i) {h^=data[i];h*=1099511628211ULL;}
         return h;
+    }
+    // One sector is owned by the calling thread. Keep a short segment of the
+    // destination hot while streaming matching segments of all source vectors.
+    void subtract_sector_columns(Complex* dst,const Complex* weights,int count) const {
+        constexpr int tile=256;
+        for(int first=0;first<size_;first+=tile) {
+            const int end=std::min(first+tile,size_);
+            for(int j=0;j<count;++j) {
+                const Complex a=weights[j];
+                const Complex* src=solutions_[j].data();
+                #pragma omp simd
+                for(int i=first;i<end;++i)dst[i]-=a*src[i];
+            }
+        }
     }
 public:
     RecycleSpace(int size,int capacity):size_(size),capacity_(capacity) {
@@ -56,9 +103,10 @@ public:
     // BEFORE the fixed right inverse, not physical surface currents.
     const Vector& solution_column(int index) const {return solutions_.at(index);}
     bool dirty() const {return dirty_;}
+    std::uint64_t deferred_updates() const {return deferred_updates_;}
     std::uint64_t generation() const {return generation_;}
     double storage_gib() const {return 2.*rank()*size_*sizeof(Complex)/(1024.*1024.*1024.);}
-    void clear() {solutions_.clear();images_.clear();dirty_=true;++generation_;}
+    void clear() {solutions_.clear();images_.clear();saturated_updates_=0;dirty_=true;++generation_;}
 
     // Both spaces must describe the SAME fixed right-preconditioned operator
     // in the same coordinates. Call only after the producer lanes have joined.
@@ -116,6 +164,11 @@ public:
             for(int i=0;i<size_;++i)image[i]-=a*images_[j][i];
         }
     }
+    // This path is called inside the parallel loop over independent sectors.
+    void project_sector(Complex* image,int column,int stride,std::vector<Complex>& couplings) const {
+        if(rank())orthogonalize_sector_columns([&](int j){return images_[j].data();},
+                                              image,size_,rank(),stride,couplings.data()+column);
+    }
     void subtract_coupled_update(Complex* update,const Complex* coefficients,int count,
         const std::vector<Complex>& couplings,int stride,int original_rank) const {
         std::vector<Complex> values(original_rank,0.);
@@ -139,9 +192,16 @@ public:
     // Read it in place instead of copying another restart-sized basis.
     int learn_strided(const Complex* basis,size_t leading_dimension,const std::vector<Complex>& h,
         int stride,int used,const Action& inverse,const std::vector<Complex>& couplings,
-        int projected_rank) {
+        int projected_rank,unsigned refresh_interval=1,bool sector_update=false) {
         if(capacity_==0 || used<2)return 0;
         if(leading_dimension<size_t(size_))throw std::invalid_argument("recycle basis stride");
+        if(refresh_interval<1 || refresh_interval>64)throw std::invalid_argument("invalid recycle refresh interval");
+        // Continue applying and projecting with the existing space on every
+        // solve. Only postpone the expensive replacement of a full basis.
+        if(rank()==capacity_ && refresh_interval>1) {
+            if(++saturated_updates_<refresh_interval){++deferred_updates_;return 0;}
+            saturated_updates_=0;
+        }
         const int wanted=rank()==0?capacity_:std::min(8,capacity_);
         std::vector<Complex> coefficients;
         const int candidates=bem_krylov::harmonic_ritz_coefficients(h,stride,used,wanted,coefficients);
@@ -165,12 +225,20 @@ public:
             // M^-1 V y - U B y. Original columns stay in place until pruning.
             subtract_coupled_update(solution.data(),coefficient,used,couplings,stride,projected_rank);
             const double before=norm(image.data(),size_);
-            for(int pass=0;pass<2;++pass)for(int j=0;j<rank();++j) {
-                const Complex a=dot(images_[j].data(),image.data(),size_);
+            double length;
+            if(sector_update && rank()) {
+                std::vector<Complex> weights(rank());
+                length=orthogonalize_sector_columns([&](int j){return images_[j].data();},
+                                                     image.data(),size_,rank(),1,weights.data());
+                subtract_sector_columns(solution.data(),weights.data(),rank());
+            } else {
+                for(int pass=0;pass<2;++pass)for(int j=0;j<rank();++j) {
+                    const Complex a=dot(images_[j].data(),image.data(),size_);
 #pragma omp parallel for schedule(static)
-                for(int i=0;i<size_;++i) {image[i]-=a*images_[j][i];solution[i]-=a*solutions_[j][i];}
+                    for(int i=0;i<size_;++i) {image[i]-=a*images_[j][i];solution[i]-=a*solutions_[j][i];}
+                }
+                length=norm(image.data(),size_);
             }
-            const double length=norm(image.data(),size_);
             const double unorm=norm(solution.data(),size_);
             if(!std::isfinite(length) || !std::isfinite(unorm) || length<=1e-10*std::max(before,1e-300))continue;
 #pragma omp parallel for schedule(static)
@@ -226,6 +294,7 @@ public:
         if(!stream || checksum!=dimensions[2])return false;
         solutions_.swap(u);images_.swap(c);
         if(!validate()) {solutions_.swap(u);images_.swap(c);return false;}
+        saturated_updates_=0;
         dirty_=false;++generation_;return true;
     }
     void save(const std::string& path,const std::string& signature) {

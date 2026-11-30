@@ -294,7 +294,7 @@ $(BINDIR)/muller_mbj_cache_probe: tools/muller_mbj_cache_probe.cpp $(MULLER_FP32
 	@mkdir -p $(BINDIR)
 	$(NVCC) $(NVFLAGS) $(FP32_PRECISION_FLAGS) -I$(SRCDIR) -o $@ $^ $(LDFLAGS) -lcublas
 
-$(FP32_BUILD_DIR)/fmm.o $(SRCDIR)/fmm.o $(SRCDIR)/fmm.fmm.o: $(SRCDIR)/fmm_multilevel.cuh $(SRCDIR)/fmm_profile.cuh $(SRCDIR)/fmm_transpose.cuh
+$(FP32_BUILD_DIR)/fmm.o $(SRCDIR)/fmm.o $(SRCDIR)/fmm.fmm.o: $(SRCDIR)/fmm_multilevel.cuh $(SRCDIR)/fmm_profile.cuh $(SRCDIR)/fmm_leaf_antipodal.cuh $(SRCDIR)/fmm_transpose.cuh
 $(FP32_BUILD_DIR)/p2p.o $(SRCDIR)/p2p.o $(SRCDIR)/p2p.fmm.o: $(SRCDIR)/p2p_scalar3.cuh
 $(FP32_BUILD_DIR)/muller_fmm.o $(SRCDIR)/muller_fmm.o: $(SRCDIR)/muller_fmm_transpose.inc
 
@@ -403,11 +403,15 @@ $(HOST_TEST_DIR)/prism_edge_correction_check: tests/prism_edge_correction_check.
 $(HOST_TEST_DIR)/prism_sparse_inverse_check: tests/prism_sparse_inverse_check.cpp $(SRCDIR)/prism_sparse_inverse.h $(SRCDIR)/prism_symmetry_sectors.h $(SRCDIR)/tmatrix_symmetry_warm_start.h $(SRCDIR)/prism_vertical_inverse.h $(STREAMING_HOST_HEADERS) $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/mesh.cpp
 	$(CXX) $(HOST_CUDA_INCLUDE) -O3 -march=native -Wall -std=c++11 -fopenmp -I$(SRCDIR) $(filter-out %.h,$^) -o $@
 
-$(HOST_TEST_DIR)/tmatrix_symmetry_warm_start_check: $(HOST_TEST_DIR)/tmatrix_symmetry_warm_start_check.cpp $(SRCDIR)/tmatrix_symmetry_warm_start.h $(STREAMING_HOST_HEADERS) $(SRCDIR)/muller_dense.cpp $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/muller_duffy.cpp $(SRCDIR)/mesh.cpp
+$(HOST_TEST_DIR)/tmatrix_symmetry_warm_start_check: $(HOST_TEST_DIR)/tmatrix_symmetry_warm_start_check.cpp $(SRCDIR)/prism_sector_warm_start.h $(SRCDIR)/prism_symmetry_sectors.h $(SRCDIR)/prism_near_warm_start.h $(SRCDIR)/tmatrix_symmetry_warm_start.h $(STREAMING_HOST_HEADERS) $(SRCDIR)/muller_dense.cpp $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/muller_duffy.cpp $(SRCDIR)/mesh.cpp
 	$(CXX) $(CXXFLAGS) -I$(SRCDIR) $(filter-out %.h,$^) -o $@
 
 $(HOST_TEST_DIR)/tmatrix_rhs_assembly_check: $(HOST_TEST_DIR)/tmatrix_rhs_assembly_check.cpp $(SRCDIR)/tmatrix_rhs_assembly.h $(SRCDIR)/muller_nodal.h $(SRCDIR)/muller_dense.cpp $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/muller_duffy.cpp $(SRCDIR)/mesh.cpp
 	$(CXX) $(HOST_CUDA_INCLUDE) -O3 -fopenmp -std=c++11 -I$(SRCDIR) $(filter-out %.h,$^) -o $@
+
+$(BINDIR)/libtmatrix_packet.so: scripts/tmatrix_packet_native.cpp
+	@mkdir -p $(BINDIR)
+	$(CXX) -O3 -fopenmp -std=c++11 -shared -fPIC $< -o $@
 
 $(BINDIR)/tmatrix_rhs_cpu_probe: tools/tmatrix_rhs_cpu_probe.cpp $(SRCDIR)/tmatrix_rhs_assembly.h $(SRCDIR)/muller_nodal.h $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/mesh.cpp $(SRCDIR)/quadrature.h
 	@mkdir -p $(BINDIR)
@@ -509,7 +513,7 @@ cuda-hessian-check: cuda-toolchain-check $(CUDA_HESSIAN_CHECK)
 $(HOST_TEST_DIR)/host_muller_correction_check: $(HOST_TEST_DIR)/host_muller_correction_check.cpp $(SRCDIR)/host_muller_correction.h
 	$(CXX) $(CXXFLAGS) $(if $(filter 1,$(OPENMP)),-fopenmp) -I$(SRCDIR) -o $@ $<
 
-$(HOST_TEST_DIR)/p2p_radial_factors_check: $(HOST_TEST_DIR)/p2p_radial_factors_check.cpp $(SRCDIR)/p2p_radial_factors.h
+$(HOST_TEST_DIR)/p2p_radial_factors_check: $(HOST_TEST_DIR)/p2p_radial_factors_check.cpp $(SRCDIR)/p2p_radial_factors.h $(SRCDIR)/p2p_radial_table.h
 	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -o $@ $<
 
 $(SRCDIR)/p2p.o $(FP32_BUILD_DIR)/p2p.o: $(SRCDIR)/p2p_double_single.cuh
@@ -524,7 +528,7 @@ $(HOST_TEST_DIR)/p2p_two_media_check: tests/p2p_two_media_check.cpp tests/p2p_te
 cuda-p2p-two-media-check: $(HOST_TEST_DIR)/p2p_two_media_check
 	$(HOST_TEST_DIR)/p2p_two_media_check
 
-$(SRCDIR)/p2p.o $(SRCDIR)/p2p.fmm.o $(FP32_BUILD_DIR)/p2p.o $(HOST_TEST_DIR)/p2p_double_single_check $(HOST_TEST_DIR)/p2p_strict_real_check $(HOST_TEST_DIR)/p2p_shared_check: $(SRCDIR)/p2p_compensated.cuh
+$(SRCDIR)/p2p.o $(SRCDIR)/p2p.fmm.o $(FP32_BUILD_DIR)/p2p.o $(HOST_TEST_DIR)/p2p_double_single_check $(HOST_TEST_DIR)/p2p_strict_real_check $(HOST_TEST_DIR)/p2p_shared_check: $(SRCDIR)/p2p_compensated.cuh $(SRCDIR)/p2p_radial_table.h $(SRCDIR)/p2p_radial_anchor.h
 
 $(HOST_TEST_DIR)/p2p_strict_real_check: $(HOST_TEST_DIR)/p2p_strict_real_check.cu $(SRCDIR)/p2p.cu $(SRCDIR)/fmm.h $(SRCDIR)/gpu_select.h $(SRCDIR)/p2p_radial_factors.h $(SRCDIR)/p2p_double_single.cuh $(HOST_TEST_DIR)/p2p_test_buffers.h
 	$(NVCC) $(NVFLAGS) $(FP32_STREAM_FLAGS) $(FP32_PRECISION_FLAGS) -I$(SRCDIR) -o $@ $< $(LDFLAGS)
@@ -718,13 +722,13 @@ host-symmetry-check: $(HOST_TEST_DIR)/prism_symmetry_sectors_check $(HOST_TEST_D
 	OMP_NUM_THREADS=4 $(HOST_TEST_DIR)/prism_face_coarse_check
 	$(HOST_TEST_DIR)/prism_sample_cache_check
 
-$(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/prism_orbit_inverse.cpp $(SRCDIR)/prism_orbit_inverse.h $(SRCDIR)/prism_symmetry_sectors.h $(SRCDIR)/prism_symmetric_circulant.h $(SRCDIR)/prism_sector_solver.h $(SRCDIR)/streaming_sector_gmres.h
+$(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/prism_sector_warm_start.h $(SRCDIR)/prism_near_warm_start.h $(SRCDIR)/prism_orbit_inverse.cpp $(SRCDIR)/prism_orbit_inverse.h $(SRCDIR)/prism_symmetry_sectors.h $(SRCDIR)/prism_symmetric_circulant.h $(SRCDIR)/prism_sector_solver.h $(SRCDIR)/streaming_sector_gmres.h
 $(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/resident_sector_operator.cu $(SRCDIR)/resident_sector_operator.h $(SRCDIR)/sector_transform_gpu.cu $(SRCDIR)/sector_transform_gpu.h $(SRCDIR)/host_sector_transform_layout.h $(SRCDIR)/resident_prism_inverse.cu $(SRCDIR)/resident_prism_inverse.h $(SRCDIR)/host_symmetric_inverse_layout.h $(SRCDIR)/orbit_inverse_gpu.cu $(SRCDIR)/orbit_inverse_gpu.h $(SRCDIR)/host_orbit_inverse_layout.h
 $(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/sector_recycle_budget.h $(SRCDIR)/sector_recycle_rebudget.h
 $(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/planar_preconditioner_config.h $(SRCDIR)/planar_prism_kernels.h $(SRCDIR)/planar_inverse_kernel.h $(SRCDIR)/planar_bdm_symbol.h $(SRCDIR)/planar_muller_symbol.h
 $(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/physical_ritz_prior.h $(SRCDIR)/coarse_image_experiment.h $(SRCDIR)/streaming_image_space.h $(SRCDIR)/ritz_sector_solver.h
 $(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/physical_ritz_images.h $(SRCDIR)/prism_d6h_model_action.h $(SRCDIR)/host_memory_estimate.h
-$(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/external_fft_action.h
+$(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/external_fft_action.h $(SRCDIR)/regular_near_action.h
 
 $(HOST_TEST_DIR)/physical_ritz_images_check: tests/physical_ritz_images_check.cpp $(SRCDIR)/physical_ritz_images.h $(SRCDIR)/prism_d6h_model_action.h $(SRCDIR)/host_memory_estimate.h $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/mesh.cpp
 	@mkdir -p $(HOST_TEST_DIR)

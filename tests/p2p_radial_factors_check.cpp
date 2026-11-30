@@ -1,4 +1,5 @@
 #include "p2p_radial_factors.h"
+#include "p2p_radial_table.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -6,9 +7,47 @@
 #include <random>
 #include <stdexcept>
 
+// Sweep bucket boundaries, midpoints and the two explicit fallback ranges.
+static void check_radial_table() {
+    using namespace bem_p2p_table;
+    using C=std::complex<long double>;
+    double worst=0.;
+    for(double k:{1.,80.,104.928,128.}) {
+        const auto full=make(k);
+        const auto split=pack(k);
+        auto compare=[&](double s) {
+            double a[6];Pair b[6];
+            const bool accepted=evaluate(full.data(),s,k*k,a);
+            if(evaluate(split.data(),s,k*k,b)!=accepted)
+                throw std::runtime_error("inconsistent table domain");
+            const bool expected=s>=std::ldexp(1.,low) && s<std::ldexp(1.,high) && s*k*k<=225.;
+            if(accepted!=expected)throw std::runtime_error("radial table fallback");
+            if(!accepted)return;
+            const long double r=std::sqrt((long double)s),kr=k*r;
+            const C G=std::polar(1.L/(4*std::acos(-1.L)*r),kr);
+            const C g=G*C(-1.L,kr)/(long double)s;
+            const C ref[3]={g, G*C(3-kr*kr,-3*kr)/((long double)s*s),g+(long double)(k*k)*G};
+            for(int j=0;j<3;++j) {
+                const C v(a[2*j],a[2*j+1]);
+                const C w(double(b[2*j].hi)+b[2*j].lo,double(b[2*j+1].hi)+b[2*j+1].lo);
+                worst=std::max(worst,double(std::max(abs(v-ref[j]),abs(w-ref[j]))/abs(ref[j])));
+            }
+        };
+        compare(0.);compare(std::ldexp(1.,high));compare(1e-24);
+        for(int i=0;i<count;++i) {
+            uint64_t edge=(first+i)<<shift;double s;std::memcpy(&s,&edge,8);
+            compare(s);compare(std::nextafter(s,0.));
+            compare(s+.5*std::ldexp(1.,low+(i>>log_bins)-log_bins));
+        }
+    }
+    std::printf("tabulated radial coefficient relative error %.3e\n",worst);
+    if(!std::isfinite(worst) || worst>1e-11)throw std::runtime_error("radial interpolation accuracy");
+}
+
 // Independent long-double derivatives, including the cancellation in
 // 2*bG-aG and both radial and tangential vector actions. No CUDA required.
 int main() try {
+    check_radial_table();
     using C = std::complex<long double>;
     const long double pi = std::acos(-1.L);
     std::mt19937_64 rng(17083);

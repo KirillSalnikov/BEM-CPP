@@ -152,7 +152,7 @@ int main()try {
         const char* prior=std::getenv("BEM_SECTOR_FIRST_PASS_FACTOR");
         const bool had_prior=prior!=nullptr;
         const std::string saved=prior?prior:"";
-        setenv("BEM_SECTOR_FIRST_PASS_FACTOR","64",1);
+        setenv("BEM_SECTOR_FIRST_PASS_FACTOR","512",1);
         for(int j=0;j<n;++j)a[j]=(1.+2*tolerance)*x[j];
         solved=solve_prism_sectors(varied,varied,precondition,sectors,b.data(),a.data(),12,tolerance,40,true,false);
         if(had_prior)setenv("BEM_SECTOR_FIRST_PASS_FACTOR",saved.c_str(),1);

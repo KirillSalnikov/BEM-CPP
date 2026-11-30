@@ -190,7 +190,7 @@ public:
                 }
             }
             for(int j=op.correction.row_offsets[row];j<op.correction.row_offsets[row+1];++j) {
-                const auto& entry=op.correction.entries[j];
+                const auto& entry=op.correction[j];
                 for(int c=0;c<2;++c) {
                     const C q=in[entry.column+c*n];k1[c]+=entry.k1*q;k2e[c]+=entry.k2_epsilon*q;k2m[c]+=entry.k2_mu*q;
                 }

@@ -47,18 +47,20 @@ def interpolate(x,table,channels):
 
 @triton.jit
 def _multiply(A,X,Y,ROWS:tl.constexpr,COLS:tl.constexpr,RHS:tl.constexpr,
-              SPLITS:tl.constexpr,TILE_R:tl.constexpr,TILE_K:tl.constexpr):
+              SPLITS:tl.constexpr,TILE_R:tl.constexpr,TILE_K:tl.constexpr,TILE_H:tl.constexpr):
     # Each CTA owns its output rows and a contiguous portion of the dot
     # product. Long right factors use a small FP32 reduction across tiles.
     row=tl.program_id(0)*TILE_R+tl.arange(0,TILE_R)
     f=tl.program_id(1)
-    split=tl.program_id(2)
+    split=tl.program_id(2)%SPLITS
+    first_h=(tl.program_id(2)//SPLITS)*TILE_H
     k=split*TILE_K+tl.arange(0,TILE_K)
     a=2*((f*ROWS+row[:,None])*COLS+k[None,:])
     valid=(row[:,None]<ROWS)&(k[None,:]<COLS)
     ar=tl.load(A+a,mask=valid,other=0.).to(tl.float32)
     ai=tl.load(A+a+1,mask=valid,other=0.).to(tl.float32)
-    for h in tl.static_range(RHS):
+    for lane in tl.static_range(TILE_H):
+        h=first_h+lane
         src=2*((f*COLS+k)*RHS+h)
         xr=tl.load(X+src,mask=k<COLS,other=0.)
         xi=tl.load(X+src+1,mask=k<COLS,other=0.)
@@ -73,20 +75,21 @@ def half_product(factor,x):
     nf,rows,cols,_=factor.shape
     rhs=x.shape[-1]
     if (x.shape[:2]!=(nf,cols) or x.dtype!=torch.complex64 or factor.dtype!=torch.float16
-            or rhs not in (1,2) or not factor.is_contiguous() or factor.shape[-1]!=2):
+            or rhs not in (1,2,6,12) or not factor.is_contiguous() or factor.shape[-1]!=2):
         raise ValueError('Invalid encoded spectral factor or thin complex RHS')
     tile_k=min(256,triton.next_power_of_2(cols))
     splits=triton.cdiv(cols,tile_k)
     tile_r=4 if splits>1 else 8
     parts=torch.empty((nf,rows,splits,rhs),device=x.device,dtype=x.dtype)
-    _multiply[(triton.cdiv(rows,tile_r),nf,splits)](factor,torch.view_as_real(x.contiguous()),
-        torch.view_as_real(parts),rows,cols,rhs,splits,tile_r,tile_k,num_warps=4)
+    tile_h=min(2,rhs)
+    _multiply[(triton.cdiv(rows,tile_r),nf,splits*(rhs//tile_h))](factor,torch.view_as_real(x.contiguous()),
+        torch.view_as_real(parts),rows,cols,rhs,splits,tile_r,tile_k,tile_h,num_warps=4)
     return parts[:,:,0] if splits==1 else parts.sum(dim=2)
 
 
 @triton.jit
 def _current_blocks(A,S,X,Y,ROWS:tl.constexpr,COLS:tl.constexpr,RHS:tl.constexpr,
-                    TILE_R:tl.constexpr,TILE_K:tl.constexpr):
+                    TILE_R:tl.constexpr,TILE_K:tl.constexpr,TILE_H:tl.constexpr):
     f=tl.program_id(1)
     row=tl.program_id(0)*TILE_R+tl.arange(0,TILE_R)
     k=tl.arange(0,TILE_K)
@@ -100,7 +103,8 @@ def _current_blocks(A,S,X,Y,ROWS:tl.constexpr,COLS:tl.constexpr,RHS:tl.constexpr
     cr=tl.load(A+offset+2*step,mask=valid,other=0.).to(tl.float32)
     ci=tl.load(A+offset+2*step+1,mask=valid,other=0.).to(tl.float32)
     scale=tl.load(S+f)
-    for h in tl.static_range(RHS):
+    for lane in tl.static_range(TILE_H):
+        h=tl.program_id(2)*TILE_H+lane
         j=2*((f*2*COLS+k)*RHS+h)
         m=j+2*COLS*RHS
         jr=tl.load(X+j,mask=k<COLS,other=0.)
@@ -122,7 +126,7 @@ def _current_blocks(A,S,X,Y,ROWS:tl.constexpr,COLS:tl.constexpr,RHS:tl.constexpr
 def current_product(a,scale,x):
     nf,blocks,rows,cols,pair=a.shape
     rhs=x.shape[-1]
-    if (blocks!=3 or pair!=2 or x.shape[:2]!=(nf,2*cols) or rhs not in (1,2)
+    if (blocks!=3 or pair!=2 or x.shape[:2]!=(nf,2*cols) or rhs not in (1,2,6,12)
             or scale.numel()!=nf or not a.is_contiguous() or a.dtype!=torch.float16
             or scale.dtype!=torch.float32 or x.dtype!=torch.complex64):
         raise ValueError('Invalid packed current symbol or RHS')
@@ -130,7 +134,8 @@ def current_product(a,scale,x):
     # Bound the contiguous input scratch for strided resident FFT spectra.
     for start in range(0,nf,4096):
         stop=min(nf,start+4096)
-        _current_blocks[(triton.cdiv(rows,8),stop-start)](a[start:stop],scale[start:stop].contiguous(),
+        tile_h=min(2,rhs)
+        _current_blocks[(triton.cdiv(rows,8),stop-start,rhs//tile_h)](a[start:stop],scale[start:stop].contiguous(),
             torch.view_as_real(x[start:stop].contiguous()),torch.view_as_real(y[start:stop]),
-            rows,cols,rhs,8,triton.next_power_of_2(cols),num_warps=4)
+            rows,cols,rhs,8,triton.next_power_of_2(cols),tile_h,num_warps=4)
     return y

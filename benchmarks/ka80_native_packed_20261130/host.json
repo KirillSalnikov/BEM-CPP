@@ -1,0 +1,1 @@
+{"entries":132028224,"unique":8058,"dense_bytes":7393580544,"packed_bytes":792562560,"packing_s":4.1683,"dense_action_s":[0.128278,0.127237],"packed_action_s":[0.0367022,0.0369593],"action_relative_error":[4.6539e-18,8.85912e-17],"native_single_and_warm_relative_error":0,"all_entries_bitwise_equal":true,"outputs_bitwise_equal":false,"overflow_fallback_verified":true}

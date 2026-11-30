@@ -20,7 +20,9 @@ class ExternalFFTAction {
     size_t n_=0;
     uint64_t sequence_=0;
     std::vector<std::complex<float>> wire_;
-    static const uint64_t magic_=0x42454d4646543031ULL;
+    const uint64_t magic_;
+    bool pending_=false;
+    bool compact_=false;
     static void transfer(int fd,void* data,size_t size,bool sending) {
         char* p=static_cast<char*>(data);
         while(size) {
@@ -31,8 +33,14 @@ class ExternalFFTAction {
         }
     }
 public:
+    enum class Role : uint64_t { Mixed=0x42454d4646543031ULL, RegularNear=0x42454d4e45415231ULL, FullStrict=0x42454d5354524331ULL };
     ExternalFFTAction(const std::string& path,size_t n,int ref,double ka,
-                      std::complex<double> ri,double aspect,int quadrature,int duffy):n_(n) {
+                      std::complex<double> ri,double aspect,int quadrature,int duffy,
+                      bool regular_near=false)
+        :ExternalFFTAction(path,n,ref,ka,ri,aspect,quadrature,duffy,regular_near?Role::RegularNear:Role::Mixed){}
+    ExternalFFTAction(const std::string& path,size_t n,int ref,double ka,
+                      std::complex<double> ri,double aspect,int quadrature,int duffy,Role role)
+        :n_(n),magic_(static_cast<uint64_t>(role)) {
         sockaddr_un address={};address.sun_family=AF_UNIX;
         if(path.empty() || path.size()>=sizeof(address.sun_path))throw std::invalid_argument("compressed FFT socket path");
         std::memcpy(address.sun_path,path.c_str(),path.size()+1);
@@ -56,25 +64,34 @@ public:
     }
     ExternalFFTAction(const ExternalFFTAction&)=delete;
     ExternalFFTAction& operator=(const ExternalFFTAction&)=delete;
-    void apply(const std::complex<double>* input,std::complex<double>* output) {
+    void begin(const std::complex<double>* input) {
+        if(pending_)throw std::logic_error("external action already has an outstanding vector");
+        pending_=true;
         const char* setting=std::getenv("BEM_TMATRIX_COMPRESSED_FFT_WIRE_FP32");
-        const bool compact=setting && std::strcmp(setting,"0")!=0;
+        compact_=magic_==static_cast<uint64_t>(Role::Mixed) && setting && std::strcmp(setting,"0")!=0;
         // The service already casts every input to complex64 before the FFT.
         // Sending that representation avoids double-width transfers/casts.
-        if(compact) {
+        if(compact_) {
             wire_.resize(n_);
             for(size_t i=0;i<n_;++i)wire_[i]=std::complex<float>(input[i]);
         }
-        uint64_t request[2]={compact?2ULL:1ULL,++sequence_};
+        uint64_t request[2]={compact_?2ULL:1ULL,++sequence_};
         transfer(fd_,request,sizeof(request),true);
-        if(compact)transfer(fd_,wire_.data(),n_*sizeof(wire_[0]),true);
+        if(compact_)transfer(fd_,wire_.data(),n_*sizeof(wire_[0]),true);
         else transfer(fd_,const_cast<std::complex<double>*>(input),n_*sizeof(*input),true);
+    }
+    void finish(std::complex<double>* output) {
+        if(!pending_)throw std::logic_error("external action has no outstanding vector");
         uint64_t response[2];transfer(fd_,response,sizeof(response),false);
         if(response[0]!=sequence_ || response[1]!=0)throw std::runtime_error("compressed FFT response mismatch");
-        if(compact) {
+        if(compact_) {
             transfer(fd_,wire_.data(),n_*sizeof(wire_[0]),false);
             for(size_t i=0;i<n_;++i)output[i]=std::complex<double>(wire_[i]);
         }else transfer(fd_,output,n_*sizeof(*output),false);
+        pending_=false;
+    }
+    void apply(const std::complex<double>* input,std::complex<double>* output) {
+        begin(input);finish(output);
     }
     uint64_t calls()const{return sequence_;}
 };

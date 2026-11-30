@@ -137,6 +137,19 @@ def load_operator(case):
                                shared_stream_buffers=config.get('shared_stream_buffers',False),
                                trim_zero_rank=config.get('trim_zero_rank',False),
                                symbol_storage=config.get('symbol_storage','full'),**options)
+    protected_rank=os.environ.get('BEM_TMATRIX_FFT_FP16_HEAD_RANK')
+    if protected_rank is not None:
+        protected_rank=int(protected_rank)
+        if protected_rank<0:raise ValueError('Negative protected spectral rank')
+    result.protected_factor_rank=protected_rank
+    result.transport_groups=[]
+    result.lossless_symbol_groups=[]
+    lossless=os.environ.get('BEM_TMATRIX_FFT_LOSSLESS_SYMBOLS','0')
+    if lossless not in ('0','1'):raise ValueError('Expected 0 or 1 for lossless symbol transport')
+    wide=os.environ.get('BEM_TMATRIX_FFT_WIDE_PANELS','off')
+    if wide not in ('off','symbols','factors','both'):
+        raise ValueError('FFT wide panels must be off, symbols, factors, or both')
+    result.wide_panel_groups=[]
     schedule=os.environ.get('BEM_TMATRIX_FFT_RANK_PLAN')
     if schedule:
         plan=json.loads(Path(schedule).read_text())
@@ -166,15 +179,38 @@ def load_operator(case):
                                            TransverseLines(op.source.nx,2*op.sc,**options),guard)
                 result.bytes+=block.bytes-before
         if plan.get('direct_panels',False):
-            for group in result.groups:
+            for index,group in enumerate(result.groups):
                 block=group.get('streamed')
                 if block is not None and (block.half or (block.half_matrix and block.arrays[0].ndim==5)):
                     before=block.bytes
-                    block.enable_direct_panels()
+                    enabled=wide in ('both','factors' if block.half else 'symbols')
+                    block.enable_direct_panels(wide=enabled)
+                    if enabled and group['count'] in (6,12):result.wide_panel_groups.append(index)
                     result.bytes+=block.bytes-before
                 elif 'symbol_half' in group and group['symbol_half'].ndim==5:
                     group['direct_currents']=True
+                    group['wide_panels']=wide in ('both','symbols')
+                    if group['wide_panels'] and group['count'] in (6,12):result.wide_panel_groups.append(index)
+    if protected_rank is not None:
+        for index,g in enumerate(result.groups):
+            block=g.get('streamed')
+            if block is not None and block.half:
+                before=block.transfer_bytes
+                block.set_factor_transport(protected_rank)
+                if block.transfer_bytes<before:result.transport_groups.append(index)
+    if lossless=='1':
+        for index,g in enumerate(result.groups):
+            block=g.get('streamed')
+            if block is not None and block.half_matrix and block.arrays[0].ndim==5:
+                before=block.bytes
+                block.set_symbol_transport()
+                result.bytes+=block.bytes-before
+                if block.symbol_transport is not None:result.lossless_symbol_groups.append(index)
+    if schedule or protected_rank is not None or lossless=='1':
         result.stream_transfer_bytes=sum(g['streamed'].transfer_bytes for g in result.groups if 'streamed' in g)
+    if lossless=='1' and not result.lossless_symbol_groups:raise ValueError('No compressible streamed symbols in this plan')
+    if protected_rank is not None and not result.transport_groups:raise ValueError('No compressed factor tails in this rank plan')
+    if wide!='off' and not result.wide_panel_groups:raise ValueError('No wide panels in this FFT plan')
     budget=int(os.environ.get('BEM_TMATRIX_FFT_PINNED_BUDGET_MIB','0'))*2**20
     if budget<0:
         raise ValueError('Invalid pinned coefficient budget')
@@ -186,7 +222,7 @@ def load_operator(case):
             budget-=block.transfer_bytes
             result.pinned_bytes+=block.transfer_bytes
             result.pinned_coefficient_bytes+=block.transfer_bytes
-        elif block is not None and getattr(block,'transverse',None):
+        elif block is not None and (block.transverse or block.factor_transport is not None or block.symbol_transport is not None):
             raise ValueError('Pinned budget is too small for the transverse plan')
     if os.environ.get('BEM_TMATRIX_FFT_SINGLE_ROTATION')=='1':
         result.enable_rotation_folding(cpu)
@@ -230,7 +266,7 @@ def serve(case, socket_path, report_path):
             folding=getattr(gpu,'rotation_folding',None)
             if folding is not None:
                 folding.hits=folding.fallbacks=0
-            report.update(status='ready',GPU_operator_bytes=gpu.bytes,stream_bytes_per_action=gpu.stream_transfer_bytes,
+            report.update(status='ready',wide_panel_groups=gpu.wide_panel_groups,protected_factor_rank=gpu.protected_factor_rank,transport_groups=gpu.transport_groups,lossless_symbol_groups=gpu.lossless_symbol_groups,GPU_operator_bytes=gpu.bytes,stream_bytes_per_action=gpu.stream_transfer_bytes,
                           pinned_coefficient_bytes=gpu.pinned_coefficient_bytes,setup_s=time.perf_counter()-start)
             save();connection.sendall(struct.pack('=QQ',MAGIC,n))
             previous=0

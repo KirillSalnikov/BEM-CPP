@@ -46,6 +46,18 @@ def analytic_mueller_tmatrix(t, order, theta_degrees, *, precision='auto', threa
     # starting the large process rather than allocating until the OS fails.
     dm_bytes=(2*order+3)*3*order*2*order*2*16
     estimated_ram=disk_bytes+2*dm_bytes*(threads+1)
+    # Frozen binaries may still use one complete reduction tensor per
+    # thread. Ask the executable before budgeting the shared-panel layout.
+    probe=subprocess.run([str(binary),'--workspace'],capture_output=True,text=True)
+    layout=probe.stdout.split()
+    if probe.returncode==0 and len(layout)==2 and layout[0]=='shared_dm_panel':
+        width=int(layout[1])
+        panel=order*4*(2*order+3)*width*16
+        thread_am=4*order*width*16
+        fm=12*order**2*16
+        # Includes shared special-function tables and angular-output buffers.
+        tables=8*((4*order+5)**2+5*(2*order+1)**2+17*len(theta_degrees))
+        estimated_ram=disk_bytes+dm_bytes+max(panel+(threads+1)*thread_am,(threads+1)*fm)+tables
     import psutil
     if estimated_ram>psutil.virtual_memory().available-4*2**30:
         raise RuntimeError(f'analytic contractions need approximately {estimated_ram/2**30:.1f} GiB RAM; reduce threads/storage precision')
@@ -56,23 +68,36 @@ def analytic_mueller_tmatrix(t, order, theta_degrees, *, precision='auto', threa
         def export(partner=False):
             nonlocal power,defect,forbidden
             with (directory/'t.bin').open('wb') as stream:
-                for radial in range(half):
-                    for polarization in (1,0):
-                        column=polarization*half+radial
-                        values=np.array(t[:,column],dtype=np.complex128)
-                        reciprocal=np.asarray(t[flipped[column],flipped])*signs[column]*signs
+                # The assembled .npy is column-major. Fetch adjacent rows of
+                # the reciprocal transpose together to avoid rereading one
+                # cache line (or disk page) for every incident column.
+                batch=max(1,min(64,(32*2**20)//(2*q*16)))
+                for first in range(0,half,batch):
+                    stop=min(half,first+batch)
+                    radial=np.arange(first,stop)
+                    columns=np.column_stack((radial+half,radial)).ravel()
+                    reciprocal=t.T[np.ix_(flipped,flipped[columns])].T.astype(np.complex128,copy=False)
+                    reciprocal*=signs[None,:]
+                    reciprocal*=signs[columns,None]
+                    if partner:
+                        values=reciprocal
+                    else:
+                        values=np.empty((len(columns),q),dtype=np.complex128)
+                        values[0::2]=t[:,half+first:half+stop].T
+                        values[1::2]=t[:,first:stop].T
+                        power+=float(np.vdot(values,values).real)
+                        reciprocal-=values
+                        defect+=float(np.vdot(reciprocal,reciprocal).real)
+                    if cyclic_order>1:
+                        mask=(azimuth[None,:]-azimuth[columns,None])%cyclic_order!=0
                         if not partner:
-                            power+=float(np.vdot(values,values).real)
-                            difference=values-reciprocal
-                            defect+=float(np.vdot(difference,difference).real)
-                        else:
-                            values=reciprocal
-                        if cyclic_order>1:
-                            mask=(azimuth-azimuth[column])%cyclic_order!=0
-                            if not partner: forbidden+=float(np.vdot(values[mask],values[mask]).real)
-                            values[mask]=0
-                        packed=np.stack((values[half:],values[:half]),axis=1)
-                        packed.astype(dtype).tofile(stream)
+                            rejected=values[mask]
+                            forbidden+=float(np.vdot(rejected,rejected).real)
+                        values[mask]=0
+                    packed=np.empty((len(columns),half,2),dtype=dtype)
+                    packed[:,:,0]=values[:,half:]
+                    packed[:,:,1]=values[:,:half]
+                    packed.tofile(stream)
         export()
         reciprocity_error=float(np.sqrt(defect/max(power,1e-300)))
         symmetry_error=float(np.sqrt(forbidden/max(power,1e-300)))

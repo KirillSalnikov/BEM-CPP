@@ -1,0 +1,45 @@
+{
+  "mode": "packed",
+  "memory_max": 21474836480,
+  "memory_peak": 18559660032,
+  "memory_swap_max": "2147483648",
+  "memory_events": [
+    "low 0",
+    "high 0",
+    "max 0",
+    "oom 0",
+    "oom_kill 0",
+    "oom_group_kill 0",
+    "sock_throttled 0"
+  ],
+  "runs": [
+    {
+      "current": "random",
+      "equations": 4552704,
+      "local_s": 0.0356566,
+      "strict_s": 18.597,
+      "relative": 1.85505e-13
+    },
+    {
+      "current": "smooth",
+      "equations": 4552704,
+      "local_s": 0.0329866,
+      "strict_s": 18.7642,
+      "relative": 1.44494e-12
+    },
+    {
+      "current": "smooth",
+      "equations": 4552704,
+      "local_s": 0.0317753,
+      "strict_s": 18.6205,
+      "relative": 1.44494e-12
+    },
+    {
+      "current": "random",
+      "equations": 4552704,
+      "local_s": 0.028712,
+      "strict_s": 18.9084,
+      "relative": 1.85505e-13
+    }
+  ]
+}

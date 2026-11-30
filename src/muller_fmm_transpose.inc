@@ -82,12 +82,12 @@ void MullerFmmOperator::matvec_transpose(const cdouble* input,cdouble* output) {
     }
     if(transpose_correction_offsets.empty()) {
         transpose_correction_offsets.assign(current_dofs+1,0);
-        for(const auto& e:correction.entries)++transpose_correction_offsets[e.column+1];
+        for(size_t j=0;j<correction.size();++j)++transpose_correction_offsets[correction.column(j)+1];
         for(int j=0;j<current_dofs;++j)transpose_correction_offsets[j+1]+=transpose_correction_offsets[j];
         auto cursor=transpose_correction_offsets;
-        transpose_correction_rows.resize(correction.entries.size());transpose_correction_indices.resize(correction.entries.size());
+        transpose_correction_rows.resize(correction.size());transpose_correction_indices.resize(correction.size());
         for(int row=0;row<current_dofs;++row)for(int j=correction.row_offsets[row];j<correction.row_offsets[row+1];++j) {
-            const int dest=cursor[correction.entries[j].column]++;
+            const int dest=cursor[correction.column(j)]++;
             transpose_correction_rows[dest]=row;transpose_correction_indices[dest]=j;
         }
     }
@@ -95,7 +95,7 @@ void MullerFmmOperator::matvec_transpose(const cdouble* input,cdouble* output) {
     for(int column=0;column<current_dofs;++column) {
         cdouble j=0,m=0;
         for(int q=transpose_correction_offsets[column];q<transpose_correction_offsets[column+1];++q) {
-            const int row=transpose_correction_rows[q];const auto& e=correction.entries[transpose_correction_indices[q]];
+            const int row=transpose_correction_rows[q];const auto& e=correction[transpose_correction_indices[q]];
             j+=a*e.k1*seed[row]+e.k2_mu*seed[current_dofs+row];
             m+=e.k2_epsilon*seed[row]-a*e.k1*seed[current_dofs+row];
         }

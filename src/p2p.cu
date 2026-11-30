@@ -1,6 +1,8 @@
 #include "fmm.h"
 #include "gpu_select.h"
 #include "p2p_radial_factors.h"
+#include "p2p_radial_table.h"
+#include "p2p_radial_anchor.h"
 #include "p2p_double_single.cuh"
 #include "p2p_compensated.cuh"
 #include <cuda_runtime.h>
@@ -1378,11 +1380,10 @@ __device__ __forceinline__ void accumulate_vector_values(
 
 // Fuse compensated products and sums before normalization. This preserves
 // the two-component result while avoiding a normalization after every product.
-template <>
-__device__ __forceinline__ void accumulate_vector_values<P2PCompensated>(
+__device__ __forceinline__ void cp_vector_action(
     P2PCompensated dx,P2PCompensated dy,P2PCompensated dz,
     const P2PCompensated unit[3],P2PCompensated gr,P2PCompensated gi,
-    P2PCompensated ga_re,P2PCompensated ga_im,P2PCompensated gb_re,P2PCompensated gb_im,
+    P2PCompensated ga_re,P2PCompensated ga_im,P2PCompensated ir,P2PCompensated ii,
     const P2PCompensated qr[3],const P2PCompensated qi[3],
     P2PCompensated cr[3],P2PCompensated ci[3],P2PCompensated ar[3],P2PCompensated ai[3]) {
     P2PCompensated gqr[3],gqi[3];
@@ -1400,8 +1401,6 @@ __device__ __forceinline__ void accumulate_vector_values<P2PCompensated>(
     P2PCompensated dr(0),di(0);
 #pragma unroll
     for(int j=0;j<3;++j) {dr=cp_fma(unit[j],qr[j],dr);di=cp_fma(unit[j],qi[j],di);}
-    const auto ir=cp_fma(P2PCompensated(2),gb_re,-ga_re);
-    const auto ii=cp_fma(P2PCompensated(2),gb_im,-ga_im);
     const auto rr=cp_fma(ga_re,dr,-ga_im*di),ri=cp_fma(ga_re,di,ga_im*dr);
 #pragma unroll
     for(int j=0;j<3;++j) {
@@ -1409,6 +1408,51 @@ __device__ __forceinline__ void accumulate_vector_values<P2PCompensated>(
         ai[j]=cp_fma(unit[j],ri,cp_fma_raw(ir,qi[j],cp_fma_raw(ii,qr[j],ai[j])));
     }
 }
+
+template <>
+__device__ __forceinline__ void accumulate_vector_values<P2PCompensated>(
+    P2PCompensated dx,P2PCompensated dy,P2PCompensated dz,
+    const P2PCompensated unit[3],P2PCompensated gr,P2PCompensated gi,
+    P2PCompensated ga_re,P2PCompensated ga_im,P2PCompensated gb_re,P2PCompensated gb_im,
+    const P2PCompensated qr[3],const P2PCompensated qi[3],
+    P2PCompensated cr[3],P2PCompensated ci[3],P2PCompensated ar[3],P2PCompensated ai[3]) {
+    const auto ir=cp_fma(P2PCompensated(2),gb_re,-ga_re);
+    const auto ii=cp_fma(P2PCompensated(2),gb_im,-ga_im);
+    cp_vector_action(dx,dy,dz,unit,gr,gi,ga_re,ga_im,ir,ii,qr,qi,cr,ci,ar,ai);
+}
+
+struct P2PDirectRadial {
+    template<class R>
+    __device__ __forceinline__ bool apply(R,R,R,const R*,const R*,R*,R*,R*,R*) const {return false;}
+};
+__device__ __forceinline__ bool table_coefficients(const bem_p2p_table::Cell* cells,
+        double s,double k2,P2PCompensated (&a)[6]) {
+    double v[6];if(!bem_p2p_table::evaluate(cells,s,k2,v))return false;
+#pragma unroll
+    for(int i=0;i<6;++i)a[i]=P2PCompensated(v[i]);
+    return true;
+}
+__device__ __forceinline__ bool table_coefficients(const bem_p2p_table::PackedCell* cells,
+        double s,double k2,P2PCompensated (&a)[6]) {
+    bem_p2p_table::Pair v[6];if(!bem_p2p_table::evaluate(cells,s,k2,v))return false;
+#pragma unroll
+    for(int i=0;i<6;++i)a[i]=P2PCompensated::parts(v[i].hi,v[i].lo);
+    return true;
+}
+template<class Cell> struct P2PTabulatedRadial {
+    const Cell* cells;
+    double k2;
+    __device__ __forceinline__ bool apply(P2PCompensated dx,P2PCompensated dy,P2PCompensated dz,
+            const P2PCompensated* qr,const P2PCompensated* qi,P2PCompensated* cr,P2PCompensated* ci,
+            P2PCompensated* ar,P2PCompensated* ai) const {
+        const double x=double(dx),y=double(dy),z=double(dz);
+        P2PCompensated a[6];
+        if(!table_coefficients(cells,x*x+y*y+z*z,k2,a))return false;
+        const P2PCompensated d[3]={dx,dy,dz};
+        cp_vector_action(dx,dy,dz,d,a[0],a[1],a[2],a[3],a[4],a[5],qr,qi,cr,ci,ar,ai);
+        return true;
+    }
+};
 
 template <typename ComputeReal, typename ChargeReal>
 __device__ __forceinline__ void accumulate_vector_source_action(
@@ -1736,6 +1780,43 @@ __device__ __forceinline__ void p2p_shared_source_action(
         action_acc_re, action_acc_im);
 }
 
+struct P2PTableBuffer {
+    void* table=nullptr;
+    int pools=0;
+    explicit P2PTableBuffer(const std::vector<bem_p2p_table::AnchorCell>& cells) {
+        upload(cells.data(),cells.size()*sizeof(cells[0]));
+    }
+    P2PTableBuffer(const std::vector<bem_p2p_table::Cell>& full,bool packed) {
+        std::vector<bem_p2p_table::PackedCell> split;
+        if(packed)split=bem_p2p_table::pack(full);
+        const void* host=packed?static_cast<const void*>(split.data()):full.data();
+        const size_t bytes=packed?split.size()*sizeof(split[0]):full.size()*sizeof(full[0]);
+        upload(host,bytes);
+    }
+    void upload(const void* host,size_t bytes) {
+        cudaStream_t stream=0;
+        // Legacy CUDA devices can use the synchronous allocation path.
+        int device=0;
+        CUDA_CHECK(cudaGetDevice(&device));
+#if CUDART_VERSION >= 11020
+        CUDA_CHECK(cudaDeviceGetAttribute(&pools,cudaDevAttrMemoryPoolsSupported,device));
+        if(pools){CUDA_CHECK(cudaMallocAsync(&table,bytes,stream));}
+        else
+#endif
+        {CUDA_CHECK(cudaMalloc(&table,bytes));}
+        CUDA_CHECK(cudaMemcpyAsync(table,host,bytes,cudaMemcpyHostToDevice,stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
+    void release() {
+        cudaStream_t stream=0;
+#if CUDART_VERSION >= 11020
+        if(pools){CUDA_CHECK(cudaFreeAsync(table,stream));}
+        else
+#endif
+        {CUDA_CHECK(cudaFree(table));}
+    }
+};
+
 #include "p2p_two_media.cuh"
 
 void launch_p2p_two_media_leaf(
@@ -1746,20 +1827,49 @@ void launch_p2p_two_media_leaf(
     double* cr,double* ci,double* ar,double* ai,int precision,int threads,int split) {
     if(leaves<0||!targets||!sources||!qxr||!qxi||!qyr||!qyi||!qzr||!qzi||!target_offsets||!target_ids||!near_offsets||!near_ids||!cr||!ci||!ar||!ai)
         throw std::invalid_argument("two-medium P2P dimensions/buffers");
-    if(precision<0||precision>2||(threads!=64&&threads!=128&&threads!=256)||split<1||split>128||(split&(split-1)))
+    if(precision<0||precision>3||(threads!=64&&threads!=128&&threads!=256)||split<1||split>128||(split&(split-1)))
         throw std::invalid_argument("two-medium P2P precision/launch parameters");
     if(leaves==0)return;
-#define LAUNCH_TWO_MEDIA(TYPE) p2p_two_media_shared_kernel<TYPE><<<leaves*split,threads>>>(targets,sources,qxr,qxi,qyr,qyi,qzr,qzi, \
-    target_offsets,target_ids,near_offsets,near_ids,leaves,split,ker,kei,kir,kii,cer,cei,cir,cii,cr,ci,ar,ai)
-    if(precision==2){LAUNCH_TWO_MEDIA(P2PCompensated);}
-    else if(precision==1){LAUNCH_TWO_MEDIA(P2PDoubleSingle);}
-    else {LAUNCH_TWO_MEDIA(double);}
+#define LAUNCH_TWO_MEDIA(TYPE,RADIAL,VALUE) p2p_two_media_shared_kernel<TYPE,RADIAL><<<leaves*split,threads>>>(targets,sources,qxr,qxi,qyr,qyi,qzr,qzi, \
+    target_offsets,target_ids,near_offsets,near_ids,leaves,split,ker,kei,kir,kii,cer,cei,cir,cii,cr,ci,ar,ai,VALUE)
+    if(precision==3) {
+        if(kei!=0 || kii!=0 || cei!=0 || cii!=0 || !(ker>0 && ker<=128 && kir>0 && kir<=128))
+            throw std::invalid_argument("intermediate joint radial action requires supported real material");
+        P2PTableBuffer buffer(bem_p2p_table::anchor_table(bem_p2p_table::make_coefficients(ker,cer,true,kir,cir)));
+        using R=bem_p2p_table::AnchorAction;
+        R radial={static_cast<const bem_p2p_table::AnchorCell*>(buffer.table),std::max(ker*ker,kir*kir)};
+        static std::atomic<bool> logged(false);
+        if(!logged.exchange(true,std::memory_order_relaxed))
+            std::fprintf(stderr,"  [P2P host media] intermediate FP32 joint radial table selected\n");
+        LAUNCH_TWO_MEDIA(double,R,radial);
+        buffer.release();
+    } else if(precision==2 && kei==0 && kii==0 && cei==0 && cii==0 &&
+       ker>0 && ker<=128 && kir>0 && kir<=128 && bem_env_flag_enabled("BEM_FMM_P2P_RADIAL_TABLE")) {
+        const bool packed=std::strcmp(std::getenv("BEM_FMM_P2P_RADIAL_TABLE"),"packed")==0;
+        static std::atomic<bool> logged_full(false),logged_packed(false);
+        if(!(packed?logged_packed:logged_full).exchange(true,std::memory_order_relaxed))
+            std::fprintf(stderr,"  [P2P host media] %s joint radial table selected\n",packed?"packed":"FP64");
+        P2PTableBuffer buffer(bem_p2p_table::make_coefficients(ker,cer,true,kir,cir),packed);
+        const double k2=std::max(ker*ker,kir*kir);
+        if(packed){
+            using R=P2PTabulatedRadial<bem_p2p_table::PackedCell>;
+            const R radial={static_cast<const bem_p2p_table::PackedCell*>(buffer.table),k2};
+            LAUNCH_TWO_MEDIA(P2PCompensated,R,radial);
+        }else{
+            using R=P2PTabulatedRadial<bem_p2p_table::Cell>;
+            const R radial={static_cast<const bem_p2p_table::Cell*>(buffer.table),k2};
+            LAUNCH_TWO_MEDIA(P2PCompensated,R,radial);
+        }
+        buffer.release();
+    }else if(precision==2){LAUNCH_TWO_MEDIA(P2PCompensated,P2PDirectRadial,P2PDirectRadial{});}
+    else if(precision==1){LAUNCH_TWO_MEDIA(P2PDoubleSingle,P2PDirectRadial,P2PDirectRadial{});}
+    else {LAUNCH_TWO_MEDIA(double,P2PDirectRadial,P2PDirectRadial{});}
 #undef LAUNCH_TWO_MEDIA
     CUDA_CHECK(cudaGetLastError());
 }
 
 template <typename Real, int Tile = 128, bool RealWaveNumber = false, bool FastTrig = false,
-          bool LocalCoordinates = false, bool FactorRadial = false>
+          bool LocalCoordinates = false, bool FactorRadial = false, class Radial = P2PDirectRadial>
 __global__ void p2p_vector_actions_shared_sources(
     const double* __restrict__ tgt_xyz, const double* __restrict__ src_xyz,
     const double* __restrict__ qx_re, const double* __restrict__ qx_im,
@@ -1769,7 +1879,7 @@ __global__ void p2p_vector_actions_shared_sources(
     const int* __restrict__ near_source_offsets, const int* __restrict__ near_source_ids,
     int n_leaves, int leaf_split, double k_re, double k_im,
     double* __restrict__ curl_re, double* __restrict__ curl_im,
-    double* __restrict__ action_re, double* __restrict__ action_im) {
+    double* __restrict__ action_re, double* __restrict__ action_im, Radial radial = {}) {
     const int leaf=blockIdx.x/leaf_split, part=blockIdx.x%leaf_split;
     if(leaf>=n_leaves)return;
     if(tgt_offsets[leaf]==tgt_offsets[leaf+1])return;
@@ -1811,7 +1921,9 @@ __global__ void p2p_vector_actions_shared_sources(
             if(active) for(int j=0;j<count;++j) {
                 const Real qr[3]={source[3][j],source[5][j],source[7][j]};
                 const Real qi[3]={source[4][j],source[6][j],source[8][j]};
-                p2p_shared_source_action<Real,FastTrig,FactorRadial>(tx-source[0][j],ty-source[1][j],tz-source[2][j],
+                const Real dx=tx-source[0][j],dy=ty-source[1][j],dz=tz-source[2][j];
+                if(radial.apply(dx,dy,dz,qr,qi,cr,ci,ar,ai))continue;
+                p2p_shared_source_action<Real,FastTrig,FactorRadial>(dx,dy,dz,
                                         kr,ki,inv4pi,k2r,k2i,qr,qi,cr,ci,ar,ai);
             }
             __syncthreads();
@@ -2236,6 +2348,29 @@ void launch_p2p_vector_actions_batch3_leaf(
                 n_leaves,ds_split,k_re,k_im,d_curl_re,d_curl_im, \
                 d_hessian_action_re,d_hessian_action_im)
         if(bem_env_flag_enabled("BEM_FMM_P2P_DS_COMPENSATED")) {
+            if(k_re>0. && k_re<=128. && bem_env_flag_enabled("BEM_FMM_P2P_RADIAL_TABLE")) {
+                // Stream-local allocation supports simultaneous exterior and interior actions.
+                const char* mode=std::getenv("BEM_FMM_P2P_RADIAL_TABLE");
+                const bool packed=std::strcmp(mode,"packed")==0;
+                static std::atomic<bool> logged_full(false),logged_packed(false);
+                if(!(packed?logged_packed:logged_full).exchange(true,std::memory_order_relaxed))
+                    std::fprintf(stderr,"  [P2P radial] %s table selected for real k=%.9g\n",
+                                 packed?"packed":"FP64",k_re);
+                P2PTableBuffer buffer(bem_p2p_table::make(k_re),packed);
+                void* table=buffer.table;
+                const cudaStream_t stream=0;
+#define LAUNCH_RADIAL(CELL) \
+                p2p_vector_actions_shared_sources<P2PCompensated,128,true,false,true,true,P2PTabulatedRadial<CELL>> \
+                    <<<n_leaves*ds_split,ds_threads,0,stream>>>(d_tgt,d_src,d_qx_re,d_qx_im, \
+                       d_qy_re,d_qy_im,d_qz_re,d_qz_im,d_tgt_offsets,d_tgt_ids,d_near_source_offsets, \
+                       d_near_source_ids,n_leaves,ds_split,k_re,k_im,d_curl_re,d_curl_im, \
+                       d_hessian_action_re,d_hessian_action_im,P2PTabulatedRadial<CELL>{static_cast<const CELL*>(table),k_re*k_re})
+                if(packed){LAUNCH_RADIAL(bem_p2p_table::PackedCell);}
+                else {LAUNCH_RADIAL(bem_p2p_table::Cell);}
+#undef LAUNCH_RADIAL
+                buffer.release();
+                return;
+            }
             if(bem_env_flag_enabled("BEM_FMM_P2P_DS_FACTORED")){LAUNCH_DS_SHARED(P2PCompensated,true);}
             else{LAUNCH_DS_SHARED(P2PCompensated,false);}
         } else {

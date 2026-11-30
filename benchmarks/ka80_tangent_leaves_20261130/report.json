@@ -1,0 +1,64 @@
+{
+  "measured_packet_baseline": {
+    "cold_days": {
+      "low_m_endpoint": 8.242681888738213,
+      "linear_in_m": 8.10680805242055,
+      "high_m_endpoint": 7.96459250346162
+    },
+    "remaining_days": {
+      "low_m_endpoint": 7.767169940462512,
+      "linear_in_m": 7.631296104144851,
+      "high_m_endpoint": 7.489080555185917
+    }
+  },
+  "scopes": {
+    "14": {
+      "baseline_s": 35.6005,
+      "vector_s": 15.736675,
+      "tangent_s": 13.0047,
+      "extra_saved_s": 2.7319750000000003,
+      "overall_saved_s": 22.595799999999997,
+      "vector_leaf_s": 4.462837921497339,
+      "tangent_leaf_s": 1.9020197872487188,
+      "vector_peak_bytes": 15032385536,
+      "tangent_peak_bytes": 15032385536,
+      "worst_relative": 1.44488e-12,
+      "conditional": {
+        "cold_days": {
+          "low_m_endpoint": 6.634823342441917,
+          "linear_in_m": 6.5827903398223535,
+          "high_m_endpoint": 6.528328772885934
+        },
+        "remaining_days": {
+          "low_m_endpoint": 6.199063264536586,
+          "linear_in_m": 6.147030261917024,
+          "high_m_endpoint": 6.092568694980604
+        }
+      }
+    },
+    "20": {
+      "baseline_s": 30.189825,
+      "vector_s": 14.4916,
+      "tangent_s": 12.075975,
+      "extra_saved_s": 2.4156250000000004,
+      "overall_saved_s": 18.11385,
+      "vector_leaf_s": 4.220608922752945,
+      "tangent_leaf_s": 1.7491112527495716,
+      "vector_peak_bytes": 19191164928,
+      "tangent_peak_bytes": 18566729728,
+      "worst_relative": 1.44488e-12,
+      "conditional": {
+        "cold_days": {
+          "low_m_endpoint": 6.953747284571547,
+          "linear_in_m": 6.885084181464583,
+          "high_m_endpoint": 6.8132163284163285
+        },
+        "remaining_days": {
+          "low_m_endpoint": 6.5101022946291796,
+          "linear_in_m": 6.441439191522217,
+          "high_m_endpoint": 6.3695713384739605
+        }
+      }
+    }
+  }
+}

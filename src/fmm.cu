@@ -14,6 +14,7 @@
 // P2P launchers (from p2p.cu)
 #include "p2p.h"
 #include "fmm_profile.cuh"
+#include "fmm_leaf_antipodal.cuh"
 
 __global__ void split_complex_kernel(const double2* __restrict__ in,
                                      double* __restrict__ out_re,
@@ -2105,6 +2106,14 @@ static void launch_point_vector_actions(HelmholtzFMM& f,
     const cdouble ik=cdouble(0,1)*f.k,prefactor=ik/(16*M_PI*M_PI),neg=-f.k*f.k;
     const int leaves=int(f.leaf_info.size());
     if(!leaves)return;
+    if (!f.p2p_enabled && !f.near_field_fp32 && f.k.imag()==0 && bem_env_flag_enabled("BEM_FMM_STRICT_ANTIPODAL_LEAVES")) {
+        leaf_antipodal::downward<<<leaves,leaf_antipodal::threads>>>(
+            f.d_tgt_pts,f.d_dirs_cached,f.d_weights_cached,f.k.real(),
+            f.d_local_re,f.d_local_im,f.d_local2_re,f.d_local2_im,f.d_local3_re,f.d_local3_im,
+            curl_re,curl_im,action_re,action_im,f.d_leaf_idx_cached,f.d_tgt_id_offsets_cached,
+            f.d_tgt_ids_cached,f.d_node_centers_cached,f.squad.n_theta,f.squad.n_phi);
+        return;
+    }
 #define LAUNCH_POINT_ACTION(REAL, WARP, SPLITS) \
     l2p_vector_actions_kernel_batch3<REAL,WARP><<<leaves*(SPLITS),256>>>( \
         f.d_tgt_pts,f.d_dirs_cached,f.d_weights_cached,f.d_local_re,f.d_local_im, \
@@ -4645,6 +4654,17 @@ void HelmholtzFMM::evaluate_vector_actions_batch3(
     HelmholtzFMM* middle,
     HelmholtzFMM* coarse)
 {
+    evaluate_vector_actions_batch3_near(charges_x,charges_y,charges_z,curl_result,hessian_action,
+                                        middle,coarse,true,nullptr);
+}
+
+void HelmholtzFMM::evaluate_vector_actions_batch3_near(
+    const cdouble* charges_x,const cdouble* charges_y,const cdouble* charges_z,
+    cdouble* curl_result,cdouble* hessian_action,HelmholtzFMM* middle,HelmholtzFMM* coarse,
+    bool include_near,const FmmNearDifference* difference)
+{
+    if((difference || !include_near) && ((!batch4_allocated && !batch3_device_allocated) || !p2p_enabled))
+        throw std::runtime_error("two-medium host action requires a fine vector FMM with near interactions");
     if (!d_src_pts || !d_complex_tmp1)
         throw std::runtime_error("this multilevel band has no point-evaluation workspace");
     if (!batch4_allocated && !batch3_device_allocated) {
@@ -4736,7 +4756,19 @@ void HelmholtzFMM::evaluate_vector_actions_batch3(
     FmmCudaTimeline::mark("L2P", tree.max_level);
     if (profile) CUDA_CHECK(cudaEventRecord(profile_events[3]));
     if (n_leaves > 0) {
-        if (p2p_enabled) {
+        if (include_near && difference) {
+            const auto ki=difference->interior_k,weight=difference->interior_curl_weight;
+            int precision=0;
+            if(k.imag()==0 && ki.imag()==0 && bem_env_flag_enabled("BEM_FMM_P2P_DOUBLE_SINGLE"))
+                precision=bem_env_flag_enabled("BEM_FMM_P2P_DS_COMPENSATED")?2:1;
+            if(difference->intermediate)precision=3;
+            launch_p2p_two_media_leaf(d_tgt_pts,d_src_pts,d_charges_re,d_charges_im,d_charges2_re,d_charges2_im,
+                d_charges3_re,d_charges3_im,d_tgt_id_offsets_cached,d_tgt_ids_cached,d_leaf_near_source_offsets_cached,
+                d_leaf_near_source_ids_cached,n_leaves,k.real(),k.imag(),ki.real(),ki.imag(),1.,0.,weight.real(),weight.imag(),
+                d_grad_re,d_grad_im,d_hess_re,d_hess_im,precision,bem_env_int("BEM_FMM_MEDIA_THREADS",128),
+                bem_env_int("BEM_FMM_MEDIA_LEAF_SPLIT",32));
+            CUDA_CHECK(cudaGetLastError());
+        } else if (include_near && p2p_enabled) {
             launch_p2p_vector_actions_batch3_leaf(
                 d_tgt_pts, d_src_pts,
                 d_charges_re, d_charges_im,
@@ -6731,6 +6763,13 @@ void HelmholtzFMM::evaluate_batch3_far_uploaded(bool multipoles_ready)
             d_src_id_offsets_cached, d_src_ids_cached,
             d_node_centers_cached, L, n_leaves);
         }
+        } else if(!p2p_enabled && !near_field_fp32 && k.imag()==0 && bem_env_flag_enabled("BEM_FMM_STRICT_ANTIPODAL_LEAVES")) {
+            const int block=leaf_antipodal::threads;
+            leaf_antipodal::upward<<<dim3(n_leaves,(L/2+block-1)/block),block>>>(
+                d_src_pts,d_dirs_cached,k.real(),d_charges_re,d_charges_im,d_charges2_re,d_charges2_im,
+                d_charges3_re,d_charges3_im,d_multi_re,d_multi_im,d_multi2_re,d_multi2_im,
+                d_multi3_re,d_multi3_im,d_leaf_idx_cached,d_src_id_offsets_cached,d_src_ids_cached,
+                d_node_centers_cached,squad.n_theta,squad.n_phi);
         } else {
         p2m_kernel_batch3<double><<<n_leaves, block_L>>>(
             d_src_pts,
