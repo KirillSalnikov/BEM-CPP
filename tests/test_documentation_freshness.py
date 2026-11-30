@@ -45,7 +45,10 @@ def main() -> int:
     for method in ("muller", "dirac", "pmchwt"):
         assert f"--method {method}" in documents["docs/manual/MANUAL.md"]
         assert f"--method {method}" in documents["docs/manual/MANUAL.tex"]
-    assert "scripts/release_audit.sh --gpu" in documents["docs/manual/MANUAL.tex"]
+    tex = documents["docs/manual/MANUAL.tex"]
+    # Pandoc escapes underscores, spaces and consecutive hyphens inside texttt.
+    inline_text = tex.replace(r"\_", "_").replace(r"\ ", " ").replace(r"\/", "")
+    assert "scripts/release_audit.sh --gpu" in inline_text
     for name in ("README.md", "docs/manual/MANUAL.md", "docs/manual/MANUAL-research.md"):
         source = ROOT / name
         targets = set()
