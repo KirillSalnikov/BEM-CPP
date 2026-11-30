@@ -53,7 +53,10 @@ def test_explicit_none_and_universal_fixed_orientation():
 
 
 def test_dirac_backend_cap_and_T_only():
-    p=resolve(args('--method','dirac','--ka','40','--task','tmatrix','--ram-gib','48'))
+    # Exercise the 48 GiB profile regardless of other jobs on the test host.
+    with patch('psutil.virtual_memory') as memory:
+        memory.return_value.available = 54 * 2**30
+        p=resolve(args('--method','dirac','--ka','40','--task','tmatrix','--ram-gib','48'))
     assert p['backend']=='fmm-sector' and p['ref']>=4
     c,e=command(p)
     assert '--no-average' in c and '--coarse-factorization' in c
