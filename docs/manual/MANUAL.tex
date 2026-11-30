@@ -131,7 +131,9 @@ python3 -m pip install -r config/requirements/analysis.txt
 \nolinkurl{M11}\ldots{}\nolinkurl{M44}. Первая строка данных
 соответствует рассеянию вперёд (0°), последняя --- назад (180°). Сама
 T-матрица сохраняется в \nolinkurl{result/tmatrix.npy} внутри каталога
-запуска.
+запуска. На этой быстрой сетке (\nolinkurl{ref=1}, \nolinkurl{L=7})
+проверка по решению Ми даёт максимальную ошибку \textbf{24,43\%} по 16
+элементам. Итог запуска показывает её рядом с заданной целью 1\%.
 
 \textbf{Как выбрать метод.} Для одной ориентации нужны поля двух
 поляризаций. Для многократного использования полной диаграммы,
@@ -317,6 +319,12 @@ analytic-average сохраняются \nolinkurl{result/tmatrix.npy},
 контрольными точками. Для проверки установки на свободной совместимой
 карте выполните \nolinkurl{scripts/release_audit.sh --gpu} и
 \nolinkurl{examples/run_small_sphere_mie_check.sh}.
+
+Для сферы в расчёте Дирака с аналитическим усреднением поле
+\nolinkurl{mie_max_mueller_error_pct} в \nolinkurl{result_summary.json}
+содержит максимум \(100|M_{ij}-M_{ij}^{Mie}|/M_{11}^{Mie}\) по всем 16
+элементам и заданным углам наблюдения. При превышении целевого допуска
+проверьте сходимость по ref и L, как описано в главе 1.
 
 \textbf{Как выбрать усреднение.}
 \nolinkurl{./bem solve --task analytic-average} строит T-матрицу и

@@ -421,12 +421,18 @@ def run_plan(p,no_build=False,resume=False):
         from scattering_frame import save_mueller
         if p['task']=='average' and p['method']=='dirac':
             with np.load(out/'result/solution.npz') as z:save_mueller(out/'result',z['theta'],z['mueller'])
+            if p['shape'] == 'sphere':
+                report = json.loads((out/'result/report.json').read_text())
+                result['mie_max_mueller_error_pct'] = 100 * report['Mie_all16_max_over_M11']
         elif p['task']=='average' and p['method']=='muller':
             data=json.loads((out/'result/average.json').read_text())
             save_mueller(out/'result',np.asarray(data['theta']),np.moveaxis(data['mueller'],-1,0))
     write_json(out/'result_summary.json',result)
     if state['state'] == 'complete':
         print(f"Расчёт завершён за {state['elapsed_s']:.2f} с. Каталог: {out/'result'}")
+        if 'mie_max_mueller_error_pct' in result:
+            print(f"Ошибка по 16 элементам относительно решения Ми: {result['mie_max_mueller_error_pct']:.3g}%"
+                  f" (цель {result['target_accuracy_percent']:g}%).")
         if p['task'] == 'average':
             print(f"Матрица Мюллера: {out/'result/mueller.csv'}")
         if p['task'] != 'fixed':
