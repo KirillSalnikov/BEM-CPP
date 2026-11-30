@@ -8,7 +8,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'benchmarks/d6h_20261026/mbs_wave_correction'
 CHECKOUT = ROOT / 'experiments/MBS-fast-wave'
 

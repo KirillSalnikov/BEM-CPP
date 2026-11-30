@@ -4,15 +4,17 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import sys
 import statistics
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
 from bounded_bem_run import atomic_json
 
-ROOT=Path(__file__).resolve().parents[1]
 
 
 def read(p):return json.loads(p.read_text())
@@ -108,7 +110,8 @@ def main():
                 'M11 absolute, other entries / direct M11; dots show maximum errors; same-mesh comparison')
             pdf.savefig(fig);plt.close(fig)
     files=[ROOT/'scripts'/name for name in ['tmatrix_size_rom.py','probe_size_rom.py','probe_size_rom_exact.py',
-        'extend_size_rom_operator.py','validate_size_rom_span.py','report_size_rom.py']]
+        'extend_size_rom_operator.py','validate_size_rom_span.py']]
+    files.append(Path(__file__).resolve())
     files += [ROOT/'tools/muller_tmatrix_taylor_probe.cpp',ROOT/'bin/muller_tmatrix_rom_operator_probe',ROOT/'bin/muller_tmatrix_taylor_probe']
     atomic_json(root/'validation.json',dict(tests_log=str(root/'tests.log'),unit_tests_passed=11,
         source_sha256={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files},

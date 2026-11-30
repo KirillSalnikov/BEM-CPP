@@ -450,7 +450,7 @@ class Pipeline:
             if report['mbs_table_sha256'] != digest(case/'result/mueller_fullauto.dat'):
                 raise ValueError('MBS comparison source changed')
             return report
-        command = [sys.executable, str(RUNTIME/'scripts/plot_bem_mbs_all16.py'),
+        command = [sys.executable, str(RUNTIME/'studies/bem_mbs_comparison/plot_bem_mbs_all16.py'),
                    '--bem', str(bem), '--mbs', str(case), '--out', str(output), '--allow-intermediate']
         self.monitored(command, output/'supervisor')
         return read(output/'comparison_summary.json')

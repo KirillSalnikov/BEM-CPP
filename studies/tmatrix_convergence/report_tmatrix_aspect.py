@@ -4,10 +4,12 @@ import argparse
 import csv
 import json
 from pathlib import Path
+import sys
 import time
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from study_tmatrix_aspect import average
 from study_tmatrix_cutoff import cutoff_indices, error_metrics, atomic_json, stable_minimum
 from tmatrix_reference import numerical_so3_mueller

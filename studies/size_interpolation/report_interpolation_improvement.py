@@ -3,11 +3,13 @@
 import hashlib
 import json
 from pathlib import Path
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from bounded_bem_run import atomic_json
 from probe_size_interpolation_transforms import ROOT, load_case
 from study_tmatrix_cutoff import cutoff_indices, error_metrics
@@ -98,7 +100,8 @@ def main():
         for ax in axes:ax.grid(alpha=.2);ax.set_xlim(0,180)
         axes[0].legend();pdf.savefig(fig);plt.close(fig)
     files=[ROOT/'scripts'/name for name in ['probe_size_interpolation_transforms.py','probe_size_loewner.py',
-        'tmatrix_size_loewner.py','report_interpolation_improvement.py']]
+        'tmatrix_size_loewner.py']]
+    files.append(Path(__file__).resolve())
     atomic_json(root/'source_sha256.json',{str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in files})
     print(json.dumps(summary,indent=2))
 

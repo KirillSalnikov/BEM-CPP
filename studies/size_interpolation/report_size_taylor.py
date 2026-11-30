@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import sys
 
 import numpy as np
 import matplotlib
@@ -11,6 +12,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from bounded_bem_run import atomic_json
 from benchmark_size_taylor import plot
 from study_tmatrix_cutoff import error_metrics

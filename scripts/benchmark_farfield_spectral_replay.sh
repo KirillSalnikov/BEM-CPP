@@ -84,4 +84,4 @@ for shape in prism sphere asymmetric; do
   done
 done
 
-python3 "${ROOT}/scripts/report_farfield_spectral_replay.py" "${OUT_ROOT}"
+python3 "${ROOT}/studies/solver_profiles/report_farfield_spectral_replay.py" "${OUT_ROOT}"

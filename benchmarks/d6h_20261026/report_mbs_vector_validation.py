@@ -9,12 +9,13 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/'benchmarks/d6h_20261026/mbs_vector_correction'
 SCALAR=ROOT/'benchmarks/d6h_20261026/mbs_wave_correction/orientation_curve'
 CHECKOUT=ROOT/'experiments/MBS-fast-wave'
 sys.path.insert(0,str(CHECKOUT))
 from waveoptics.prism import mueller_from_jones
+sys.path.insert(1, str(ROOT / "scripts"))
 from average_mbs_wave_curve import folded_quadrature,case_path,THETA,PHI
 
 

@@ -50,9 +50,9 @@ def main() -> int:
     assert (ROOT / "scripts/release_audit.sh").stat().st_mode & 0o111
     assert (ROOT / "scripts/package_release.sh").stat().st_mode & 0o111
     assert (ROOT / "bem").stat().st_mode & 0o111
-    launcher = read("bem")
+    launcher = subprocess.check_output([str(ROOT / "bem"), "--help"], text=True)
     for command in ("run", "average", "resume", "validate", "presets"):
-        assert f'add_parser("{command}"' in launcher
+        assert re.search(r"\b" + command + r"\b", launcher)
 
     checked_suffixes = {".md", ".py", ".sh", ".cpp", ".cu", ".h", ".yml"}
     try:

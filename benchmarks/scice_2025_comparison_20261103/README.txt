@@ -14,7 +14,7 @@ The original ScIce-2025 table is unchanged; source DOI and hashes are in
 summary.json. The local derived database and full-angle Mueller NPZ files are
 in data/external/scice_2025/BEM_extension_20261109/.
 
-Report source: scripts/report_scice_bem_mbs.py (run from the repository root).
+Report source: benchmarks/scice_2025_comparison_20261103/report_scice_bem_mbs.py (run from the repository root).
 Regeneration verifies original run hashes and requires those external run
 directories and the published SciIce table. Giant T matrices are not in Git.
 Compact comparison inputs are in benchmarks/scice_bem_mbs_cone5_1pct_20261109/.

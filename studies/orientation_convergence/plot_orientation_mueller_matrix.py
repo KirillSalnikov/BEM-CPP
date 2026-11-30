@@ -18,9 +18,9 @@ from matplotlib.backends.backend_pdf import PdfPages
 import numpy as np
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from validate_orientation_profiles import CASES, output_for  # noqa: E402
 from verify_mie import mie_mueller  # noqa: E402

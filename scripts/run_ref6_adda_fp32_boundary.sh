@@ -84,4 +84,4 @@ for ka in ${KA_VALUES}; do
   run_bem "${ka}"
 done
 
-python3 "${SCRIPT_DIR}/report_ref6_adda_fp32_boundary.py" --root "${ROOT}"
+python3 "${REPO_ROOT}/studies/bem_adda_comparison/report_ref6_adda_fp32_boundary.py" --root "${ROOT}"

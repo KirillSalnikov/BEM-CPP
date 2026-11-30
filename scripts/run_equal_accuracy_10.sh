@@ -234,7 +234,7 @@ for shape in "${SHAPES[@]}"; do
   done
 done
 
-python3 "${SCRIPT_DIR}/report_equal_accuracy_10.py" \
+python3 "${REPO_ROOT}/benchmarks/equal_accuracy_10_20260804/report_equal_accuracy_10.py" \
   --root "${OUT_ROOT}" \
   --bem-bin "${REPO_ROOT}/bin/muller_nodal_fmm_demo_fp32" \
   --adda-bin "${ADDA_BIN}"

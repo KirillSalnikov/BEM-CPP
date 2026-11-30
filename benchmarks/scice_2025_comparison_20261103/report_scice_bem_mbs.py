@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 import numpy as np
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 BLUE,ORANGE,GREEN='#1768AC','#D76A24','#24835b'
 ENTRIES=[(0,0),(0,1),(1,0),(1,1),(2,2),(2,3),(3,2),(3,3)]
 LAMBDA=.532

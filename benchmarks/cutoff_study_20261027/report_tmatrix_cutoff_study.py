@@ -5,8 +5,10 @@ import csv
 import json
 import math
 from pathlib import Path
+import sys
 
 import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from tmatrix_reference import modes
 from tmatrix_symmetry import c2x_plan
 from tmatrix_c6 import packets

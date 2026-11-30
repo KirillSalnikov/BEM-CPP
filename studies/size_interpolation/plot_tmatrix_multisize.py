@@ -17,7 +17,7 @@ from matplotlib.transforms import Bbox
 import matplotlib.patheffects as effects
 import numpy as np
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 
 
 def main():
@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--curves-from',type=Path,help='Reuse a previously exported curves.npz (physical units)')
     parser.add_argument('--mark-max-errors',action='store_true',help='Mark each holdout/entry maximum |delta Mij|/direct M11')
     args=parser.parse_args();run=args.run.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
+    sys.path.insert(0, str(ROOT / 'scripts'))
     sys.path.insert(0,str(run/'runtime_parity_20261028/scripts'))
     from tmatrix_so3_mstm import analytic_mueller_tmatrix
     import run_tmatrix_multisize as r

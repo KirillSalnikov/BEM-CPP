@@ -2,11 +2,13 @@
 """Extra held-out controls and a size-spacing recommendation from measured data."""
 import argparse,json,hashlib
 from pathlib import Path
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from bounded_bem_run import atomic_json
 from study_size_interpolation_step import polynomial
 from tmatrix_size_interpolation import fit_aaa
@@ -16,7 +18,7 @@ from study_tmatrix_cutoff import error_metrics
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('directory',type=Path)
-    root=parser.parse_args().directory.resolve();repository=Path(__file__).resolve().parents[1]
+    root=parser.parse_args().directory.resolve();repository=Path(__file__).resolve().parents[2]
     cases=[]
     for ka0 in [3.,6.]:
         folder=root/f'ka{ka0:g}';report=json.loads((folder/'report.json').read_text());plan=report['plan']

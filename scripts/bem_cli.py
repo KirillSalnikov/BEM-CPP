@@ -13,6 +13,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 DIRAC = ROOT / 'benchmarks/clifford_dielectric_20261115'
 GIB = 2**30
 METHODS = {
@@ -462,3 +463,23 @@ def interactive(parser):
     args=parser.parse_args(argv)
     print('Повторяемый запуск: ./bem solve '+shlex.join(argv))
     return execute(args)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="bem",
+        description="BEM: Muller, Dirac, PMCHWT; fixed incidence, T matrices and analytic SO(3).",
+    )
+    parser.add_argument("--version", action="version", version=f"bem {VERSION}")
+    commands = parser.add_subparsers(dest="command", required=True)
+    register(commands)
+    # Include legacy commands in top-level help and unknown-command diagnostics.
+    if len(sys.argv) < 2 or sys.argv[1] not in commands.choices:
+        from bem_legacy import register as register_legacy
+        register_legacy(commands)
+    args = parser.parse_args()
+    try:
+        return int(args.handler(args))
+    except KeyboardInterrupt:
+        print("\nbem: interrupted; compatible checkpoints and caches were kept", file=sys.stderr)
+        return 130

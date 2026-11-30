@@ -14,7 +14,7 @@ import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 RUN_ROOT = ROOT / "runs" / "orientation_bem_adda_recheck_20260731"
 RESULT_ROOT = RUN_ROOT / "results"
 KAS = (17, 18, 20, 25, 30)

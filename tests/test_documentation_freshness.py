@@ -75,7 +75,7 @@ def main() -> int:
 
     documented = set(re.findall(r"--[a-z][a-z0-9-]*", joined))
     implementation_sources = (
-        "bem",
+        "scripts/bem_legacy.py",
         "tools/muller_nodal_fmm_demo.cpp",
         "src/main.cpp",
         "scripts/profile_command.py",
@@ -85,9 +85,9 @@ def main() -> int:
         "scripts/build_fmm_tmatrix.py",
         "scripts/run_tmatrix_day.py",
         "scripts/max_ka_study.py",
-        "scripts/plot_ka20_bem_average.py",
+        "benchmarks/d6h_20261026/plot_ka20_bem_average.py",
         "scripts/study_tmatrix_cutoff.py",
-        "scripts/report_tmatrix_cutoff_study.py",
+        "benchmarks/cutoff_study_20261027/report_tmatrix_cutoff_study.py",
         "scripts/run_large_tmatrix.py",
         "scripts/run_size_series.py",
         "scripts/run_tmatrix_multisize.py",

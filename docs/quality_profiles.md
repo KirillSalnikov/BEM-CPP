@@ -22,7 +22,7 @@ These are retained historical measurements, not a current speed/accuracy
 claim: the reference checkpoint has residual `1.24e-1` under the corrected
 two-band FMM operator. The reference/result paths and overlay plot are in
 `runs/preview_size_sweep_20260803/ka80_preview_c6verified/` and can be
-regenerated with `scripts/report_preview_validation.py`.
+regenerated with `studies/solver_profiles/report_preview_validation.py`.
 
 ### Fixed-refinement size controls
 
@@ -42,7 +42,7 @@ The failure at `ka=111` is deliberate evidence against extrapolating a fixed
 iteration count. A true-residual solve of both polarizations recovered the
 independent reference to `0.0002%`. The machine-readable metrics and plots are
 `runs/preview_size_sweep_20260803/preview_size_sweep.{json,png,pdf}`; regenerate
-them with `scripts/report_preview_size_sweep.py`.
+them with `studies/solver_profiles/report_preview_size_sweep.py`.
 
 The broader reproducible orientation suite is implemented by
 `scripts/validate_orientation_profiles.py`. It covers spheres, a cube,

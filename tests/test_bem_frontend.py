@@ -3,7 +3,7 @@
 
 from pathlib import Path
 import json
-import runpy
+import sys
 import subprocess
 import tempfile
 
@@ -777,8 +777,8 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="bem-frontend-test.") as directory:
         root = Path(directory)
-        launcher = runpy.run_path(str(BEM))
-        stability = launcher["observable_stability_metrics"]
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from bem_legacy import observable_stability_metrics as stability
         stable_previous = root / "stable-previous.json"
         stable_current = root / "stable-current.json"
         unstable_current = root / "unstable-current.json"

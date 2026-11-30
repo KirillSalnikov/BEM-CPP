@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 RUN_ROOT = ROOT / "runs" / "prism_quick_standard_vs_existing_adda_ka10_60_ntheta181"
 ADDA_ROOT = ROOT / "runs" / "hdiv_bem_vs_adda_sweep_n1p3"
 KAS = (10, 15, 20, 25, 30, 60)
