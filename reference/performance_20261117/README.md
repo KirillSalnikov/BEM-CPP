@@ -59,6 +59,27 @@ RSS 25.496→21.019 GiB. Small complete T126 regression after compact storage
 and the selected packet 2: relative T error 1.676e-15, all-16-element
 SO(3) error normalized by reference M11, 1.266e-14.
 
+## Full T-matrix time estimates
+
+The main README uses the same SciIce column and hardware as the four-mode study. The CPU estimates extrapolate the four direct solves to a complete set of input modes. At each degree from 1 through `L`, both polarizations with azimuthal index `m ≤ 0` require solves. Vertical reflection supplies the positive indices, each with its own strict check. Hence `L(L+3)` direct solves and `L(L+1)` mirror checks. Six rotational sectors and two horizontal parities give twelve coarse preparations. [Column scheduler](../../benchmarks/clifford_dielectric_20261115/tmatrix.py) · [Sector keys](../../benchmarks/clifford_dielectric_20261115/sector_coarse.py) · [Mirror checks](../../benchmarks/clifford_dielectric_20261115/batch_checks.py).
+
+For each row, add operator preparation, twelve times the single-sector preparation, the direct count times the four-mode mean solve time, and the mirror count times the mean full-space reference action. The latter approximates one mirror audit. The direct mean already includes its own strict check. Times below are seconds per indicated operation.
+
+| ka | L | Operator | One sector | One direct solve | One mirror action | Estimated duration |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 27 | 2.965 | 0.781 | 0.2965 | 0.0870 | 5.3 min |
+| 20 | 44 | 13.412 | 15.774 | 3.9740 | 1.0819 | 2.93 h |
+| 30 | 60 | 11.055 | 370.854 | 34.9382 | 8.4498 | 46.5 h |
+| 40 | 65 | 13.185 | 186.570 | 59.1563 | 10.4049 | 85.7 h |
+
+All four sample modes belong to one sector. Iteration counts and throughput can change with mode, sector and batch size. The model leaves incident-field construction, radiation/projection, checkpoint I/O, final assembly and SO(3) outside the estimate. The ka30 pilot used the earlier full-P1 storage implementation. Inputs are from the archived four-mode runs (`operator_setup_s`, `coarse_setup_s`, `full_reference_s`, and `solve_s`). [Four-mode measurements](cpu_four_modes.json) · [Provenance](provenance.json).
+
+For the GPU rows the evidence comes from completed or checkpointed scattering calculations:
+
+- At ka20, ref5, L36, the SciIce size series completed all 2,736 columns in one visit. The driver's end-to-end timer including analytic averaging recorded 3,655.14 s. [Completed matrix fingerprint](../../benchmarks/scice_bem_mbs_cone5_1pct_20261109/ka20_comparison.json).
+- At ka40, ref6, L65, the tuned worker started with 3,556 imported columns and finished all 8,710. Its end-to-end timer including analytic averaging recorded 13,256.37 s. Scaling that segment by the completed fraction gives `13256.37 × 8710 / (8710 − 3556) / 3600 = 6.22 h` from the first column at that throughput. This assumes comparable costs in both segments and already prepared FFT coefficients. The original FFT construction took 212 s. [Migration check](../../benchmarks/ka40_checker_tuning_20261109/migration_proof.json) · [Completed matrix fingerprint](../../benchmarks/scice_bem_mbs_cone5_1pct_20261109/ka40_comparison.json).
+- At ka80, ref7, L137, the more recent forecast combines four GPU packets (28 reference columns) and the CPU strict-check replay. The README reports its 6.58–6.89 day projection from the first column with prepared geometry. [Timing model and scope](../../benchmarks/ka80_ref7/README.md).
+
 ## ka80
 
 These are **operator measurements**, not completed column or T-matrix timings.
