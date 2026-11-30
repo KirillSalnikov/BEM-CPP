@@ -8,10 +8,11 @@ the residual of each unpacked surface solution.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
-from tmatrix_incident import regular_fields
+from tmatrix_incident import fill_regular_field, regular_fields, SeparableFieldCache
 from tmatrix_symmetry import c2x_plan, c2x_partner_column
 
 VERSION = 3
@@ -87,7 +88,24 @@ def phase_codes(modal, indices, reflection=False):
     residues = [sector(modal[i],reflection) for i in indices]
     if not indices or len(residues) != len(set(residues)):
         raise ValueError('C6 packet must contain distinct m mod 6')
-    return np.vstack((np.ones(len(indices), complex), np.exp(2j*np.pi*np.array(residues)/(12 if reflection else 6))))
+    angles = np.array(residues)
+    layout = os.environ.get('BEM_TMATRIX_PHASE_LAYOUT', 'standard')
+    if reflection and layout != 'standard':
+        rotation = angles % 6
+        mirror = angles // 6
+        if layout == 'cartesian':
+            # Cluster sectors with the same half-turn and mirror parities.
+            parity = rotation % 2 + 2*mirror
+            angles = 3*parity + rotation//2 - 1
+        elif layout == 'rotation':
+            angles = 2*rotation + mirror
+        elif layout == 'paired':
+            # Mirror partners differ by 30 degrees instead of 180. Within
+            # each half-turn parity keep the old spacing between rotations.
+            angles = 6*(rotation%2) + 2*(rotation//2) + mirror
+        else:
+            raise ValueError('unknown C6 mirror phase layout: '+layout)
+    return np.vstack((np.ones(len(indices), complex), np.exp(2j*np.pi*angles/(12 if reflection else 6))))
 
 
 def encode_fields(positions, modal, indices, ka, fields, field_function=regular_fields,
@@ -98,19 +116,38 @@ def encode_fields(positions, modal, indices, ka, fields, field_function=regular_
     the worker still solves only two surface-current columns at a time.
     """
     codes = phase_codes(modal, indices,reflection)
+    if (isinstance(field_cache,SeparableFieldCache) and field_cache.packet_kernels is not None
+            and fields.dtype==np.complex128 and fields.flags.c_contiguous and fields.flags.writeable
+            and fields.shape==(2,len(field_cache.phi),6)):
+        return field_cache.packet_kernels.encode(field_cache,[modal[i] for i in indices],fields,codes)
     scales = []
     scratch = np.empty_like(fields[0])
     fields.fill(0)
+    previous = None
     for j, index in enumerate(indices):
+        mode = modal[index]
+        if (isinstance(field_cache, SeparableFieldCache) and previous is not None
+                and previous[1:]==mode[1:] and previous[0]!=mode[0]):
+            # The preceding scratch is normalized. Electromagnetic duality
+            # preserves its maximum and maps (E,H) to (i H,-i E).
+            scales.append(scales[-1])
+            for start in range(0,len(positions),chunk_size):
+                sl = slice(start,start+chunk_size)
+                e,h = scratch[sl,:3],scratch[sl,3:]
+                for slot,weight in enumerate(codes[:,j]):
+                    fields[slot,sl,:3] += (1j*weight)*h
+                    fields[slot,sl,3:] += (-1j*weight)*e
+            previous = None
+            continue
         if field_cache is not None:
             field_cache.fill(modal[index],scratch)
         else:
-            for start in range(0, len(positions), chunk_size):
-                scratch[start:start+chunk_size] = field_function(positions[start:start+chunk_size], modal[index], ka)
+            fill_regular_field(positions, modal[index], ka, scratch, chunk_size, field_function)
         scale = float(np.max(np.abs(scratch)))
         if not np.isfinite(scale) or scale < 1e-280:
             raise RuntimeError('regular-wave field underflow/nonfinite values in C6 packet')
         scales.append(scale)
+        previous = mode
         scratch /= scale
         for start in range(0, len(positions), chunk_size):
             values = scratch[start:start+chunk_size]

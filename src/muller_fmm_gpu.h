@@ -39,6 +39,9 @@ public:
     void upload_system_input(const std::complex<double>* input);
     void upload_system_input_pair(const std::complex<double>* first,const std::complex<double>* second);
     int system_slot_count()const{return system_slots;}
+    // CUDA stream actually selected when this translation unit was compiled.
+    // Borrowed special stream handle, for ordering external resident kernels.
+    void* device_stream()const;
     void upload_system_input_device(const void* device_input);
     void upload_system_input_pair_device(
         const void* device_input_x, const void* device_input_y);
@@ -57,6 +60,12 @@ public:
         int input_offset,
         int slot,
         int fmm_result_slot = 0);
+
+    // After both far-field slots have been assembled, reuse exterior slot0
+    // point arrays as scratch. Add exact combined near terms for one current.
+    void add_two_media_near(HelmholtzFMM& exterior,const HelmholtzFMM& interior,
+        std::complex<double> curl_exterior,std::complex<double> curl_interior,
+        int current_slot,bool electric_current);
 
     void combine_and_download(
         std::complex<double> k_exterior,
@@ -98,6 +107,10 @@ public:
     void cleanup();
 
 private:
+    // CPU/NUFFT radiation never needs these large quadrature buffers.
+    // Allocate one or two polarizations only when GPU radiation is requested.
+    void ensure_farfield_currents(int polarizations);
+
     int system_slots = 2;
     void* d_input = nullptr;
     void* d_output = nullptr;

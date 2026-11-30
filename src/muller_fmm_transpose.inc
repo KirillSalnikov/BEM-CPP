@@ -1,7 +1,7 @@
 // Reverse Galerkin projection/assembly around the transposed FMM traversal.
 void MullerFmmOperator::matvec_transpose(const cdouble* input,cdouble* output) {
-    if(system_dofs<=0 || use_pfft || prism_fft_active())
-        throw std::runtime_error("Muller transpose currently requires the FMM backend");
+    if(system_dofs<=0 || use_pfft)
+        throw std::runtime_error("Muller transpose requires the FMM or prism FFT backend");
     const std::vector<cdouble> seed(input,input+system_dofs); // permits in-place use
     const int points=int(quadrature.size());
     const cdouble a=cdouble(0,1)/k_exterior;
@@ -43,6 +43,12 @@ void MullerFmmOperator::matvec_transpose(const cdouble* input,cdouble* output) {
         std::exception_ptr errors[2];
 #pragma omp parallel for num_threads(2) if(concurrent)
         for(int medium=0;medium<2;++medium)try {
+            if(prism_fft_active()) {
+                auto& fft=medium?prism_fft_interior:prism_fft_exterior;
+                fft->evaluate_transpose(curl[medium]->data(),hess[medium]->data(),
+                    reverse[medium][0].data(),reverse[medium][1].data(),reverse[medium][2].data(),fmm_near_fp32);
+                continue;
+            }
             auto& engine=medium?fmm_interior:fmm_exterior;
             auto& middle=medium?fmm_interior_middle:fmm_exterior_middle;
             auto& coarse=medium?fmm_interior_coarse:fmm_exterior_coarse;
@@ -76,12 +82,12 @@ void MullerFmmOperator::matvec_transpose(const cdouble* input,cdouble* output) {
     }
     if(transpose_correction_offsets.empty()) {
         transpose_correction_offsets.assign(current_dofs+1,0);
-        for(const auto& e:correction.entries)++transpose_correction_offsets[e.column+1];
+        for(size_t j=0;j<correction.size();++j)++transpose_correction_offsets[correction.column(j)+1];
         for(int j=0;j<current_dofs;++j)transpose_correction_offsets[j+1]+=transpose_correction_offsets[j];
         auto cursor=transpose_correction_offsets;
-        transpose_correction_rows.resize(correction.entries.size());transpose_correction_indices.resize(correction.entries.size());
+        transpose_correction_rows.resize(correction.size());transpose_correction_indices.resize(correction.size());
         for(int row=0;row<current_dofs;++row)for(int j=correction.row_offsets[row];j<correction.row_offsets[row+1];++j) {
-            const int dest=cursor[correction.entries[j].column]++;
+            const int dest=cursor[correction.column(j)]++;
             transpose_correction_rows[dest]=row;transpose_correction_indices[dest]=j;
         }
     }
@@ -89,7 +95,7 @@ void MullerFmmOperator::matvec_transpose(const cdouble* input,cdouble* output) {
     for(int column=0;column<current_dofs;++column) {
         cdouble j=0,m=0;
         for(int q=transpose_correction_offsets[column];q<transpose_correction_offsets[column+1];++q) {
-            const int row=transpose_correction_rows[q];const auto& e=correction.entries[transpose_correction_indices[q]];
+            const int row=transpose_correction_rows[q];const auto& e=correction[transpose_correction_indices[q]];
             j+=a*e.k1*seed[row]+e.k2_mu*seed[current_dofs+row];
             m+=e.k2_epsilon*seed[row]-a*e.k1*seed[current_dofs+row];
         }

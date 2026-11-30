@@ -163,6 +163,17 @@ class StreamingCPU(unittest.TestCase):
         self.assertEqual(max(len(json.loads(p.read_text())['columns']) for p in
                             (self.directory/'mirror/c6_batches').glob('*.json')),12)
 
+    def test_mirror_phase_layout_and_checkpoint_identity(self):
+        self.base[self.base.index('--order')+1]='7'
+        self.env.update(BEM_TMATRIX_D6H_MESH='1',BEM_TMATRIX_PHASE_LAYOUT='paired')
+        flags=['--c2-reuse','--c6-pack','--mirror-pack']
+        self.run_builder('paired',flags)
+        self.run_builder('direct')
+        np.testing.assert_allclose(np.load(self.directory/'paired/tmatrix.npy'),
+                                   np.load(self.directory/'direct/tmatrix.npy'),rtol=1e-8,atol=1e-10)
+        self.env['BEM_TMATRIX_PHASE_LAYOUT']='standard'
+        self.run_builder('paired',flags,success=False)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='bem-c6-cpu-')
         self.directory = Path(self.temporary.name)

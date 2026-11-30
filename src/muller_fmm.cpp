@@ -3,6 +3,9 @@
 #include "muller_duffy.h"
 #include "quadrature.h"
 #include "muller_kernel_bundle.h"
+#include "host_muller_correction.h"
+#include "fmm_media_compat.h"
+#include "gpu_select.h"
 
 #include <algorithm>
 #include <array>
@@ -390,7 +393,7 @@ bool save_near_correction_cache(
     const std::uint64_t row_count =
         correction.row_offsets.size();
     const std::uint64_t entry_count =
-        correction.entries.size();
+        correction.size();
     const std::int32_t stored_colors = color_count;
     const std::uint32_t reserved = 0;
     output.write(
@@ -415,13 +418,13 @@ bool save_near_correction_cache(
         correction.row_offsets.size() * sizeof(int));
     const size_t chunk_size = 32768;
     std::vector<CorrectionCacheDiskEntry> buffer(chunk_size);
-    for (size_t offset = 0; offset < correction.entries.size();
+    for (size_t offset = 0; offset < correction.size();
          offset += chunk_size) {
         const size_t count = std::min(
-            chunk_size, correction.entries.size() - offset);
+            chunk_size, correction.size() - offset);
         for (size_t index = 0; index < count; index++) {
             const MullerNearCorrectionEntry& entry =
-                correction.entries[offset + index];
+                correction[offset + index];
             CorrectionCacheDiskEntry& stored = buffer[index];
             stored.column = entry.column;
             stored.reserved = 0;
@@ -1146,18 +1149,6 @@ MullerNearCorrection build_near_correction(
     return result;
 }
 
-int hessian_component(int row, int column)
-{
-    if (row > column)
-        std::swap(row, column);
-    const int lookup[3][3] = {
-        {0, 1, 2},
-        {-1, 3, 4},
-        {-1, -1, 5}
-    };
-    return lookup[row][column];
-}
-
 cdouble dot_real_complex(
     const Vec3& vector,
     const cdouble values[3])
@@ -1406,7 +1397,7 @@ void MullerFmmOperator::init(
                 "  [Muller] Near-correction cache hit: %s "
                 "(%zu entries)\n",
                 correction_cache_path,
-                correction.entries.size());
+                correction.size());
         } else {
             std::printf(
                 "  [Muller] Near-correction cache miss: %s (%s)\n",
@@ -1444,7 +1435,7 @@ void MullerFmmOperator::init(
                     "  [Muller] Stored near-correction cache: %s "
                     "(%zu entries)\n",
                     correction_cache_path,
-                    correction.entries.size());
+                    correction.size());
             } else {
                 std::fprintf(
                     stderr,
@@ -1526,7 +1517,7 @@ void MullerFmmOperator::init(
             const double fine_depth_ratio =
                 2.0 * point_count / std::max(1, max_leaf);
             const int predicted_fine_depth = fine_depth_ratio > 1.0
-                ? std::min(6, std::max(1, static_cast<int>(
+                ? std::min(Octree::configured_depth_limit(), std::max(1, static_cast<int>(
                     std::ceil(
                         std::log(fine_depth_ratio) /
                         std::log(8.0)))))
@@ -1664,20 +1655,6 @@ void MullerFmmOperator::init(
     curl_interior.resize((size_t)point_count * 3);
     hessian_action_exterior.resize((size_t)point_count * 3);
     hessian_action_interior.resize((size_t)point_count * 3);
-    if (banded_fmm) {
-        curl_exterior_coarse.resize((size_t)point_count * 3);
-        curl_interior_coarse.resize((size_t)point_count * 3);
-        hessian_action_exterior_coarse.resize((size_t)point_count * 3);
-        hessian_action_interior_coarse.resize((size_t)point_count * 3);
-        if (banded_fmm_middle) {
-            curl_exterior_middle.resize((size_t)point_count * 3);
-            curl_interior_middle.resize((size_t)point_count * 3);
-            hessian_action_exterior_middle.resize(
-                (size_t)point_count * 3);
-            hessian_action_interior_middle.resize(
-                (size_t)point_count * 3);
-        }
-    }
     mass_work.resize(current_dofs);
     k1_work.resize(current_dofs);
     k2_epsilon_work.resize(current_dofs);
@@ -1758,17 +1735,14 @@ void MullerFmmOperator::prepare_gpu_assembly()
     gpu_host_correction = host_correction && std::strcmp(host_correction,"0")!=0;
     std::vector<int> empty_correction_offsets(gpu_host_correction?size_t(current_dofs)+1:0,0);
     std::vector<MullerGpuCorrectionValue> gpu_correction(
-        gpu_host_correction?0:correction.entries.size());
+        gpu_host_correction?0:correction.size());
     for (size_t index = 0;
          index < gpu_correction.size(); index++) {
-        gpu_correction[index].column =
-            correction.entries[index].column;
-        gpu_correction[index].k1 =
-            correction.entries[index].k1;
-        gpu_correction[index].k2_epsilon =
-            correction.entries[index].k2_epsilon;
-        gpu_correction[index].k2_mu =
-            correction.entries[index].k2_mu;
+        const auto entry=correction[index];
+        gpu_correction[index].column = entry.column;
+        gpu_correction[index].k1 = entry.k1;
+        gpu_correction[index].k2_epsilon = entry.k2_epsilon;
+        gpu_correction[index].k2_mu = entry.k2_mu;
     }
     gpu_assembly.init(
         current_dofs,
@@ -1794,18 +1768,10 @@ void MullerFmmOperator::prepare_gpu_assembly()
 void MullerFmmOperator::add_host_correction(const cdouble* input,cdouble* output) const
 {
     const cdouble ik=cdouble(0,1)/k_exterior;
-    #pragma omp parallel for schedule(static)
-    for(int row=0;row<current_dofs;++row) {
-        cdouble k1_j=0,k1_m=0,k2e_m=0,k2m_j=0;
-        for(int index=correction.row_offsets[row];index<correction.row_offsets[row+1];++index) {
-            const auto& entry=correction.entries[index];
-            const cdouble j=input[entry.column],m=input[current_dofs+entry.column];
-            k1_j+=entry.k1*j;k1_m+=entry.k1*m;
-            k2e_m+=entry.k2_epsilon*m;k2m_j+=entry.k2_mu*j;
-        }
-        output[row]+=ik*k1_j+k2e_m;
-        output[current_dofs+row]+=k2m_j-ik*k1_m;
-    }
+    if (correction.packed())
+        bem_host::add_correction(current_dofs,correction.row_offsets.data(),correction,ik,input,output);
+    else
+        bem_host::add_correction(current_dofs,correction.row_offsets.data(),correction.entries.data(),ik,input,output);
 }
 
 void MullerFmmOperator::farfield(
@@ -1943,6 +1909,11 @@ void MullerFmmOperator::apply_current_operators_gpu(
 
 void MullerFmmOperator::apply_current_operator_pair_gpu(bool strict)
 {
+    const char* fuse_setting=std::getenv("BEM_FMM_FUSE_MEDIA");
+    const bool fuse_media=strict && fuse_setting && std::strcmp(fuse_setting,"0")!=0;
+    if(fuse_media && (!banded_fmm || !multilevel_pair_enabled() ||
+        !fmm_two_media_near_compatible(fmm_exterior,fmm_interior)))
+        throw std::runtime_error("GPU media fusion requires multilevel paired FMM with identical flat near lists");
     gpu_assembly.project_charges_and_mass(0, 0);
     gpu_assembly.project_charges_and_mass(current_dofs, 1);
     const auto evaluate = [&](HelmholtzFMM& fmm) {
@@ -1955,7 +1926,7 @@ void MullerFmmOperator::apply_current_operator_pair_gpu(bool strict)
             const bool exterior=&fmm==&fmm_exterior;
             fmm.evaluate_multilevel_pair_device(real,imag,
                 banded_fmm_middle?(exterior?&fmm_exterior_middle:&fmm_interior_middle):nullptr,
-                exterior?fmm_exterior_coarse:fmm_interior_coarse);
+                exterior?fmm_exterior_coarse:fmm_interior_coarse,!fuse_media);
             return;
         }
         const auto normal = [&]() {
@@ -2039,6 +2010,12 @@ void MullerFmmOperator::apply_current_operator_pair_gpu(bool strict)
         current_dofs,
         1,
         1);
+    if(fuse_media){
+        // Both far slots are consumed before exterior slot0 becomes scratch.
+        // The original sparse Duffy correction was assembled exactly once.
+        gpu_assembly.add_two_media_near(fmm_exterior,fmm_interior,mu_exterior,mu_interior,0,true);
+        gpu_assembly.add_two_media_near(fmm_exterior,fmm_interior,epsilon_exterior,epsilon_interior,1,false);
+    }
 }
 
 void MullerFmmOperator::apply_current_operator_quad_gpu()
@@ -2104,17 +2081,36 @@ void MullerFmmOperator::apply_current_operators(
     const cdouble* coefficients,
     std::vector<cdouble>& mass,
     std::vector<cdouble>& k1,
-    std::vector<cdouble>& k2_epsilon,
-    std::vector<cdouble>& k2_mu)
+    std::vector<cdouble>& k2,
+    bool electric_current,
+    bool include_correction)
 {
     const char* profile_setting = std::getenv("BEM_MULLER_PROFILE_HOST");
     const bool profile = profile_setting && std::strcmp(profile_setting,"0")!=0;
     const auto profile_start = std::chrono::steady_clock::now();
     const int point_count = (int)quadrature.size();
+    // Multilevel translation does not use host coarse/middle fields.
+    // Allocate these only if the separate-band fallback is actually selected.
+    const char* multilevel_workspace=std::getenv("BEM_FMM_MULTILEVEL");
+    if (banded_fmm && (!multilevel_workspace || std::strcmp(multilevel_workspace,"0")==0)) {
+        curl_exterior_coarse.resize((size_t)point_count * 3);
+        curl_interior_coarse.resize((size_t)point_count * 3);
+        hessian_action_exterior_coarse.resize((size_t)point_count * 3);
+        hessian_action_interior_coarse.resize((size_t)point_count * 3);
+        if (banded_fmm_middle) {
+            curl_exterior_middle.resize((size_t)point_count * 3);
+            curl_interior_middle.resize((size_t)point_count * 3);
+            hessian_action_exterior_middle.resize(
+                (size_t)point_count * 3);
+            hessian_action_interior_middle.resize(
+                (size_t)point_count * 3);
+        }
+    }
     apply_mass(coefficients, mass);
     k1.assign(current_dofs, cdouble(0.0));
-    k2_epsilon.assign(current_dofs, cdouble(0.0));
-    k2_mu.assign(current_dofs, cdouble(0.0));
+    k2.assign(current_dofs, cdouble(0.0));
+    const cdouble we=electric_current?mu_exterior:epsilon_exterior;
+    const cdouble wi=electric_current?mu_interior:epsilon_interior;
 
 #pragma omp parallel for schedule(static)
     for (int point_index = 0;
@@ -2142,7 +2138,7 @@ void MullerFmmOperator::apply_current_operators(
     }
 
     const auto profile_projected = std::chrono::steady_clock::now();
-    const bool contracted_vector_actions = true;
+
     if(prism_fft_active()) {
         prism_fft_exterior->evaluate(charges[0].data(),charges[1].data(),charges[2].data(),
             curl_exterior.data(),hessian_action_exterior.data(),fmm_near_fp32);
@@ -2162,14 +2158,26 @@ void MullerFmmOperator::apply_current_operators(
             hessian_action_interior.data());
 #endif
     } else {
+        const bool intermediate=fmm_near_fp32 && bem_env_flag_enabled("BEM_FMM_HOST_ANCHOR_TABLE") &&
+            fmm_exterior.k.imag()==0 && fmm_interior.k.imag()==0 && we.imag()==0 && wi.imag()==0 &&
+            fmm_exterior.k.real()>0 && fmm_exterior.k.real()<=128 &&
+            fmm_interior.k.real()>0 && fmm_interior.k.real()<=128;
+        const bool fuse=banded_fmm && multilevel_workspace && std::strcmp(multilevel_workspace,"0")!=0 &&
+            (intermediate || (!fmm_near_fp32 && bem_env_flag_enabled("BEM_FMM_HOST_FUSE_MEDIA")));
+        if(fuse && (we==cdouble(0) ||
+            !(fmm_exterior.batch4_allocated || fmm_exterior.batch3_device_allocated) ||
+            !(fmm_interior.batch4_allocated || fmm_interior.batch3_device_allocated) ||
+            !fmm_two_media_near_compatible(fmm_exterior,fmm_interior)))
+            throw std::runtime_error("host two-medium near action requires common fine geometry and nonzero exterior weight");
+        FmmNearDifference difference{fmm_interior.k,fuse?wi/we:cdouble(0),intermediate};
         const auto evaluate_exterior = [&]() {
             const char* multilevel = std::getenv("BEM_FMM_MULTILEVEL");
             if (banded_fmm && multilevel && std::strcmp(multilevel,"0") != 0) {
-                fmm_exterior.evaluate_vector_actions_batch3(
+                fmm_exterior.evaluate_vector_actions_batch3_near(
                     charges[0].data(), charges[1].data(), charges[2].data(),
                     curl_exterior.data(), hessian_action_exterior.data(),
                     banded_fmm_middle ? &fmm_exterior_middle : nullptr,
-                    &fmm_exterior_coarse);
+                    &fmm_exterior_coarse,true,fuse?&difference:nullptr);
                 return;
             }
             fmm_exterior.evaluate_vector_actions_batch3(
@@ -2206,11 +2214,11 @@ void MullerFmmOperator::apply_current_operators(
         const auto evaluate_interior = [&]() {
             const char* multilevel = std::getenv("BEM_FMM_MULTILEVEL");
             if (banded_fmm && multilevel && std::strcmp(multilevel,"0") != 0) {
-                fmm_interior.evaluate_vector_actions_batch3(
+                fmm_interior.evaluate_vector_actions_batch3_near(
                     charges[0].data(), charges[1].data(), charges[2].data(),
                     curl_interior.data(), hessian_action_interior.data(),
                     banded_fmm_middle ? &fmm_interior_middle : nullptr,
-                    &fmm_interior_coarse);
+                    &fmm_interior_coarse,!fuse,nullptr);
                 return;
             }
             fmm_interior.evaluate_vector_actions_batch3(
@@ -2282,190 +2290,35 @@ void MullerFmmOperator::apply_current_operators(
                  point_index < point_end; point_index++) {
                 const MullerFmmQuadraturePoint& point =
                     quadrature[point_index];
-                cdouble k1_vector[3] = {
-                    cdouble(0.0), cdouble(0.0), cdouble(0.0)
-                };
-                cdouble gradient_epsilon[3][3];
-                cdouble gradient_mu[3][3];
-                cdouble curl_epsilon[3] = {
-                    cdouble(0.0), cdouble(0.0), cdouble(0.0)
-                };
-                cdouble curl_mu[3] = {
-                    cdouble(0.0), cdouble(0.0), cdouble(0.0)
-                };
-                if (contracted_vector_actions) {
-            for (int component = 0; component < 3; component++) {
-                k1_vector[component] =
-                    hessian_action_exterior[
-                        3 * point_index + component] -
-                    hessian_action_interior[
-                        3 * point_index + component];
-                curl_epsilon[component] =
-                    epsilon_exterior *
-                        curl_exterior[
-                            3 * point_index + component] -
-                    epsilon_interior *
-                        curl_interior[
-                            3 * point_index + component];
-                curl_mu[component] =
-                    mu_exterior *
-                        curl_exterior[
-                            3 * point_index + component] -
-                    mu_interior *
-                        curl_interior[
-                            3 * point_index + component];
-            }
-                } else {
-            for (int source_axis = 0;
-                 source_axis < 3; source_axis++) {
-                cdouble trace_exterior(0.0);
-                cdouble trace_interior(0.0);
-                for (int axis = 0; axis < 3; axis++) {
-                    trace_exterior +=
-                        hessian_exterior[source_axis][
-                            6 * point_index +
-                            hessian_component(axis, axis)];
-                    trace_interior +=
-                        hessian_interior[source_axis][
-                            6 * point_index +
-                            hessian_component(axis, axis)];
+                cdouble k1_vector[3],curl[3];
+                for(int c=0;c<3;++c) {
+                    const size_t q=3*size_t(point_index)+c;
+                    k1_vector[c]=hessian_action_exterior[q]-hessian_action_interior[q];
+                    curl[c]=we*curl_exterior[q]-wi*curl_interior[q];
                 }
-                for (int target_axis = 0;
-                     target_axis < 3; target_axis++) {
-                    cdouble exterior =
-                        hessian_exterior[source_axis][
-                            6 * point_index +
-                            hessian_component(
-                                target_axis, source_axis)];
-                    cdouble interior =
-                        hessian_interior[source_axis][
-                            6 * point_index +
-                            hessian_component(
-                                target_axis, source_axis)];
-                    if (target_axis == source_axis) {
-                        exterior -= trace_exterior;
-                        interior -= trace_interior;
-                    }
-                    k1_vector[target_axis] +=
-                        exterior - interior;
-                    gradient_epsilon[source_axis][target_axis] =
-                        epsilon_exterior *
-                            gradient_exterior[source_axis][
-                                3 * point_index + target_axis] -
-                        epsilon_interior *
-                            gradient_interior[source_axis][
-                                3 * point_index + target_axis];
-                    gradient_mu[source_axis][target_axis] =
-                        mu_exterior *
-                            gradient_exterior[source_axis][
-                                3 * point_index + target_axis] -
-                        mu_interior *
-                            gradient_interior[source_axis][
-                                3 * point_index + target_axis];
-                }
-            }
-                }
-
-                const MullerBasisSample test_basis =
-                    evaluate_muller_basis(
-                        mesh, point.element, point.sample);
-                for (int component = 0;
-                     component < test_basis.count; component++) {
-            const Vec3& test_tangent =
-                test_basis.values[component];
-            const Vec3 rotated =
-                test_tangent.cross(point.sample.normal);
-            const cdouble k1_value =
-                dot_real_complex(rotated, k1_vector);
-            cdouble k2_epsilon_value(0.0);
-            cdouble k2_mu_value(0.0);
-            const double test[3] = {
-                test_tangent.x,
-                test_tangent.y,
-                test_tangent.z
-            };
-            const double normal[3] = {
-                point.sample.normal.x,
-                point.sample.normal.y,
-                point.sample.normal.z
-            };
-            if (contracted_vector_actions) {
-                const double coefficients[3] = {
-                    test[0] * normal[1] -
-                        normal[0] * test[1],
-                    test[0] * normal[2] -
-                        normal[0] * test[2],
-                    test[1] * normal[2] -
-                        normal[1] * test[2]
-                };
-                for (int curl_component = 0;
-                     curl_component < 3; curl_component++) {
-                    k2_epsilon_value +=
-                        coefficients[curl_component] *
-                        curl_epsilon[curl_component];
-                    k2_mu_value +=
-                        coefficients[curl_component] *
-                        curl_mu[curl_component];
-                }
-            } else {
-                for (int source_axis = 0;
-                     source_axis < 3; source_axis++) {
-                    cdouble normal_gradient_epsilon(0.0);
-                    cdouble tangent_gradient_epsilon(0.0);
-                    cdouble normal_gradient_mu(0.0);
-                    cdouble tangent_gradient_mu(0.0);
-                    for (int gradient_axis = 0;
-                         gradient_axis < 3; gradient_axis++) {
-                        normal_gradient_epsilon +=
-                            normal[gradient_axis] *
-                            gradient_epsilon[
-                                source_axis][gradient_axis];
-                        tangent_gradient_epsilon +=
-                            test[gradient_axis] *
-                            gradient_epsilon[
-                                source_axis][gradient_axis];
-                        normal_gradient_mu +=
-                            normal[gradient_axis] *
-                            gradient_mu[
-                                source_axis][gradient_axis];
-                        tangent_gradient_mu +=
-                            test[gradient_axis] *
-                            gradient_mu[
-                                source_axis][gradient_axis];
-                    }
-                    k2_epsilon_value +=
-                        test[source_axis] *
-                            normal_gradient_epsilon -
-                        normal[source_axis] *
-                            tangent_gradient_epsilon;
-                    k2_mu_value +=
-                        test[source_axis] * normal_gradient_mu -
-                        normal[source_axis] * tangent_gradient_mu;
-                }
-            }
-            const int row = test_basis.dofs[component];
-            k1[row] += point.weight * k1_value;
-            k2_epsilon[row] +=
-                point.weight * k2_epsilon_value;
-                    k2_mu[row] +=
-                        point.weight * k2_mu_value;
+                const auto basis=evaluate_muller_basis(mesh,point.element,point.sample);
+                const Vec3& normal=point.sample.normal;
+                for(int local=0;local<basis.count;++local) {
+                    const Vec3& t=basis.values[local];
+                    const Vec3 rotated=t.cross(normal);
+                    const int row=basis.dofs[local];
+                    k1[row]+=point.weight*dot_real_complex(rotated,k1_vector);
+                    // Curl storage is xy,xz,yz.
+                    const cdouble tested=rotated.z*curl[0]-rotated.y*curl[1]+rotated.x*curl[2];
+                    k2[row]+=point.weight*tested;
                 }
             }
         }
     }
 
     const auto profile_assembled = std::chrono::steady_clock::now();
-#pragma omp parallel for schedule(static)
-    for (int row = 0; row < current_dofs; row++) {
-        for (int index = correction.row_offsets[row];
-             index < correction.row_offsets[row + 1]; index++) {
-            const MullerNearCorrectionEntry& entry =
-                correction.entries[index];
-            const cdouble value = coefficients[entry.column];
-            k1[row] += entry.k1 * value;
-            k2_epsilon[row] += entry.k2_epsilon * value;
-            k2_mu[row] += entry.k2_mu * value;
-        }
+    if (include_correction) {
+        if (correction.packed())
+            bem_host::correct_single_current(current_dofs,correction.row_offsets.data(),correction,
+                coefficients,electric_current,k1.data(),k2.data());
+        else
+            bem_host::correct_single_current(current_dofs,correction.row_offsets.data(),correction.entries.data(),
+                coefficients,electric_current,k1.data(),k2.data());
     }
     if (profile) {
         const auto end = std::chrono::steady_clock::now();
@@ -2736,13 +2589,21 @@ void MullerFmmOperator::matvec(
         if(gpu_host_correction)add_host_correction(input,output);
         return;
     }
-    std::vector<cdouble> mass_j, k1_j, k2e_j, k2m_j;
-    std::vector<cdouble> mass_m, k1_m, k2e_m, k2m_m;
+    const char* fused_setting = std::getenv("BEM_MULLER_HOST_FUSED_CORRECTION");
+    const bool fused_correction = fused_setting && std::strcmp(fused_setting,"0")!=0;
+    std::vector<cdouble> mass_j, k1_j, k2m_j;
+    std::vector<cdouble> mass_m, k1_m, k2e_m;
     apply_current_operators(
-        input, mass_j, k1_j, k2e_j, k2m_j);
+        input, mass_j, k1_j, k2m_j, true, !fused_correction);
     apply_current_operators(
         input + current_dofs,
-        mass_m, k1_m, k2e_m, k2m_m);
+        mass_m, k1_m, k2e_m, false, !fused_correction);
+    if (fused_correction && correction.packed())
+        bem_host::correct_current_pair(current_dofs,correction.row_offsets.data(),
+            correction,input,k1_j.data(),k1_m.data(),k2e_m.data(),k2m_j.data());
+    else if (fused_correction)
+        bem_host::correct_current_pair(current_dofs,correction.row_offsets.data(),
+            correction.entries.data(),input,k1_j.data(),k1_m.data(),k2e_m.data(),k2m_j.data());
 
     const cdouble imaginary(0.0, 1.0);
 #pragma omp parallel for schedule(static)
@@ -2818,7 +2679,7 @@ double MullerFmmOperator::switch_pfft_to_fmm(
         const double fine_depth_ratio =
             2.0 * point_count / std::max(1, max_leaf);
         const int predicted_fine_depth = fine_depth_ratio > 1.0
-            ? std::min(6, std::max(1, static_cast<int>(
+            ? std::min(Octree::configured_depth_limit(), std::max(1, static_cast<int>(
                 std::ceil(
                     std::log(fine_depth_ratio) /
                     std::log(8.0)))))
@@ -2935,15 +2796,7 @@ double MullerFmmOperator::switch_pfft_to_fmm(
                 "coarse tree whose depth equals "
                 "BEM_FMM_BANDED_SPLIT_DEPTH");
         }
-        curl_exterior_coarse.resize((size_t)point_count * 3);
-        curl_interior_coarse.resize((size_t)point_count * 3);
-        hessian_action_exterior_coarse.resize((size_t)point_count * 3);
-        hessian_action_interior_coarse.resize((size_t)point_count * 3);
         if (banded_fmm_middle) {
-            curl_exterior_middle.resize((size_t)point_count * 3);
-            curl_interior_middle.resize((size_t)point_count * 3);
-            hessian_action_exterior_middle.resize((size_t)point_count * 3);
-            hessian_action_interior_middle.resize((size_t)point_count * 3);
             std::printf(
                 "  [Muller] Banded FMM switch: fine M2L level %d, "
                 "middle level %d, coarse levels 1..%d; "
@@ -3114,7 +2967,7 @@ void MullerFmmOperator::apply_current_operators_direct(
         for (int index = correction.row_offsets[row];
              index < correction.row_offsets[row + 1]; index++) {
             const MullerNearCorrectionEntry& entry =
-                correction.entries[index];
+                correction[index];
             const cdouble value = coefficients[entry.column];
             k1[row] += entry.k1 * value;
             k2_epsilon[row] += entry.k2_epsilon * value;

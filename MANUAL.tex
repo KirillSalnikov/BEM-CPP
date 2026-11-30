@@ -52,19 +52,6 @@
 % Allow footnotes in longtable head/foot
 \IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
 \makesavenoteenv{longtable}
-\usepackage{graphicx}
-\makeatletter
-\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
-\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
-\makeatother
-% Scale images if necessary, so that they will not overflow the page
-% margins by default, and it is still possible to overwrite the defaults
-% using explicit options in \includegraphics[width, height, ...]{}
-\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
-% Set default figure placement to htbp
-\makeatletter
-\def\fps@figure{htbp}
-\makeatother
 \setlength{\emergencystretch}{3em} % prevent overfull lines
 \providecommand{\tightlist}{%
   \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
@@ -88,6 +75,7 @@
 \usepackage{xurl}
 \usepackage{etoolbox}
 \usepackage[section]{placeins}
+\apptocmd{\tableofcontents}{\clearpage}{}{}
 \AtBeginEnvironment{longtable}{\small}
 \makeatletter
 \def\maxheight{\ifdim\Gin@nat@height>.72\textheight .72\textheight\else\Gin@nat@height\fi}
@@ -103,15 +91,14 @@
 \IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
 \urlstyle{same}
 \hypersetup{
-  pdftitle={BEM-CPP: T-матрица и мультиразмерные расчёты},
-  pdfauthor={К. С. Сальников},
+  pdftitle={BEM-CPP. Выбор и применение трёх граничных постановок},
   pdflang={ru-RU},
   hidelinks,
   pdfcreator={LaTeX via pandoc}}
 
-\title{BEM-CPP: T-матрица и мультиразмерные расчёты}
-\author{К. С. Сальников}
-\date{Версия программы: 1.0.0 --- 1 ноября 2026 г.}
+\title{BEM-CPP. Выбор и применение трёх граничных постановок}
+\author{}
+\date{Версия программы: 1.1.0}
 
 \begin{document}
 \maketitle
@@ -120,935 +107,383 @@
 \setcounter{tocdepth}{1}
 \tableofcontents
 }
-\hypertarget{ux43dux430ux437ux43dux430ux447ux435ux43dux438ux435-ux438-ux433ux440ux430ux43dux438ux446ux44b-ux432ux435ux440ux441ux438ux438}{%
-\chapter{Назначение и границы
-версии}\label{ux43dux430ux437ux43dux430ux447ux435ux43dux438ux435-ux438-ux433ux440ux430ux43dux438ux446ux44b-ux432ux435ux440ux441ux438ux438}}
-
-Руководство для release \nolinkurl{1.0.0}. Основной маршрут:
-поверхностные токи BEM → T-матрица → аналитическое усреднение по всем
-ориентациям → локальная модель по размеру. Здесь собраны выполненные
-исследования сходимости, формы, интерполяции, невязки и сравнения с
-MBS-fast. Числа относятся к конкретным сохранённым экспериментам; номер
-версии не означает универсальную точность 1\%.
-
-Для нового материала, формы и диапазона размеров отдельно проверяют
-сетку, порядок T, точность оператора, решение системы и интерполяцию.
-Полная T для ka=40 получена. Полная T для ka=100 и недельное время её
-построения этой версией не подтверждены. Ряд новых ускорений остаётся
-экспериментальным.
-
-Основной код --- уравнение Мюллера второго рода, BDM1 на острых
-частицах, FMM/FFT и смешанная точность с FP64-проверкой. Гладкая сфера
-использует P2. Старый PMCHWT/RWG --- отдельный тракт; его эксперимент
-\nolinkurl{muller2} не заменяет BDM1-решатель. Историческое руководство
-сохранено в \href{docs/legacy_fixed_orientation_manual.md}{архиве
-фиксированной ориентации}.
-
-\hypertarget{ux444ux438ux437ux438ux447ux435ux441ux43aux438ux435-ux43fux430ux440ux430ux43cux435ux442ux440ux44b-ux438-ux43eux434ux438ux43dux430ux43aux43eux432ux430ux44f-ux433ux435ux43eux43cux435ux442ux440ux438ux44f}{%
-\chapter{Физические параметры и одинаковая
-геометрия}\label{ux444ux438ux437ux438ux447ux435ux441ux43aux438ux435-ux43fux430ux440ux430ux43cux435ux442ux440ux44b-ux438-ux43eux434ux438ux43dux430ux43aux43eux432ux430ux44f-ux433ux435ux43eux43cux435ux442ux440ux438ux44f}}
-
-Размер задаётся через радиус равновеликой сферы \(a\):
-
-\[ka=k_0a,\qquad k_0=2\pi/\lambda,\qquad a=ka\lambda/(2\pi).\]
-
-Внутри задачи геометрия нормирована на \(a=1\). Длина волны в
-микрометрах задаёт перевод в физические единицы. При дисперсии изменение
-длины волны требует также изменения показателя преломления; это уже
-другая семья T. Используется временная зависимость \(\exp(-i\omega t)\)
-и пассивное поглощение \(m=n+i\kappa\), \(\kappa\geq0\).
-
-Для правильной шестиугольной призмы \nolinkurl{prism-aspect} ---
-отношение высоты \(H\) к ширине между противоположными \textbf{гранями}
-\(D_f\), не к диаметру по вершинам. Пусть \(\eta=H/D_f\). Тогда
-
-\[V=\frac{\sqrt3}{2}D_f^2H,\quad
-\frac{D_f}{a}=\left(\frac{8\pi}{3\sqrt3\eta}\right)^{1/3},\quad
-\frac{R}{a}=\frac{D_f}{a}\sqrt{\frac13+\frac{\eta^2}{4}},\]
-
-где \(R\) --- радиус описанной сферы. Он существенно влияет на
-необходимый \(L\). Диаметр по вершинам \(D_v=2D_f/\sqrt3\); поэтому
-\(H/D_v=\eta\sqrt3/2\).
-
-Текущий столбик: \(m=1.3116\), \(\lambda=0.532\) мкм,
-\(H/D_f=1/0.7=10/7\). Для него \(R/a\approx1.379127\), а параметр MBS по
-диаметру вершин равен \(H/D_v\approx1.2371791483\). При ka=40 радиус
-равновеликой сферы около 3.387 мкм. Старые мультиразмерные данные
-ka=10\ldots12 имеют \textbf{\(H/D_f=1\)}; их нельзя смешивать с этим
-столбиком.
-
-\hypertarget{ux447ux442ux43e-ux43fux440ux435ux434ux441ux442ux430ux432ux43bux44fux435ux442-ux441ux43eux431ux43eux439-t-ux43cux430ux442ux440ux438ux446ux430}{%
-\chapter{Что представляет собой
-T-матрица}\label{ux447ux442ux43e-ux43fux440ux435ux434ux441ux442ux430ux432ux43bux44fux435ux442-ux441ux43eux431ux43eux439-t-ux43cux430ux442ux440ux438ux446ux430}}
-
-Регулярные векторные сферические волны задают падающее поле; исходящие
---- рассеянное. Для коэффициентов \(a\) и \(b\) выполняется \(b=Ta\).
-При максимальном порядке \(L\) в каждой поляризации \(L(L+2)\) мод,
-всего
-
-\[q=2L(L+2),\qquad T\in\mathbb C^{q\times q}.\]
-
-Столбец отвечает одной падающей моде, строка --- одной исходящей. Обе
-поляризации нужны: симметрия связывает определённые моды и сектора, но
-не позволяет произвольно удалить половину электрических/магнитных
-решений.
-
-\begin{longtable}[]{@{}rrr@{}}
-\toprule\noalign{}
-L & Строк и столбцов q & Хранение complex128, без заголовка \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-20 & 880 & 11.82 MiB \\
-24 & 1248 & 23.77 MiB \\
-58 & 6960 & 739.16 MiB \\
-64 & 8448 & 1089 MiB \\
-68 & 9520 & 1382.91 MiB \\
-\end{longtable}
-
-Память T растёт как \(L^4\). Время построения зависит также от сетки,
-числа итераций, симметрий, повторного использования подпространств и
-стоимости дальнего поля. Сокращение числа мод на 18\% не доказывает
-такое же сокращение полного времени.
-
-Усечение должно выбирать индексы \(l\leq L_{new}\) \textbf{в обеих
-поляризациях и по обеим осям}. Обычный срез
-\nolinkurl{T[:q_new, :q_new]} при раздельном хранении поляризаций
-неверен. Используйте индексирование из
-\nolinkurl{study_tmatrix_cutoff.py}.
-
-\hypertarget{ux430ux43dux430ux43bux438ux442ux438ux447ux435ux441ux43aux43eux435-ux443ux441ux440ux435ux434ux43dux435ux43dux438ux435}{%
-\section{Аналитическое
-усреднение}\label{ux430ux43dux430ux43bux438ux442ux438ux447ux435ux441ux43aux43eux435-ux443ux441ux440ux435ux434ux43dux435ux43dux438ux435}}
-
-\nolinkurl{tmatrix_so3_mstm.py} свёртывает произведения элементов T с
-угловыми коэффициентами и вычисляет усреднённую матрицу Мюллера.
-Интегрирование по SO(3) аналитическое:
-\nolinkurl{Euler_quadrature_nodes = 0}. Сетка \nolinkurl{ntheta} задаёт
-\textbf{угол рассеяния выходного графика}, а не ориентации частицы.
-
-Угловая сетка проекции дальнего поля при построении T --- другая
-численная операция. Её сходимость проверяется отдельно. Аналитическое
-усреднение устраняет ошибку ориентационной квадратуры, но сохраняет
-ошибки самой T.
-
-В принятой нормировке безразмерных токов и сферических волн:
-
-\[C_{sca}=\frac{2\pi}{(ka)^2}\|T\|_F^2,\qquad
-C_{ext}=-\frac{2\pi}{(ka)^2}\operatorname{Re}\operatorname{tr}T.\]
-
-Для физических сечений в мкм² результат умножается на \(a^2\). Сравнивая
-матрицы Мюллера, проверяйте Stokes-конвенцию и единицы; дополнительная
-подгонка масштаба по переднему пику недопустима.
-
-\hypertarget{ux432ux440ux430ux449ux435ux43dux438ux44f-ux438-ux437ux435ux440ux43aux430ux43bux430}{%
-\section{Вращения и
-зеркала}\label{ux432ux440ux430ux449ux435ux43dux438ux44f-ux438-ux437ux435ux440ux43aux430ux43bux430}}
-
-Для правильной центрированной призмы используется C6 и зеркальная
-симметрия: горизонтальное отражение, вертикальные отражения и связанные
-сектора D6h. \nolinkurl{c6-pack} кодирует допустимые моды в фазовые
-правые части, \nolinkurl{mirror-pack} использует горизонтальную
-чётность. \nolinkurl{vertical-preconditioner} согласует обратный
-предобуславливатель с вертикальными отражениями. Полярные и аксиальные
-компоненты токов при отражении имеют разные знаки.
-
-Проверяется действие оператора, упаковка/распаковка, дальнее поле и
-полная невязка. Невязка закодированной правой части не является
-отдельным измерением невязки каждого восстановленного столбца. В отчётах
-ka=40 это различие сохранено. Для OBJ без точной симметрии упаковка
-неприменима.
-
-\hypertarget{ux443ux441ux442ux430ux43dux43eux432ux43aux430-ux438-ux43fux435ux440ux432ux44bux439-ux440ux430ux441ux447ux451ux442}{%
-\chapter{Установка и первый
-расчёт}\label{ux443ux441ux442ux430ux43dux43eux432ux43aux430-ux438-ux43fux435ux440ux432ux44bux439-ux440ux430ux441ux447ux451ux442}}
-
-Нужны Linux, GCC, CUDA для GPU-ветки, BLAS/LAPACK, FFTW, Python 3 с
-NumPy, SciPy и Matplotlib. Точные библиотеки и цели сборки перечислены в
-Makefile. Для аналитического усреднения нужен gfortran и соответствующий
-нативный инструмент. CPU FFT требует FP64-библиотеку FFTW
-(\nolinkurl{libfftw3-double3} в Ubuntu); путь к нестандартной установке
-задаёт \nolinkurl{BEM_CPU_FFTW_LIBRARY}. Версия компилятора CUDA должна
-быть совместима с host GCC.
-
-\begin{verbatim}
-python3 -m pip install numpy scipy matplotlib psutil
-make muller-fp32 CXX=g++-12 CUDA_HOME=/usr -j2
-make bin/muller_tmatrix_fmm_server CXX=g++-12 CUDA_HOME=/usr -j2
-make bin/tmatrix_so3_mstm bin/tmatrix_so3_mstm_fp32
-\end{verbatim}
-
-Небольшой проверочный пример, не эталон точности 1\%:
-
-\begin{verbatim}
-OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
-python3 scripts/build_fmm_tmatrix.py \
-  --shape prism --ref 2 --ka 3 --ri 1.3116 \
-  --prism-aspect 1.4285714285714286 --wavelength 0.532 \
-  --order 10 --tol 2e-6 --max-iters 1000 \
-  --c6-pack --mirror-pack --so3-precision fp64 --ntheta 181 \
-  --out runs/example_ka3
-\end{verbatim}
-
-Для повторного усреднения готовой T без BEM:
-
-\begin{verbatim}
-python3 scripts/tmatrix_so3_mstm.py \
-  --tmatrix runs/example_ka3/tmatrix.npy --order 10 \
-  --ntheta 1801 --cyclic-order 6 --precision fp64 --threads 2 \
-  --out runs/example_ka3/so3_fine.json
-\end{verbatim}
-
-\nolinkurl{summary.json} должен сообщать о завершённости, размерности T,
-физических параметрах и проверках. Наличие файла \nolinkurl{tmatrix.npy}
-само по себе не означает, что все его столбцы рассчитаны. Нельзя
-усреднять частичную T как готовую.
-
-Для прежнего фиксированного падения сохраняется команда:
-
-\begin{verbatim}
-./bem run --shape prism --ka 25 --ri 1.3
-\end{verbatim}
-
-Её профили описаны в \href{docs/quality_profiles.md}{quality\_profiles}.
-Это отдельный маршрут; один расчёт плоской волны не строит T.
-
-\hypertarget{ux431ux43eux43bux44cux448ux430ux44f-t-ux437ux430ux43fux443ux441ux43a-ux43fux430ux43cux44fux442ux44c-ux438-ux43fux440ux43eux434ux43eux43bux436ux435ux43dux438ux435}{%
-\chapter{Большая T: запуск, память и
-продолжение}\label{ux431ux43eux43bux44cux448ux430ux44f-t-ux437ux430ux43fux443ux441ux43a-ux43fux430ux43cux44fux442ux44c-ux438-ux43fux440ux43eux434ux43eux43bux436ux435ux43dux438ux435}}
-
-\nolinkurl{run_large_tmatrix.py} фиксирует копию worker, параметры,
-среду и входные скрипты. Пример подготовки ka=40, а не автоматически
-доказанный оптимум:
-
-\begin{verbatim}
-python3 scripts/run_large_tmatrix.py \
-  --out runs/ka40_v1 --ka 40 --ref 6 --order 64 \
-  --ri 1.3116 --wavelength 0.532 --prism-aspect 1.4285714285714286 \
-  --tol 2e-6 --restart 64 --max-iters 1000 \
-  --sector-gmres --sector-recycle-rank 16 \
-  --vertical-preconditioner --inner-local-coordinates \
-  --gpu-assembly --gpu-host-correction --incident-prefetch \
-  --cutoff-orders 54 56 58 60 62 64 --prepare-only
-\end{verbatim}
-
-После изучения плана повторяют ту же команду без
-\nolinkurl{prepare-only}. Точные рабочие FFT-параметры из исследования
-находятся в переносимом \nolinkurl{reference/v1.0.0/research/data.json},
-разделе \nolinkurl{ka40_completed.parameters}. Не следует включать все
-экспериментальные опции одновременно.
-
-\nolinkurl{hybrid-cpu} перекрывает независимые пакеты и CPU
-FP64-проверки. Он требует sector GMRES, дополнительной RAM и измерения
-полной стоимости. Вынос локальных поправок в RAM
-(\nolinkurl{gpu-host-correction}) помогает вместить сетку, но меняет
-баланс PCIe/CPU/GPU. AVX512 не гарантирует ускорение всей задачи.
-
-В каталоге сохраняются готовые столбцы, квитанции пакетов, описание
-оператора, контрольные суммы, прогресс и итоговая сводка. При обычном
-возобновлении сохраняют каталог и физические параметры. Смена решателя
-проводится через проверяемый \nolinkurl{solver-restart-from} и
-\nolinkurl{solver-restart-proof}; изменение геометрии или материала не
-является совместимым возобновлением. Живое пространство recycling в RAM
-может потребовать повторного обучения после перезапуска.
-
-Диск включает T, чекпоинты, операторные кэши, поля, входы и временные
-копии. Размер одного \nolinkurl{tmatrix.npy} --- лишь часть потребности.
-Перед большим запуском проверяют свободный диск, RAM и VRAM, затем
-измеряют несколько настоящих пакетов. Для разных размеров хранение всех
-поверхностных токов гораздо дороже архива одних усреднённых матриц
-Мюллера.
-
-\hypertarget{ux43aux430ux43a-ux43fux440ux43eux432ux435ux440ux44fux435ux442ux441ux44f-ux442ux43eux447ux43dux43eux441ux442ux44c-1}{%
-\chapter{Как проверяется точность
-1\%}\label{ux43aux430ux43a-ux43fux440ux43eux432ux435ux440ux44fux435ux442ux441ux44f-ux442ux43eux447ux43dux43eux441ux442ux44c-1}}
-
-Основная опубликованная угловая метрика:
-
-\[\epsilon_M=\max_{\theta,i,j}
-\frac{|M_{ij}^{test}(\theta)-M_{ij}^{ref}(\theta)|}{M_{11}^{ref}(\theta)}.\]
-
-Она охватывает все 16 элементов на указанной сетке углов и использует
-одну физически понятную нормировку. Это \textbf{не} относительная ошибка
-каждого малого \(M_{ij}\). Вблизи его нуля такая относительная ошибка
-неустойчива; на слабых элементах она может превышать 1\% при выполнении
-критерия выше. Сечения \(C_{sca}\) и \(C_{ext}\) сравниваются отдельно
-относительно эталона.
-
-Пять независимых проверок:
-
-\begin{enumerate}
-\def\labelenumi{\arabic{enumi}.}
-\tightlist
-\item
-  Сетка: сравнение \nolinkurl{ref} и \nolinkurl{ref+1} при достаточном
-  L.
-\item
-  Порядок: последовательные усечения T, затем контроль большего
-  эталонного L.
-\item
-  Оператор: квадратура, Duffy, ближняя зона, FMM/FFT и FP64.
-\item
-  Решение: истинная невязка и устойчивость конечных элементов Мюллера.
-\item
-  Мультиразмер: новые прямые T в точках, не использованных для обучения.
-\end{enumerate}
-
-Каждая проверка с допуском 1\% по отдельности не даёт суммарный бюджет
-1\%. Для итоговой цели нужен запас и прямой контроль конечного
-результата. Сравнение на дискретных углах также не является строгой
-оценкой между ними.
-
-\hypertarget{ux437ux430ux432ux438ux441ux438ux43cux43eux441ux442ux44c-l-ux43eux442-ux440ux430ux437ux43cux435ux440ux430}{%
-\chapter{Зависимость L от
-размера}\label{ux437ux430ux432ux438ux441ux438ux43cux43eux441ux442ux44c-l-ux43eux442-ux440ux430ux437ux43cux435ux440ux430}}
-
-Историческая серия: призма \(H/D_f=1\), \(m=1.3\); минимум по изученному
-критерию относительно конечного эталона:
-
-\begin{longtable}[]{@{}rrrr@{}}
-\toprule\noalign{}
-ka & ref & Эталонный L & Минимальный L \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-3 & 3 & 9 & 6 \\
-6 & 3 & 18 & 10 \\
-12 & 4 & 28 & 17 \\
-20 & 5 & 44 & 27 \\
-\end{longtable}
-
-Локальная линейная аппроксимация \(L\approx1.22667ka+2.42667\) описывает
-этот набор ka=3\ldots20. Она не определяет L для ka=100 или для другой
-формы.
-
-Текущая серия \(m=1.3116\), \(H/D_f=10/7\), критерий включает все 16
-элементов и оба сечения. После устойчивого прохождения добавлен запас
-два порядка:
-
-\begin{longtable}[]{@{}rrrrrr@{}}
-\toprule\noalign{}
-ka & ref & Эталон L & Минимум & L с запасом & Ошибка с запасом \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-5 & 2 & 14 & 9 & 11 & 0.0363\% \\
-10 & 3 & 20 & 16 & 18 & 0.0577\% \\
-40 & 6 & 64 & 56 & 58 & 0.2408\% \\
-\end{longtable}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/order_vs_size.png}
-\caption{Порядок T в зависимости от размера; серии с разной геометрией
-разделены.}
-\end{figure}
-
-Для ka=40 переход 64→58 даёт 8448→6960 мод: на 17.61\% меньше мод и на
-32.12\% меньше хранения T. Это исследование \textbf{усечения}: хвост
-выше L=64 и независимая ошибка поверхности им не измерены.
-\nolinkurl{select_tmatrix_order.py} проверяет источник, хеш T,
-последовательность порядков, параметры и запас. Передать его заключение
-на другую задачу через \nolinkurl{order-study} без совпадения параметров
-нельзя.
-
-\hypertarget{ux434ux43eux441ux442ux440ux43eux439ux43aux430-ux43fux43eux440ux44fux434ux43aux430-ux447ux435ux440ux435ux437-ux432ux437ux430ux438ux43cux43dux43eux441ux442ux44c}{%
-\section{Достройка порядка через
-взаимность}\label{ux434ux43eux441ux442ux440ux43eux439ux43aux430-ux43fux43eux440ux44fux434ux43aux430-ux447ux435ux440ux435ux437-ux432ux437ux430ux438ux43cux43dux43eux441ux442ux44c}}
-
-\nolinkurl{tmatrix_reciprocal_extension.py} сохраняет прежний квадрат T
-и непосредственно вычисленные новые входящие столбцы. Недостающий блок
-новых исходящих/старых входящих мод восстанавливается взаимностью:
-знаковая перестановка \(m\to-m\) и \textbf{транспонирование}, без
-комплексного сопряжения.
-
-Ретроспективная проверка на полных сохранённых T дала максимальную
-ошибку: ka=5, 7→14 --- 0.08697\%; ka=10, 14→20 --- 0.05271\%; ka=40,
-54→64 --- 0.001505\%. При ka=40, 58→64 --- 0.0001303\%. Все девять
-случаев прошли 0.1\%. Это восстановление уже известного блока, не новый
-BEM-расчёт выше L=64. Измеренного ускорения настоящей достройки пока
-нет. Разные сетки проекции старой и новой T потребуют дополнительного
-контроля.
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/reciprocal_extension.png}
-\caption{Ретроспективное восстановление блока T через взаимность.}
-\end{figure}
-
-\hypertarget{ux432ux43bux438ux44fux43dux438ux435-ux432ux44bux442ux44fux43dux443ux442ux43eux441ux442ux438-ux438-ux441ux43fux43bux44eux441ux43dux443ux442ux43eux441ux442ux438}{%
-\chapter{Влияние вытянутости и
-сплюснутости}\label{ux432ux43bux438ux44fux43dux438ux435-ux432ux44bux442ux44fux43dux443ux442ux43eux441ux442ux438-ux438-ux441ux43fux43bux44eux441ux43dux443ux442ux43eux441ux442ux438}}
-
-Шесть случаев с \(m=1.3116\). Минимальный L ниже относится к усечению;
-столбец сетки --- отдельное сравнение поверхности.
-
-\begin{longtable}[]{@{}rrrrcr@{}}
-\toprule\noalign{}
-ka & H/Df & R/a & Минимальный L & Сравнение ref & Ошибка сетки \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-2 & 0.2 & 1.6945 & 6 & 2→3 & 0.3258\% \\
-2 & 1 & 1.2916 & 4 & 2→3 & 0.3177\% \\
-2 & 5 & 2.5376 & 7 & 2→3 & 0.0926\% \\
-5 & 0.2 & 1.6945 & 11 & 3→4 & \textbf{1.1319\%} \\
-5 & 1 & 1.2916 & 9 & 3→4 & 0.1489\% \\
-5 & 5 & 2.5376 & 16 & 2→3 & 0.5350\% \\
-\end{longtable}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/shape_and_mesh.png}
-\caption{Влияние формы на порядок и независимую ошибку сетки.}
-\end{figure}
-
-Вытянутому объекту нужен больший порядок при том же равновеликом ka.
-Сплюснутая призма ka=5 на изученной сетке \textbf{не прошла 1\%}. Малый
-хвост T не исправляет эту ошибку. Для малых проверенных порядков
-аналитическое SO(3) совпало с независимым ориентационным контролем на
-уровне примерно \(10^{-14}\)\ldots{}\(2\cdot10^{-13}\); это проверка
-усреднения, а не поверхности.
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/ka2_aspect0p2_all16.png}
-\caption{Все 16 элементов: ka=2, H/Df=0.2.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/ka2_aspect1_all16.png}
-\caption{Все 16 элементов: ka=2, H/Df=1.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/ka2_aspect5_all16.png}
-\caption{Все 16 элементов: ka=2, H/Df=5.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/ka5_aspect0p2_all16.png}
-\caption{Все 16 элементов: ka=5, H/Df=0.2; сеточный критерий не
-пройден.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/ka5_aspect1_all16.png}
-\caption{Все 16 элементов: ka=5, H/Df=1.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/ka5_aspect5_all16.png}
-\caption{Все 16 элементов: ka=5, H/Df=5.}
-\end{figure}
-
-Дополнительная серия \(H/D_f=1\), \(m=1.3116\): при ka=10, L=21
-сравнение ref4→5 дало 0.2366\%, а при ka=20, L=34 --- \textbf{5.5170\%}.
-При этом вклад последних четырёх порядков оценён всего в 0.1027\% и
-0.0750\%. Поэтому увеличение L само по себе не решает проблему сеточной
-сходимости.
-
-\hypertarget{ux43cux443ux43bux44cux442ux438ux440ux430ux437ux43cux435ux440ux43dux430ux44f-t-ux433ux434ux435-ux432ux43eux437ux43dux438ux43aux430ux435ux442-ux44dux43aux43eux43dux43eux43cux438ux44f}{%
-\chapter{Мультиразмерная T: где возникает
-экономия}\label{ux43cux443ux43bux44cux442ux438ux440ux430ux437ux43cux435ux440ux43dux430ux44f-t-ux433ux434ux435-ux432ux43eux437ux43dux438ux43aux430ux435ux442-ux44dux43aux43eux43dux43eux43cux438ux44f}}
-
-При фиксированной форме и материале геометрические структуры и кэши
-можно переиспользовать, но оператор зависит от ka. Одна T при ka=40 не
-определяет T соседних размеров без дополнительной информации о частотной
-зависимости.
-
-Проверенный маршрут: несколько прямых опорных T → рациональная модель
-элементов T → независимые прямые контрольные размеры → аналитическое
-SO(3) для плотной сетки. Интерполируется \textbf{комплексная T}, затем
-вычисляются квадратичные величины; интерполяция одной M11 не
-восстанавливает полную T.
-
-Обязательны одинаковые геометрия, материал, базис, порядок, проекция и
-соглашения. Обучающие и контрольные размеры не пересекаются. При провале
-интервал сужается или добавляются опоры. Экстраполяция вне проверенного
-интервала запрещена политикой локальной модели.
-
-\hypertarget{ux432ux44bux43fux43eux43bux43dux435ux43dux43dux430ux44f-ux441ux435ux440ux438ux44f-ka1012}{%
-\section{Выполненная серия
-ka=10\ldots12}\label{ux432ux44bux43fux43eux43bux43dux435ux43dux43dux430ux44f-ux441ux435ux440ux438ux44f-ka1012}}
-
-Параметры: \(m=1.3116\), \(\lambda=0.532\) мкм, \textbf{\(H/D_f=1\)},
-ref4, L=24. Девять опор ka=10, 10.25, \ldots, 12; четыре независимых
-прямых решения: 10.125, 10.875, 11.125, 11.875.
-
-\begin{itemize}
-\tightlist
-\item
-  Максимум ошибки всех 16 элементов относительно M11:
-  \textbf{0.38556\%}.
-\item
-  Максимальная относительная ошибка T по Фробениусу: \textbf{0.17689\%}.
-\item
-  Относительная ошибка отдельных слабых активных элементов доходила до
-  \textbf{14.65\%}; она не равна основной нормировке.
-\item
-  Контроли сетки на концах дали около 0.2366\% и 0.5314\%.
-\item
-  Вычисление \textbf{201 размера готовой моделью и усреднение заняли
-  88.30 с}, без новых BEM-решений. Построение опор и контролей в эти
-  88.30 с не входит.
-\item
-  Запрошенный более широкий диапазон этой серией не был охвачен.
-\end{itemize}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/interpolation_M11.png}
-\caption{Четыре независимых размера: M11, прямое решение и
-интерполяция.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/interpolation_all16.png}
-\caption{Только четыре контрольных размера, все 16 элементов; отмечены
-максимумы ошибок.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/holdout_errors.png}
-\caption{Максимальные ошибки на независимых контрольных размерах.}
-\end{figure}
-
-Контроллер \nolinkurl{run_tmatrix_multisize.py} исторически настроен на
-эту призму \(H/D_f=1\). Он наследует абсолютный срок и нижний сеточный
-контроль из существующей серии через \nolinkurl{deadline-from}; время
-проверки и построения опор входит в общий бюджет. Это не универсальная
-команда для любого аспекта. Для столбика 10/7 сначала готовят и
-проверяют собственную семью через \nolinkurl{build_fmm_tmatrix.py}, а не
-подменяют геометрию старой модели.
-
-\hypertarget{ux43fux440ux438ux43cux435ux43dux435ux43dux438ux435-ux43a-ux441ux43eux431ux441ux442ux432ux435ux43dux43dux44bux43c-ux43eux43fux43eux440ux43dux44bux43c-t}{%
-\section{Применение к собственным опорным
-T}\label{ux43fux440ux438ux43cux435ux43dux435ux43dux438ux435-ux43a-ux441ux43eux431ux441ux442ux432ux435ux43dux43dux44bux43c-ux43eux43fux43eux440ux43dux44bux43c-t}}
-
-Для уже подготовленного нижнего сеточного контроля и ещё действующего
-срока исходной серии можно подготовить исторический контроллер:
-
-\begin{verbatim}
-python3 scripts/run_tmatrix_multisize.py \
-  --out runs/multisize_10_12 \
-  --deadline-from runs/size_series/plan.json \
-  --ka-min 10 --ka-max 12 --order 24 --ref 4 \
-  --ri 1.3116 --wavelength-um 0.532 --prepare-only
-\end{verbatim}
-
-Требуются существующие \nolinkurl{plan.json} и
-\nolinkurl{ka10_assessment.json} с успешным нижним контролем; пустой
-план или истёкший срок не подходят. Эта команда использует аспект 1.
-После проверки плана убирают \nolinkurl{prepare-only}.
-
-Для другой собственной семьи можно использовать API. Ниже предполагаются
-\textbf{заранее завершённые} девять опор и отдельная контрольная T,
-сохранённые по указанной схеме имён. В release эти большие файлы не
-вложены.
-
-\begin{verbatim}
-import json
-import sys
-from pathlib import Path
-import numpy as np
-sys.path.insert(0, "scripts")
-from tmatrix_size_interpolation import fit_aaa, validate_family
-from tmatrix_so3_mstm import analytic_mueller_tmatrix
-
-base = Path("runs/family")
-nodes = np.linspace(10, 12, 9)
-folders = [base / f"ka{x:.3f}" for x in nodes]
-reports = [json.loads((p / "summary.json").read_text()) for p in folders]
-assert all(r["complete"] for r in reports)
-validate_family([r["parameters"] for r in reports])
-samples = [np.load(p / "tmatrix.npy", mmap_mode="r") for p in folders]
-model, diagnostics = fit_aaa(nodes, samples, tolerance=1e-6)
-
-# Эта точка не входит в обучение; прямой контроль считается отдельно.
-x = 10.125
-control = base / f"ka{x:.3f}"
-report = json.loads((control / "summary.json").read_text())
-assert report["complete"]
-validate_family([reports[0]["parameters"], report["parameters"]])
-truth = np.load(control / "tmatrix.npy", mmap_mode="r")
-predicted = model.evaluate(x)
-L = reports[0]["parameters"]["order"]
-theta = np.linspace(0, 180, 1801)
-kwargs = dict(precision="fp64", threads=2, cyclic_order=6)
-reference, _ = analytic_mueller_tmatrix(truth, L, theta, **kwargs)
-candidate, _ = analytic_mueller_tmatrix(predicted, L, theta, **kwargs)
-error = np.max(np.abs(candidate-reference) / reference[:, 0, 0, None, None])
-print("All16 / M11 error, %:", 100*error)
-\end{verbatim}
-
-\nolinkurl{training_tolerance_met} в \nolinkurl{diagnostics} относится
-только к обучающим T. Перед выпуском плотной сетки нужны
-\textbf{несколько} исключённых контрольных размеров, проверки сечений и
-поверхности. \nolinkurl{cyclic_order=6} допустим только при проверенной
-C6-симметрии. Для произвольной формы используют 1. Оценка в новых точках
-использует барицентрические коэффициенты по размеру; она не переносит
-токи между новыми узлами поверхностной сетки.
-
-\hypertarget{ux43aux430ux43aux43eux439-ux448ux430ux433-ux440ux430ux437ux43cux435ux440ux430-ux434ux435ux439ux441ux442ux432ux438ux442ux435ux43bux44cux43dux43e-ux43fux440ux43eux432ux435ux440ux435ux43d}{%
-\section{Какой шаг размера действительно
-проверен}\label{ux43aux430ux43aux43eux439-ux448ux430ux433-ux440ux430ux437ux43cux435ux440ux430-ux434ux435ux439ux441ux442ux432ux438ux442ux435ux43bux44cux43dux43e-ux43fux440ux43eux432ux435ux440ux435ux43d}}
-
-Независимый опыт при ka=3 и 6, \(m=1.3116\), \(H/D_f=10/7\), ref2:
-
-\begin{longtable}[]{@{}lrrr@{}}
-\toprule\noalign{}
-Метод & Шаг опор Δka & Максимум при ka≈3 & Максимум при ka≈6 \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-Линейный & 0.25 & 20.47\% & 20.56\% \\
-Кубический & 0.25 & 6.05\% & 6.39\% \\
-Рациональный AAA, 9 опор & 0.25 & \textbf{0.503\%} & \textbf{0.580\%} \\
-Кубический & 0.125 & \textbf{0.275\%} & \textbf{0.348\%} \\
-AAA, 9 опор & 0.125 & \textbf{0.00278\%} & \textbf{0.00302\%} \\
-Линейный, две опоры & 0.05 & \textbf{0.581\%} & \textbf{0.820\%} \\
-\end{longtable}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/interpolation_spacing.png}
-\caption{Ошибка и шаг опор: универсального безопасного шага нет.}
-\end{figure}
-
-При шаге 0.5 изученные методы не прошли: ошибки порядка 33--74\%.
-Фазовое/Hankel-масштабирование, преобразования Cayley и проверенные
-модели Loewner не подтвердили безопасный большой интервал. Успех AAA на
-ka=3/6 не переносится автоматически на ka=40, резонансы или поглощение.
-Для соседей ka=40 в опубликованном наборе нет законченного независимого
-сертификата интерполяции; частичный новый расчёт таким сертификатом не
-является.
-
-\hypertarget{ux43fux440ux43eux438ux437ux432ux43eux434ux43dux44bux435-taylor-paduxe9-ux438-ux441ux43cux435ux43dux430-ux446ux435ux43dux442ux440ux430}{%
-\section{Производные, Taylor, Padé и смена
-центра}\label{ux43fux440ux43eux438ux437ux432ux43eux434ux43dux44bux435-taylor-paduxe9-ux438-ux441ux43cux435ux43dux430-ux446ux435ux43dux442ux440ux430}}
-
-Из \(A(k)x(k)=b(k)\) следует рекурсия по производным: один оператор в
-центре и правые части из производных ядра/падающего поля. Это может
-заменить несколько независимых сборок, но требует решений для моментов и
-контроля радиуса применимости. Прямые производные ядра и физического
-входа доступны как экспериментальные средства.
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/taylor.png}
-\caption{Сравнение локальных Taylor/рациональных моделей на малых
-задачах.}
-\end{figure}
-
-На малой CPU-модели центр ka=3, Taylor порядка 4, радиус 0.25: шесть
-контролей, максимум 0.2781\%. После переноса центра на 3.25 продолжение
-Taylor ещё на 0.25 дало \textbf{1.1132\%}, то есть провал. Padé(2,1) с
-радиусом 0.125 прошёл шесть свежих контролей с максимумом 0.1604\%.
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/recenter.png}
-\caption{Перенос центра: область точности проверяется заново.}
-\end{figure}
-
-Это не измерение полной большой GPU T. Нативные FFT/FMM моменты и их
-полная стоимость остаются отдельными проверками плана ускорения.
-
-\hypertarget{ux43dux435ux432ux44fux437ux43aux430-ux438-ux438ux442ux43eux433ux43eux432ux430ux44f-ux43cux430ux442ux440ux438ux446ux430-ux43cux44eux43bux43bux435ux440ux430}{%
-\chapter{Невязка и итоговая матрица
-Мюллера}\label{ux43dux435ux432ux44fux437ux43aux430-ux438-ux438ux442ux43eux433ux43eux432ux430ux44f-ux43cux430ux442ux440ux438ux446ux430-ux43cux44eux43bux43bux435ux440ux430}}
-
-Невязка \(\|Ax-b\|/\|b\|\) не равна ошибке Мюллера. При ka=40, ref4,
-одном фиксированном осевом падении относительно более строгого контроля:
+Это руководство к release \nolinkurl{1.1.0}. Начните с таблицы, выберите
+измеряемую величину, затем откройте главу своего метода. В каждой главе
+приведены уравнение, сборка и команда расчёта.
+\href{docs/formulas.html}{Формулы с фрагментами исходников} можно
+открыть локально в браузере. \href{MANUAL-research.md}{Исследовательский
+том} сохраняет графики сходимости по сетке, порядку T, форме и размеру,
+а также сравнение с MBS-fast.
+
+\textbf{Как выбрать метод.} Для одной ориентации нужны поля двух
+поляризаций. Для многократного использования полной диаграммы,
+произвольного падающего поля или аналитического среднего нужна T. Время
+одной итерации, время четырёх мод и время всей T отвечают на разные
+вопросы.
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
   >{\raggedleft\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedleft\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
-\toprule\noalign{}
-\begin{minipage}[b]{\linewidth}\raggedright
-Допуск
-\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
-Максимальная ошибка Мюллера
-\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
-Экономия времени данного теста
-\end{minipage} \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-2e-6 & 0.0331\% & базовый вариант \\
-1e-5 & 0.2354\% & 13.0\% \\
-3e-5 & 0.8705\% & 19.3\% \\
-5e-5 & 1.2096\% & 22.5\% \\
-1e-4 & 2.1090\% & 27.0\% \\
-1e-3 & 23.5454\% & 43.3\% \\
-\end{longtable}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/residual_accuracy.png}
-\caption{Невязка и ошибка: фиксированное падение ka=40.}
-\end{figure}
-
-Для другого наклонного падения ошибка при 1e-3 была 2.576\%. Малые
-полные T на ref2 после усреднения гораздо менее чувствительны: ka=3/6/20
-дали около 0.0109/0.0248/0.0086\% при 1e-3. Это не разрешение применять
-1e-3 к большой T ka=40. Адаптивный допуск --- опция с более строгими
-контрольными пакетами и повторными решениями; полная тонкая проверка
-остаётся незавершённой на дату снимка. Строгий исходный результат ka=40
-использовал около 2e-6.
-
-\hypertarget{ux438ux437ux43cux435ux440ux435ux43dux43dux43eux435-ux432ux440ux435ux43cux44f-ux438-ux440ux435ux441ux443ux440ux441ux44b-ka40}{%
-\chapter{Измеренное время и ресурсы
-ka=40}\label{ux438ux437ux43cux435ux440ux435ux43dux43dux43eux435-ux432ux440ux435ux43cux44f-ux438-ux440ux435ux441ux443ux440ux441ux44b-ka40}}
-
-Машина исследования: RTX 3090 Ti 24 GiB, Ryzen 9 7950X (32 аппаратных
-потока), около 61 GiB доступной системе RAM. Параметры: \(m=1.3116\),
-\(\lambda=0.532\) мкм, \(H/D_f=10/7\), ref6, \textbf{1 032 192
-неизвестных}, L=64. Завершены все \textbf{8448 столбцов}.
-
-\begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedleft\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
-\toprule\noalign{}
-\begin{minipage}[b]{\linewidth}\raggedright
-Величина
-\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedleft
-Сохранённое измерение
-\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
-Что входит
-\end{minipage} \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-Последний этап с возобновлением & 37 539.03 с = \textbf{10.43 ч} & После
-загрузки 2412 готовых столбцов \\
-Аналитическое SO(3) & \textbf{34.70 с} & Уже готовая T \\
-T на диске & 1 141 899 392 байт & NPY complex128, около 1.064 GiB \\
-Максимальная строгая невязка & 1.994e-6 & Проверенные одиночные и
-закодированные RHS \\
-Контроль нового направления поля & 1.5104e-5 & Отдельная проверка
-проекции \\
-Csca / Cext & 7.43199 / 7.43512 & Принятые безразмерные сечения \\
-\end{longtable}
-
-\textbf{10.43 часа --- не время полного холодного построения.} Расчёт
-проходил несколько продолжений; последняя сводка не содержит суммарное
-холодное время всех этапов. Его нельзя восстановить простым умножением
-времени пары или приписать алгоритму как измеренный итог.
-
-В длительном текущем процессе ref6 измерялось примерно 21--23 GiB VRAM и
-35 GiB RAM; пик зависит от варианта и кэшей. Это наблюдение процесса, а
-не жёсткая верхняя граница потребления.
-
-\hypertarget{ux43aux430ux43aux438ux435-ux443ux441ux43aux43eux440ux435ux43dux438ux44f-ux438ux437ux43cux435ux440ux435ux43dux44b-ux43eux442ux434ux435ux43bux44cux43dux43e}{%
-\section{Какие ускорения измерены
-отдельно}\label{ux43aux430ux43aux438ux435-ux443ux441ux43aux43eux440ux435ux43dux438ux44f-ux438ux437ux43cux435ux440ux435ux43dux44b-ux43eux442ux434ux435ux43bux44cux43dux43e}}
-
-\begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
   >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
   >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
 \toprule\noalign{}
-\begin{minipage}[b]{\linewidth}\raggedright
-Опыт
+\begin{minipage}[b]{\linewidth}\raggedleft
+\(ka\)
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
-Было → стало
+Практический выбор для столбика SciIce
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
-Область применимости
+Основание
 \end{minipage} \\
 \midrule\noalign{}
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-FFT граней, ka40/ref5, два настоящих RHS & worker 88.64→74.09 с &
-−16.41\% времени worker \\
-Тот же запуск целиком & 106.31→102.69 с & Выигрыш уменьшается из-за
-подготовки \\
-CPU/GPU, ref4, два пакета & 57.89→51.96 с & −10.25\% \\
-CPU/GPU, ref5, два пакета & 271.17→267.75 с & −1.26\%, ещё 14.38 GiB
-RAM \\
-Другой CPU/GPU вариант ref5 & 271.17→280.37 с & \textbf{+3.39\%,
-замедление} \\
+10 & Короткая задача на CPU --- Дирак dense, P3/ref2 & 4 моды за 4.98 с,
+пик 0.85 GiB RAM \\
+20 & CPU --- Дирак dense, P3/ref3, если хватает RAM & 4 моды за 45.31 с,
+12.04 GiB \\
+30 & CPU --- Дирак FMM, P3/ref4 и полная поправка P1 & 4 моды за 523.75
+с, 25.00 GiB, измерена ранняя версия хранения \\
+40 & При готовом FFT и серии правых частей --- Мюллер/GPU. Для
+отдельного холодного пакета стоит рассмотреть Дирак/CPU & GPU BDM1/ref6
+344.13 с, CPU P3/ref4 439.26 с, 21.02 GiB \\
+80 & Для большой T на карте начать с Мюллера BDM1/ref7 и проверенного
+FFT. CPU использовать для строгих проверок при наличии подготовленного
+сервиса & 28 контрольных столбцов, четыре пакета по 344--515 с. Полное
+время T прогнозное \\
 \end{longtable}
 
-FFT используется на регулярных участках граней; углы, близкие
-взаимодействия и нерегулярные части требуют поправок. Спектральное
-умножение само по себе не устраняет итерации. Полезен
-предобуславливатель, приближающий физический обратный оператор; его
-качество измеряется вместе со стоимостью применения. Проверенные
-невыгодные варианты сохранены как отрицательные результаты.
+Машина сравнения --- Ryzen 9 7950X, 16 ядер / 32 потока, около 62 GiB
+системной RAM, RTX 3090 Ti 24 GiB. Столбик имеет
+\(H/D_f=1.6495721976846451\), \(m=1.3116\), \(\lambda=0.532\) мкм. В
+строках 10--40 четыре входа одного сектора, обе семьи сферических волн.
+На 10--30 парного GPU-замера этой работы нет. На 40 одинаковы моды и
+исходящий порядок 65. Невязки Дирака и Мюллера соответственно
+\(10^{-8}\) и \(2\cdot10^{-6}\). GPU с готовыми факторами быстрее в 1.28
+раза. Отдельно измеренная подготовка FFT заняла 212.02 с. Сумма 556.15 с
+даёт ориентир для первого пакета. На 80 у Дирака одно действие обеих
+сред занимает 62.05 с на CPU и 29.19 с на GPU, у Мюллера рабочее
+GPU-действие занимает 1.70--1.75 с. Число неизвестных, число итераций и
+строгий контроль у постановок различаются. Для PMCHWT сопоставимой серии
+времени нет. \href{reference/performance_20261117/README.md}{Результаты
+четырёх мод} · \href{benchmarks/ka80_ref7/README.md}{Пакеты ka80}
 
-\hypertarget{ux441ux440ux430ux432ux43dux435ux43dux438ux435-bem-ux438-mbs-fast-ux43fux440ux438-ka40}{%
-\chapter{Сравнение BEM и MBS-fast при
-ka=40}\label{ux441ux440ux430ux432ux43dux435ux43dux438ux435-bem-ux438-mbs-fast-ux43fux440ux438-ka40}}
+\textbf{Общая установка.} Из корня исходников выполните команды ниже.
+Python 3.10+, NumPy и SciPy 1.15+ нужны драйверам, GCC с OpenMP ---
+нативным ядрам, gfortran --- аналитическому усреднению. Для GPU
+требуется CUDA с совместимым системным драйвером. Сборка ниже показана
+для GCC 12 и RTX 3090 Ti (sm86). Автосборка GPU учитывает переменные
+CXX, CUDA\_HOME и ARCH. При смене CUDA или архитектуры используйте
+чистый каталог сборки. Для Blackwell используйте
+\href{docs/INSTALL_RTX50.md}{инструкцию RTX 50}.
 
-Использована завершённая BEM T выше с аналитическим SO(3). MBS-fast:
-\(m=1.3116\), та же длина волны и объём, \(H/D_v=1.2371791483\). Новый
-бинарник со surface/shadow изменениями сравнивался в когерентном и
-некогерентном режимах. В переносимом наборе записаны commit и SHA256
-бинарника.
+\begin{verbatim}
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements-analysis.txt
+./bem methods
+./bem wizard
+\end{verbatim}
 
-Условия нового MBS: 8 независимых Haar/Owen--Sobol перемешиваний по 4096
-ориентаций, 32 азимутальных отсчёта, глубина 14, 222 угла рассеяния. Это
-\textbf{фиксированный объём выборки}, не новый успешно сошедшийся
-fullauto на 1\% или 4\%. Старые fullauto-запуски имеют свои отдельные
-статусы.
+\textbf{Что ввести.} Внешняя среда имеет показатель 1,
+\(k=2\pi/\lambda\), \(a=(3V/4\pi)^{1/3}\), \(ka=2\pi a/\lambda\). Размер
+в этом интерфейсе задаётся по объёму. Ширина \(D_f\) измеряется между
+противоположными гранями. Пресет призмы по умолчанию имеет
+\(H/D_f=10/7\). Для сравнения со столбиком SciIce задайте его аспект
+явно.
 
-Общая величина --- \(k^2\,d\sigma/d\Omega\). В сравнении использован
-физический масштаб 139.4878795 и перевод Stokes через диагональ
-\((1,1,-1,-1)\); подгонки амплитуды под BEM нет. 95\%-интервалы ---
-поточечные, не совместная гарантия всех углов/элементов. Они
-характеризуют статистику MBS, не точность его физической модели.
+\textbf{Справочник общей команды.}
 
-\begin{longtable}[]{@{}lrr@{}}
-\toprule\noalign{}
-Сравнение с BEM & Когерентный MBS & Некогерентный MBS \\
-\midrule\noalign{}
-\endhead
-\bottomrule\noalign{}
-\endlastfoot
-Взвешенная L2, все 16 элементов & 2.533\% & 5.520\% \\
-Максимум абсолютного отличия / M11 & 43.54\% & 59.09\% \\
-M11 вперёд, знаковое отличие & −1.005\% & +3.761\% \\
-M11 назад, знаковое отличие & −43.54\% & −29.67\% \\
-\end{longtable}
-
-Максимум когерентного варианта находится в M11 при 180°; некогерентного
---- M44 около 177.76°. Малое интегральное отклонение не означает
-поточечную сходимость в обратном направлении.
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/mbs_ka40_M11.png}
-\caption{BEM и оба режима MBS-fast: M11 в одной нормировке.}
-\end{figure}
-
-\begin{figure}
-\centering
-\includegraphics{manual_assets/v1.0.0/mbs_ka40_all16.png}
-\caption{Все 16 элементов: когерентный и некогерентный MBS-fast поверх
-BEM.}
-\end{figure}
-
-Весь новый пакет сравнений и контролей MBS занял 766.02 с. Он включает
-несколько вариантов; это не время одной T или одного MBS-прогона. BEM T
-была переиспользована. Прямое сравнение 766 с и 10.43 ч как времени двух
-методов при равной точности было бы некорректным.
-
-Поглощающий тест \(m=1.3116+10i\) при ka=20 --- отдельная задача
-проверки Френеля/отражения; результаты вещественной частицы выше на неё
-не переносятся. Экспериментальные инструменты
-\nolinkurl{audit_mbs_fresnel.py} и
-\nolinkurl{absorbing_fixed_comparison.py} входят в код, но универсальное
-улучшение MBS для поглощения не объявляется результатом этой BEM-версии.
-
-No equal-accuracy speedup over ADDA is currently claimed. Сопоставимое
-по точности ускорение BEM относительно ADDA не заявляется. Построение
-полной T и численное усреднение заданного набора ориентаций имеют разную
-стоимость и разные возможности повторного использования.
-
-\hypertarget{ux44dux43aux441ux43fux435ux440ux438ux43cux435ux43dux442ux430ux43bux44cux43dux44bux435-ux43dux430ux43fux440ux430ux432ux43bux435ux43dux438ux44f-ux438-ux432ux43eux441ux43fux440ux43eux438ux437ux432ux43eux434ux438ux43cux43eux441ux442ux44c}{%
-\chapter{Экспериментальные направления и
-воспроизводимость}\label{ux44dux43aux441ux43fux435ux440ux438ux43cux435ux43dux442ux430ux43bux44cux43dux44bux435-ux43dux430ux43fux440ux430ux432ux43bux435ux43dux438ux44f-ux438-ux432ux43eux441ux43fux440ux43eux438ux437ux432ux43eux434ux438ux43cux43eux441ux442ux44c}}
-
-\href{docs/acceleration_plan.md}{План ускорения} содержит P1--P13 и
-условия приёмки. Состояние в этой версии --- снимок на 1 ноября 2026 г.;
-будущие проверки в очереди не считаются выполненными результатами
-release.
+\nolinkurl{./bem solve --help} показывает синтаксис. С
+\nolinkurl{--dry-run} выводятся разрешённые значения параметров, команда
+рабочего процесса и переменные окружения. Внутренние переменные BEM из
+старых экспериментов очищаются при запуске через этот интерфейс.
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
   >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
-Направление
+Флаги
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
-Состояние доказательств
+Выбор и действие
 \end{minipage} \\
 \midrule\noalign{}
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-P1 адаптивная невязка & Малые полные T проверены; большая тонкая
-проверка идёт \\
-P2 recycling & Выигрыш на серии пакетов; полная T требует контроля \\
-P3 пакетный FFT & Малый полный тест точен; выигрыша пока нет, тонкий
-тест ожидается \\
-P4 mapped FFT & Подготовлено; рабочий GPU-контроль ожидается \\
-P5 пакетный CPU FMM & Независимые CPU-проверки пройдены; совместный
-GPU-тест ожидается \\
-P6 объединение подпространств & Малый полный T: +1.72\% времени;
-распределение ранга проверяется \\
-P7 адаптивный L & Усечения и ретроспективная взаимность проверены; новая
-достройка открыта \\
-P8 SPAI & Изученный вариант медленнее на 10--21\%, отклонён \\
-P9 спектральный OSRC/MtE & Малый выигрыш подготовки; длинная серия
-ожидается \\
-P10 краевые блоки & Изученный вариант медленнее, отклонён \\
-P11 Taylor/Padé & Малые модели и перенос центра проверены; нативная
-большая модель открыта \\
-P12 начальные токи/MBS/Ritz & Малые проверки; убедительного выигрыша
-рабочей T нет \\
-P13 D6h-модель & Малые проверки; число действий с подготовкой не
-сократилось \\
+\nolinkurl{--method}, \nolinkurl{--task} & muller по умолчанию, также
+dirac или pmchwt. fixed по умолчанию, tmatrix сохраняет T, average
+сохраняет T и аналитическое среднее. \\
+\nolinkurl{--ka}, \nolinkurl{--radius} & Обязателен один положительный
+размер. Радиус равновеликой сферы в мкм. \\
+\nolinkurl{--wavelength}, \nolinkurl{--index} & По умолчанию 0.532 мкм и
+1.3116. Пассивное поглощение задаётся как 1.3116+0.1i. \\
+\nolinkurl{--shape}, \nolinkurl{--aspect} & prism по умолчанию, также
+sphere и tetra. Аспект призмы есть высота / ширина между гранями. Дирак
+принимает sphere и prism. Для тетраэдра в PMCHWT нужен OBJ. \\
+\nolinkurl{--particle}, \nolinkurl{--particle-file}, \nolinkurl{--obj} &
+Альтернативы встроенной форме. \href{docs/mbs_particle_shapes.md}{Коды
+MBS и размеры для каждой частицы}, файл описания частицы, либо замкнутый
+треугольный OBJ с согласованными наружными нормалями. \\
+\nolinkurl{--orientation}, \nolinkurl{--ntheta} & Активное вращение тела
+ZYZ в градусах для fixed, по умолчанию 0 0 0. Обычно 181 направление
+наблюдения на 0\ldots180°, допустимо 2\ldots100001. \\
+\nolinkurl{--symmetry} & auto проверяет геометрию. none отключает
+сокращение. c6 --- вращение, c6v добавляет вертикальное зеркало, d6h
+также горизонтальное. Явно заданная группа проверяется. PMCHWT fixed
+принимает auto или none, без секторной упаковки. \\
+\nolinkurl{--accuracy-percent}, \nolinkurl{--tol} & Цель начального
+выбора по умолчанию 1\%. Для доли ошибки \(u\) допуск равен минимуму
+\(u/1000\) и \(10^{-5}\) (для Дирака или \(ka\le1\) используется
+\(10^{-8}\)). Эксперт может задать невязку явно. \\
+\nolinkurl{--ref}, \nolinkurl{--L} & Каждый ref делит треугольник на
+четыре, допустимо 0\ldots9. L задаёт предел сферических мод T,
+1\ldots256. Ниже даны формулы автоматического выбора. \\
+\nolinkurl{--fft-case} & Мюллер, встроенная призма. Каталог
+предварительно рассчитанных коэффициентов. По умолчанию используется
+штатный FMM. \\
+\nolinkurl{--backend} & Дирак. auto выбирает dense при оценке плотного
+оператора менее 35\% бюджета RAM, иначе fmm-sector. full-p1 с auto
+включает fmm-sector. \\
+\nolinkurl{--dirac-preconditioner} & Для секторной T Дирака доступны
+panel, hierarchical, full-p1. auto рассматривает стоимость глобальной
+поправки, при превышении половины бюджета выбирает panel. \\
+\nolinkurl{--global-patches}, \nolinkurl{--batch-size} & Для T Дирака.
+Число групп глобальной поправки FMM 2\ldots4096, обычно 256 при
+\(ka\le25\), далее 512, для full-p1 --- 4096. Пакет 1\ldots16 столбцов.
+Автовыбор даёт 1 выше 100000 панелей, иначе 4 для full-p1, 2 при
+\(ka>25\), 8 в остальных случаях. \\
+\nolinkurl{--threads}, \nolinkurl{--ram-gib} & По умолчанию до 16
+логических CPU. Бюджет RSS дерева задач берётся из доступной памяти с
+резервом 4 GiB. Явный бюджет ограничивается доступной RAM с резервом 2
+GiB. VRAM учитывается отдельно от RAM. \\
+\nolinkurl{--out}, \nolinkurl{--dry-run}, \nolinkurl{--no-build} &
+Каталог запуска, по умолчанию в runs с именем метода, задачи и временем.
+Предпросмотр только печатает план. Последний флаг требует заранее
+собранных компонентов. \\
 \end{longtable}
 
-\hypertarget{ux43fux435ux440ux435ux43dux43eux441ux438ux43cux44bux435-ux434ux430ux43dux43dux44bux435}{%
-\section{Переносимые
-данные}\label{ux43fux435ux440ux435ux43dux43eux441ux438ux43cux44bux435-ux434ux430ux43dux43dux44bux435}}
+Автовыбор сетки использует максимальное исходное ребро \(h_0\) в
+единицах \(a\). Пусть \(s=\max(1,(0.01/u)^{1/4})\), \(p=4s\) для Мюллера
+и PMCHWT, \(p=3s/(d+1)\) для Дирака (\(d=3\) при \(ka\ge5\), иначе 2).
+Стартовый ref равен
+\(\max(1,\lceil\log_2\max(1,h_0\,ka\,\max(1,|m|)p/(2\pi))\rceil)\). При
+\(x=kR\) для радиуса описывающей сферы или его верхней оценки стартовый
+порядок есть
+\(\max(3,\lceil x+4x^{1/3}+2+\max(0,\log_{10}(0.01/u))\rceil)\). Для
+запуска с T оценивается место под шесть плотных матриц complex128, 1 GiB
+рабочих файлов и дополнительно 2 GiB свободного резерва. Большие
+FFT-кэши требуют отдельного места.
 
-\nolinkurl{reference/v1.0.0/research/data.json} содержит сводки
-перечисленных серий; \nolinkurl{source_manifest.json} --- исходные
-относительные пути, размеры и SHA256; \nolinkurl{mbs_ka40_all16.csv} ---
-углы и все сравниваемые элементы. Большие T, поверхностные токи, кэши и
-приватные рабочие каталоги не входят в release. Исходные пути в manifest
-служат происхождением, а не обещанием наличия каждого многогигабайтного
-расчёта в архиве.
+В каталоге запуска находятся \nolinkurl{calculation.json} с параметрами,
+\nolinkurl{launch.json} с командой и окружением,
+\nolinkurl{result_summary.json} с состоянием и временем. При average
+сохраняются \nolinkurl{result/tmatrix.npy},
+\nolinkurl{result/mueller.npz} и \nolinkurl{result/mueller.csv} с углом
+и 16 элементами. Возобновление выполняется командой
+\nolinkurl{./bem continue runs/muller40}. Храните весь каталог с
+контрольными точками. Для проверки установки на свободной совместимой
+карте выполните \nolinkurl{scripts/release_audit.sh --gpu} и
+\nolinkurl{examples/run_small_sphere_mie_check.sh}.
 
-Перестроить новые сводные графики и PDF из опубликованных данных:
+\hypertarget{ux43cux44eux43bux43bux435ux440.-ux43fux43eux432ux435ux440ux445ux43dux43eux441ux442ux43dux44bux435-ux442ux43eux43aux438-ux43dux430-gpu}{%
+\chapter{1. Мюллер. Поверхностные токи на
+GPU}\label{ux43cux44eux43bux43bux435ux440.-ux43fux43eux432ux435ux440ux445ux43dux43eux441ux442ux43dux44bux435-ux442ux43eux43aux438-ux43dux430-gpu}}
+
+\hypertarget{ux443ux440ux430ux432ux43dux435ux43dux438ux435-ux438-ux430ux43bux433ux43eux440ux438ux442ux43c}{%
+\section{Уравнение и
+алгоритм}\label{ux443ux440ux430ux432ux43dux435ux43dux438ux435-ux438-ux430ux43bux433ux43eux440ux438ux442ux43c}}
+
+Искомые \(J,M\) --- коэффициенты электрического и магнитного касательных
+токов. Для гладкой поверхности доступен квадратичный узловой базис P2.
+Для гранёной призмы применяется BDM1 с согласованной нормальной к общему
+ребру компонентой поверхностного тока. В обозначениях плотного эталона
+\(S\) --- матрица масс, \(K_1\) содержит разность ядер двух сред,
+\(K_{2,\epsilon}\) и \(K_{2,\mu}\) --- взвешенные градиентные операторы.
+Две блочные строки имеют вид
+
+\[
+(i/\omega)K_1 J + [ (\epsilon_i+\epsilon_e)S/2 + K_{2,\epsilon}]M=b_E,
+\] \[
+[(\mu_i+\mu_e)S/2+K_{2,\mu}]J-(i/\omega)K_1 M=b_H.
+\]
+
+Для немагнитной частицы \(\epsilon_i=m^2\), \(\epsilon_e=\mu_e=\mu_i=1\)
+в относительных единицах. Ядро \(G_k(r)=\exp(ikr)/(4\pi r)\) сингулярно
+при \(r=0\). Разность вторых производных для малых расстояний
+вычисляется рядом. На близких панелях применяется специальная
+квадратура. Дальнее взаимодействие вычисляет FMM или заранее
+подготовленный сжатый FFT. Предобуславливатель приближённо обращает
+локальные блоки. GMRES строит токи, строгий оператор проверяет
+относительную невязку \(\|b-Ax\|_2/\|b\|_2\). Разрешённые геометрией
+секторы уменьшают число независимых правых частей.
+\href{docs/muller_nodal_mbj.md}{Сборка операторов и квадратуры}
+
+\hypertarget{ux441ux431ux43eux440ux43aux430-ux438-ux440ux430ux441ux447ux451ux442-t}{%
+\section{Сборка и расчёт
+T}\label{ux441ux431ux43eux440ux43aux430-ux438-ux440ux430ux441ux447ux451ux442-t}}
 
 \begin{verbatim}
-python3 scripts/build_v1_research_assets.py
-python3 scripts/build_manual.py
+make -j2 bin/muller_tmatrix_fmm_server bin/tmatrix_so3_mstm \
+  CXX=g++-12 CUDA_HOME=/usr ARCH=-arch=sm_86
+./bem solve --method muller --task average --shape prism \
+  --ka 40 --aspect 1.6495721976846451 --index 1.3116 --wavelength .532 \
+  --ref 6 --L 65 --tol 2e-6 --symmetry d6h --out runs/muller40
 \end{verbatim}
 
-Для PDF дополнительно нужны Pandoc и XeLaTeX с DejaVu-шрифтами.
-\nolinkurl{MANUAL.md} --- основной источник, \nolinkurl{MANUAL.tex}
-генерируется из него. Сборщик не запускает новых BEM-расчётов.
+Этот вызов использует штатный FMM. Для уже подготовленного сжатого FFT
+установите зависимости из \nolinkurl{requirements-fft.txt} с подходящей
+CUDA-сборкой PyTorch и добавьте \nolinkurl{--fft-case КАТАЛОГ}. В
+каталоге нужны \nolinkurl{service_assets.json}, геометрия и
+коэффициенты. При соединении сервис сверяет число неизвестных, ref, ka,
+показатель, аспект и квадратуру. Большие наборы коэффициентов
+поставляются отдельно. План старта и фактическое окружение можно сначала
+получить с \nolinkurl{--dry-run}.
 
-\hypertarget{ux430ux440ux445ux438ux432ux43dux44bux435-ux440ux430ux441ux442ux440ux43eux432ux44bux435-ux433ux440ux430ux444ux438ux43aux438}{%
-\section{Архивные растровые
-графики}\label{ux430ux440ux445ux438ux432ux43dux44bux435-ux440ux430ux441ux442ux440ux43eux432ux44bux435-ux433ux440ux430ux444ux438ux43aux438}}
+Для SciIce при ka80/ref7 и L137 имеется 4 552 704 неизвестных.
+Подготовка рабочего процесса заняла 650.84 с. В отдельном
+воспроизведении полная FP64-проверка на CPU заняла 12.08--13.00 с при
+бюджетах 20 и 14 GiB. Модель на основе четырёх пакетов даёт 6.58--6.89
+суток от первого столбца при готовой геометрии и непрерывном доступе к
+карте. Для этого прогноза нужны специализированные сервисы и файлы
+конкретной сетки. Обычный вызов с FMM имеет другой профиль.
+\href{benchmarks/ka80_ref7/README.md}{Настройка и данные ka80}
 
-Графики четырёх контрольных размеров, шести форм, Taylor и взаимности
-сохранены из исходных исследований. Их происхождение и хеши
-зафиксированы. Новые сводные графики воспроизводятся из JSON/CSV; старые
-растровые изображения включены без перерисовки и без изменения исходных
-значений.
+\hypertarget{ux43aux430ux43a-ux43fux43eux43bux443ux447ux438ux442ux44c-ux441ux440ux435ux434ux43dux435ux435-ux438-ux432ux44bux431ux440ux430ux442ux44c-ux440ux430ux437ux43cux435ux440-t}{%
+\section{Как получить среднее и выбрать размер
+T}\label{ux43aux430ux43a-ux43fux43eux43bux443ux447ux438ux442ux44c-ux441ux440ux435ux434ux43dux435ux435-ux438-ux432ux44bux431ux440ux430ux442ux44c-ux440ux430ux437ux43cux435ux440-t}}
 
-Полное старое руководство, таблицы прежних ориентационных исследований и
-материалы сходимости остаются в репозитории. Их параметры и даты не
-переписаны под текущий столбик. Для проверки программной версии
-используются \nolinkurl{tests/test_*.py}, native host checks и
-\nolinkurl{scripts/release_audit.sh --gpu}. Фактически выполненные
-release-проверки и исключения перечисляются в отчёте проверки,
-приложенном к GitHub release.
+В системе частицы \(q=T a\), где \(a\) --- коэффициенты регулярных
+падающих векторных сферических волн, \(q\) --- исходящих. Один столбец
+соответствует одной входной моде \((p,l,m)\), строки --- всем исходящим
+модам. При \(1\le l\le L\) размер каждой стороны \(N=2L(L+2)\), плотная
+complex128 T занимает \(16N^2\) байт. Поворот тела действует на моды
+матрицами Вигнера. Усредняем произведения амплитуд с комплексным
+сопряжением по нормированной мере Хаара \(dR/(8\pi^2)\) на SO(3). Код
+MSTM сворачивает коэффициенты аналитически и восстанавливает 16
+элементов по углу рассеяния. Это оставляет угловую зависимость
+наблюдения \(M_{ij}(\theta)\). Число значений \(\theta\) задаёт
+\nolinkurl{--ntheta}.
+
+Для проверки 1\% сначала увеличьте ref при фиксированном достаточно
+большом L, затем увеличьте L на той же сетке. Сравните все нужные углы,
+отдельно направление назад. Для элементов с нулевыми пересечениями
+используйте, например,
+\(\max_\theta |M_{ij}-M_{ij}^{ref}|/M_{11}^{ref}(\theta)\) на углах с
+положительной опорной интенсивностью. Зафиксируйте выбранную метрику.
+Для серии размеров интерполируйте комплексную T в одной системе
+координат и одном порядке мод. Оцените ошибку на независимом полном
+решении внутри интервала, затем усредняйте интерполированную T.
+Допустимый шаг зависит от аспекта и размера.
+\href{MANUAL-research.md}{Графики и примеры серии} ·
+\href{reference/v1.0.0/research/data.json}{Переносимые данные}
+
+\hypertarget{ux434ux438ux440ux430ux43a.-ux432ux43eux441ux435ux43cux44c-ux43aux43eux43cux43fux43eux43dux435ux43dux442-ux43dux430-cpu}{%
+\chapter{2. Дирак. Восемь компонент на
+CPU}\label{ux434ux438ux440ux430ux43a.-ux432ux43eux441ux435ux43cux44c-ux43aux43eux43cux43fux43eux43dux435ux43dux442-ux43dux430-cpu}}
+
+\hypertarget{ux443ux440ux430ux432ux43dux435ux43dux438ux435-ux438-ux430ux43bux433ux43eux440ux438ux442ux43c-1}{%
+\section{Уравнение и
+алгоритм}\label{ux443ux440ux430ux432ux43dux435ux43dux438ux435-ux438-ux430ux43bux433ux43eux440ux438ux442ux43c-1}}
+
+На каждом треугольнике разлагается восьмикомпонентная граничная
+плотность \(h\). Материальные диагонали обозначим \(P,N,P',N'\) (в коде
+p, n, pp, np), операторы Коши внутренней и внешней сред --- \(E_i,E_e\).
+Реализованная система
+
+\[
+[I + P E_i N' - N E_e P']h=2N f_{inc},\qquad
+P N'+N P'=I .
+\]
+
+Для плоской волны входной след собирается из
+\((0,H_x,H_y,H_z,0,E_x,E_y,E_z)\) и переводится в локальный базис
+панели. Восемь компонент связаны одним действием интегрального
+оператора. На \(n_t\) панелях и при степени \(d\) число коэффициентов
+равно \(8n_t(d+1)(d+2)/2\). При P3 это 80 на панель. На сетке ka80/ref7
+получается 60 702 720 неизвестных. При одинаковом ref память двух
+постановок поэтому сильно различается.
+
+На малой сетке dense повторно использует плотные скалярные ядра и SIMD.
+На большой секторный FMM вычисляет дальнюю часть и добавляет точную
+ближнюю поправку. Панельный LU требует меньше RAM. Глобальная поправка
+P1 связывает панели, уменьшая число итераций за счёт подготовки и
+памяти. В варианте full-p1 она хранится компактно, решаемые в пакете
+столбцы используют общую подготовку. При ka40 сжатие уменьшило время
+холодного решения четырёх мод с 674.37 до 438.45 с и пик RSS с 25.50 до
+21.02 GiB. \href{reference/performance_20261117/README.md}{Проверки
+полей и невязок}
+
+\hypertarget{ux441ux431ux43eux440ux43aux430-ux438-ux440ux430ux441ux447ux451ux442}{%
+\section{Сборка и
+расчёт}\label{ux441ux431ux43eux440ux43aux430-ux438-ux440ux430ux441ux447ux451ux442}}
+
+\begin{verbatim}
+python3 benchmarks/clifford_dielectric_20261115/build.py \
+  --fast-complex --output build/libdirac.so
+python3 benchmarks/clifford_fmm_20261115/build.py --fmm-only --jobs 8
+make bin/tmatrix_so3_mstm
+./bem solve --method dirac --task average --shape prism \
+  --ka 40 --aspect 1.6495721976846451 --index 1.3116 --wavelength .532 \
+  --ref 4 --L 65 --tol 1e-8 --backend fmm-sector \
+  --dirac-preconditioner full-p1 --threads 32 --ram-gib 48 \
+  --symmetry d6h --out runs/dirac40
+\end{verbatim}
+
+Для dense достаточно первой сборки и, при усреднении, Fortran-программы.
+Для ka20 измеренный профиль использует
+\nolinkurl{--backend dense --ref 3}, для ka10 --- ref2. Секторный FMM
+требует призму с C6v или D6h. Сборщик загружает закреплённый FMM3D и
+собирает OpenMP-версию для локального CPU. Для быстрого преобразования
+дальнего поля можно установить FINUFFT. Экспериментальный CUDA-Дирак
+доступен через отдельный драйвер, полноценный выигрыш по времени всей T
+для него пока не измерен.
+\href{benchmarks/dirac_gpu_fmm_20261116/build.py}{Драйвер CUDA-Дирака}
+
+\hypertarget{pmchwt.-ux434ux432ux430-ux442ux43eux43aux430-ux432-ux431ux430ux437ux438ux441ux435-rwg}{%
+\chapter{3. PMCHWT. Два тока в базисе
+RWG}\label{pmchwt.-ux434ux432ux430-ux442ux43eux43aux430-ux432-ux431ux430ux437ux438ux441ux435-rwg}}
+
+\hypertarget{ux443ux440ux430ux432ux43dux435ux43dux438ux435-ux438-ux430ux43bux433ux43eux440ux438ux442ux43c-2}{%
+\section{Уравнение и
+алгоритм}\label{ux443ux440ux430ux432ux43dux435ux43dux438ux435-ux438-ux430ux43bux433ux43eux440ux438ux442ux43c-2}}
+
+PMCHWT --- постановка Poggio--Miller--Chang--Harrington--Wu--Tsai. Для
+каждого внутреннего ребра замкнутой сетки строится функция
+Rao--Wilton--Glisson на двух смежных треугольниках. На \(N_e\) рёбрах
+система имеет \(2N_e\) коэффициентов токов \(J,M\). Индексы \(e,i\)
+обозначают среды, \(\eta\) --- волновое сопротивление. В обозначениях
+реализации \(L\) --- электрический оператор, \(K\) --- магнитный. Для
+штатного PMCHWT без дополнительного масштабирования строки равны
+
+\[
+(\eta_e L_e+\eta_i L_i)J-(K_e+K_i)M=b_E,
+\] \[
+(K_e+K_i)J+(L_e/\eta_e+L_i/\eta_i)M=b_H .
+\]
+
+Здесь суммы вкладов сред входят с разными знаками в двух недиагональных
+блоках. Матрица имеет другую структуру и спектр, чем система Мюллера.
+Штатный путь фиксированного падения использует CUDA-FMM, GPU-GMRES и
+автоматический выбор предобуславливателя. Плотную сборку и независимый
+аудит блоков можно использовать для отладки знаков.
+
+\hypertarget{ux441ux431ux43eux440ux43aux430-ux438-ux43eux434ux43dux430-ux43eux440ux438ux435ux43dux442ux430ux446ux438ux44f}{%
+\section{Сборка и одна
+ориентация}\label{ux441ux431ux43eux440ux43aux430-ux438-ux43eux434ux43dux430-ux43eux440ux438ux435ux43dux442ux430ux446ux438ux44f}}
+
+\begin{verbatim}
+make -j2 bin/bem_cuda_fmm CXX=g++-12 CUDA_HOME=/usr ARCH=-arch=sm_86
+./bem solve --method pmchwt --task fixed --shape prism \
+  --ka 20 --aspect 1.6495721976846451 --index 1.3116 --wavelength .532 \
+  --orientation 0 45 0 --symmetry none --ntheta 181 --out runs/pmchwt20
+\end{verbatim}
+
+Результат находится в \nolinkurl{result/result.json}. Для сравнения с
+Мюллером задайте ту же геометрию, меридиан, обе поляризации и углы
+Эйлера. Сходимость RWG и BDM1 по ref проверяется по отдельности. Через
+пользовательский интерфейс PMCHWT рассчитывает фиксированную ориентацию.
+Для T и её среднего выбирайте главы 1 или 2.
+\href{scripts/operator_block_audit.py}{Аудит операторов}
 
 \end{document}

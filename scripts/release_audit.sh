@@ -25,7 +25,12 @@ for test in tests/test_*.py; do
       ;;
   esac
   echo "==> $test"
-  python3 "$test"
+  case "$test" in
+    tests/test_unified_frontend.py|tests/test_tmatrix_final_assembly.py|tests/test_tmatrix_neural_prior.py)
+      python3 -m pytest -q "$test"
+      ;;
+    *) python3 "$test" ;;
+  esac
 done
 
 for script in scripts/*.sh examples/*.sh; do

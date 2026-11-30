@@ -1,4 +1,6 @@
 #include "tmatrix_symmetry_warm_start.h"
+#include "prism_near_warm_start.h"
+#include "prism_sector_warm_start.h"
 #include "muller_dense.h"
 #include <cstdio>
 #include <stdexcept>
@@ -65,6 +67,46 @@ int main(int argc,char** argv) try {
     const auto fit=symmetry_guess(group,b,x,second,guess);
     std::printf("orbit QR rank=%d rhs_fit=%.6e solution_error=%.6e\n",fit.rank,fit.relative_rhs_error,error(guess,expected));
     require(fit.fitted && error(guess,expected)<1e-10,"warm start lost phase-code combination");
+    {
+        PrismGroupMaps maps;maps.build(group);
+        PrismSymmetrySectors sectors;sectors.build(maps);
+        Vector spectral;
+        const auto f=sector_symmetry_guess(sectors,b,x,second,spectral);
+        require(f.fitted && f.rank==12 && error(spectral,expected)<1e-10,"sector phase fit");
+        Vector eq,work1,work2;
+        apply_fitted_orbit(group,b,f.coefficients,true,eq,work1,work2);
+        require(error(eq,second)<1e-10,"equation phase coefficients");
+        Vector mode(n,0.),one(n),one_current(n);
+        mode[sectors.offsets[2]]=1.;
+        sectors.decode(mode.data(),one.data(),true);
+        sectors.decode(mode.data(),one_current.data(),false);
+        const auto partial=sector_symmetry_guess(sectors,one,one_current,one,spectral);
+        require(partial.fitted && partial.rank==1 && error(spectral,one_current)<1e-10,"single-sector guess");
+        require(!sector_symmetry_guess(sectors,one,one_current,b,spectral).fitted,"incompatible sectors");
+        require(!sector_symmetry_guess(sectors,Vector(n),one_current,b,spectral).fitted,"zero incident fit");
+    }
+    // A far operator with a symmetry defect can make the prediction optimistic.
+    // This seed must still go through the full physical gate.
+    const auto noop=[](const Complex*,Complex*){};
+    const auto unused=[](const Complex*,Complex*){throw std::runtime_error("unexpected seed action");};
+    auto seed=guess;
+    auto predicted=refine_near_warm_start(group,fit,x,b,second,seed,1e-10,1,noop,unused,unused);
+    apply(seed,action);
+    require(predicted.updates==0 && predicted.predicted_residual<1e-10 &&
+            error(action,second)>1e-10 && seed==guess,"far defect incorrectly certified a seed");
+    const auto dense_action=[&](const Complex* v,Complex* w){
+        for(int i=0;i<n;++i){w[i]=0;for(int j=0;j<n;++j)w[i]+=dense.matrix[size_t(i)*n+j]*v[j];}
+    };
+    const auto identity=[&](const Complex* v,Complex* w){std::copy(v,v+n,w);};
+    auto known=refine_near_warm_start(group,fit,x,b,second,seed,1e-10,1,dense_action,identity,dense_action);
+    const double measured=error(action,second);
+    apply(seed,action);
+    require(known.updates==1 && std::abs(known.predicted_residual-measured)<1e-12 &&
+            error(action,second)<measured,"measured near residual or seed correction failed");
+    seed=guess;
+    const auto gcr=refine_near_warm_start(group,fit,x,b,second,seed,1e-10,3,dense_action,identity,dense_action,true);
+    apply(seed,action);
+    require(gcr.updates>=2 && error(action,second)<measured,"GCR near-field update failed");
     for(int i=0;i<n;++i)second[i]=Complex(std::cos(.43*i),std::sin(.47*i));
     require(!symmetry_guess(group,b,x,second,guess).fitted,"unrelated RHS accepted");
     // Rank-deficient orbit: an axial plane wave spans only two sectors.

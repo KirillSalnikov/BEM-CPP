@@ -17,9 +17,6 @@ def main() -> int:
     version = read("VERSION").strip()
     documents = {name: read(name) for name in PRIMARY_DOCUMENTS}
     documents["docs/quality_profiles.md"] = read("docs/quality_profiles.md")
-    # Pandoc wraps prose and headings across TeX source lines. Check their
-    # content independently of generated source line wrapping.
-    tex_prose = re.sub(r"\s+", " ", documents["MANUAL.tex"])
 
     assert f"Current release: `{version}`" in documents["README.md"]
     assert f"release `{version}`" in documents["MANUAL.md"]
@@ -32,7 +29,7 @@ def main() -> int:
     assert "BEM-CUDA" not in documents["README.md"]
     assert "BEM-CUDA" not in documents["MANUAL.md"]
     assert "BEM-CUDA" not in documents["MANUAL.tex"]
-    assert "Архивные растровые графики" in tex_prose
+    assert "Архивные растровые графики" in read("MANUAL-research.md")
 
     manual_assets = "\n".join(
         path.read_text(encoding="utf-8", errors="ignore")
@@ -41,17 +38,31 @@ def main() -> int:
     assert "BEM-CUDA" not in manual_assets
     assert "poster_a0/assets" not in documents["MANUAL.tex"]
 
-    assert "./bem run --shape prism --ka 25 --ri 1.3" in documents["README.md"]
-    assert "./bem run --shape prism --ka 25 --ri 1.3" in documents["MANUAL.tex"]
-    assert "scripts/release_audit.sh --gpu" in documents["MANUAL.tex"]
-
     for name in ("README.md", "MANUAL.md", "docs/quality_profiles.md"):
-        assert "No equal-accuracy speedup over ADDA is currently claimed." in documents[name]
-        for misleading_claim in ("`4.13x`", "`11.63x`", "`11.67x`", "`34.01x`", "`6.00x`"):
-            assert misleading_claim not in documents[name], (name, misleading_claim)
+        for withdrawn in ("`4.13x`", "`11.63x`", "`11.67x`", "`34.01x`", "`6.00x`"):
+            assert withdrawn not in documents[name], (name, withdrawn)
 
-    assert "ускорение BEM относительно ADDA" in tex_prose
-    assert "не заявляется" in tex_prose
+    for method in ("muller", "dirac", "pmchwt"):
+        assert f"--method {method}" in documents["MANUAL.md"]
+        assert f"--method {method}" in documents["MANUAL.tex"]
+    assert "scripts/release_audit.sh --gpu" in documents["MANUAL.tex"]
+    for name in ("README.md", "MANUAL.md"):
+        assert "docs/formulas.html" in documents[name]
+        assert "benchmarks/ka80_ref7/README.md" in documents[name]
+    # The public solve options, including capital L, must have manual entries.
+    import argparse
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from bem_cli import register
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers()
+    register(sub)
+    for action in sub.choices["solve"]._actions:
+        for flag in action.option_strings:
+            if flag.startswith("--"):
+                assert flag in documents["MANUAL.md"], flag
+    from build_formula_map import PAGE, page
+    assert PAGE.read_text() == page()
 
     documented = set(re.findall(r"--[a-z][a-z0-9-]*", joined))
     implementation_sources = (
@@ -78,6 +89,11 @@ def main() -> int:
         "scripts/benchmark_tmatrix_incident.py",
         "benchmarks/global_solver_20261027/run_probe.py",
         "tools/mesh_capacity_probe.cpp",
+        "scripts/bem_cli.py",
+        "benchmarks/clifford_dielectric_20261115/build.py",
+        "benchmarks/clifford_dielectric_20261115/solve.py",
+        "benchmarks/clifford_dielectric_20261115/tmatrix.py",
+        "benchmarks/clifford_fmm_20261115/build.py",
     )
     implementation = "\n".join(read(name) for name in implementation_sources)
     implemented = set(re.findall(r"--[a-z][a-z0-9-]*", implementation))
@@ -90,7 +106,7 @@ def main() -> int:
     unmatched = documented - implemented - documentation_tool_options
     assert not unmatched, sorted(unmatched)
 
-    assert (ROOT / "MANUAL.pdf").stat().st_size > 1_000_000
+    assert (ROOT / "MANUAL.pdf").read_bytes().startswith(b"%PDF-")
     print(f"documentation freshness: {version}, ok")
     return 0
 

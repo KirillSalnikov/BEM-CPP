@@ -8,6 +8,13 @@
 #include <complex>
 #include <vector>
 
+// Weighted exterior-minus-interior near curl; Hessian weights are +1,-1.
+struct FmmNearDifference {
+    std::complex<double> interior_k;
+    std::complex<double> interior_curl_weight;
+    bool intermediate;
+};
+
 struct HelmholtzFMM {
     Octree tree;
     SphereQuad squad;
@@ -348,6 +355,11 @@ struct HelmholtzFMM {
         HelmholtzFMM* middle = nullptr,
         HelmholtzFMM* coarse = nullptr);
 
+    void evaluate_vector_actions_batch3_near(
+        const cdouble* charges_x,const cdouble* charges_y,const cdouble* charges_z,
+        cdouble* curl_result,cdouble* hessian_action,HelmholtzFMM* middle,HelmholtzFMM* coarse,
+        bool include_near,const FmmNearDifference* difference);
+
     // Keep the contracted vector action on the device. The source arrays are
     // split-complex device buffers. Results remain in d_grad_{re,im} (curl)
     // and d_hess_{re,im} (H*q-tr(H)q), so a caller can fuse medium
@@ -386,6 +398,9 @@ struct HelmholtzFMM {
     void evaluate_multilevel_pair_device(
         const double* const charges_re[6], const double* const charges_im[6],
         HelmholtzFMM* middle, HelmholtzFMM& coarse);
+    void evaluate_multilevel_pair_device(
+        const double* const charges_re[6], const double* const charges_im[6],
+        HelmholtzFMM* middle, HelmholtzFMM& coarse,bool include_near);
     void evaluate_vector_actions_pair_batch3_device_strict(
         const double* first_x_re,
         const double* first_x_im,
@@ -433,16 +448,21 @@ struct HelmholtzFMM {
     void evaluate_batch4_uploaded();
     void evaluate_batch3_far_uploaded(bool multipoles_ready = false);
     void evaluate_multilevel_far_uploaded(HelmholtzFMM* middle, HelmholtzFMM& coarse);
+    void evaluate_multilevel_far_uploaded(const std::vector<HelmholtzFMM*>& upper);
     // Algebraic transpose of the vector-action traversal, including the
     // derivative L2P, all band transfers and the original near interaction list.
     // Seeds: Nt*3; results: three Ns arrays. No complex conjugation here.
     void evaluate_vector_actions_transpose(
         const cdouble* curl_seed, const cdouble* hessian_seed,
         cdouble* result_x, cdouble* result_y, cdouble* result_z,
-        HelmholtzFMM* middle = nullptr, HelmholtzFMM* coarse = nullptr);
+        HelmholtzFMM* middle = nullptr, HelmholtzFMM* coarse = nullptr,
+        bool include_near = true);
     void evaluate_batch4_far_uploaded(bool evaluate_potential = true);
     void evaluate_gradient_batch4_l2p_uploaded();
     void evaluate_pot_grad_batch4_uploaded();
+    // First three scalar lanes; the fourth is zeroed. Keeps existing vector actions unchanged.
+    void evaluate_multilevel_pot_grad_batch3_uploaded(HelmholtzFMM* middle, HelmholtzFMM& coarse);
+    void evaluate_multilevel_pot_grad_batch3_uploaded(const std::vector<HelmholtzFMM*>& upper);
 
     // Run FMM tree traversal (P2M→M2M→M2L→L2L→L2P/P2P)
     // derivative_order: 0 potential, 1 gradient, 2 Hessian,

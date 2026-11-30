@@ -1,131 +1,48 @@
 # BEM-CPP
 
-[Reproducible hardware benchmark v1](benchmarks/hardware_v1/README.md): fixed workloads, frozen numerical references and validated equipment comparisons.
+Рассеяние электромагнитных волн на диэлектрических частицах методом граничных элементов. Можно рассчитать две поляризации при фиксированном падении, построить векторную T-матрицу и получить аналитическое среднее по ориентациям.
 
-[Minute-scale GPU test](benchmarks/gpu_thermal_v1/README.md): warmed, resident Muller operator and exclusive-GPU checks.
-[Independent Green-function audit and Hessian correction](docs/GREEN_FUNCTION_AUDIT_20261103.md).
+Current release: `1.1.0`. [Руководство](MANUAL.md) · [PDF](MANUAL.pdf) · [Карта формул и кода, HTML для скачивания](docs/formulas.html) · [История изменений](CHANGELOG.md)
 
-RTX 50 / Blackwell: [one-command Linux/WSL installer](docs/INSTALL_RTX50.md) with verified CUDA downloads and native `sm_120` builds.
+## Какой решатель выбрать
 
-**Electromagnetic scattering with surface BEM, T matrices and analytic orientation averaging.**
+Результаты для столбика SciIce, $H/D_f=1.6495721976846451$, $m=1.3116$, $\lambda=0.532$ мкм. Ryzen 9 7950X, RTX 3090 Ti 24 GiB. Время ниже относится к указанной работе.
 
-Current release: `1.0.0`
+| ka | Рекомендация | Что измерено |
+|---:|---|---|
+| 10 | CPU Дирак, dense SIMD, P3/ref2 | 4 моды за 4.98 с, 0.85 GiB RAM |
+| 20 | CPU Дирак, dense SIMD, P3/ref3 | 4 моды за 45.31 с, 12.04 GiB RAM |
+| 30 | CPU Дирак, FMM с глобальной P1-поправкой, P3/ref4 | 4 моды за 523.75 с, раннее хранение, 25.00 GiB RAM |
+| 40 | Серия мод с подготовленным FFT — GPU Мюллер BDM1/ref6. Холодный короткий пакет — кандидат CPU Дирак P3/ref4 | Те же 4 моды и проекция L65. GPU 344.13 с, CPU 439.26 с. Историческая подготовка FFT дополнительно 212.02 с |
+| 80 | Большая T на GPU — Мюллер BDM1/ref7. CPU может выполнять строгие FP64-проверки | 28 контрольных столбцов прошли проверку. При L137 прогноз 6.58–6.89 суток от первого столбца с готовой геометрией |
 
-[Русское руководство с графиками](MANUAL.md) · [PDF](MANUAL.pdf) ·
-[Release notes](CHANGELOG.md) · [Research data](reference/v1.0.0/research) ·
-[Acceleration plan](docs/acceleration_plan.md)
+На ka10–30 известны времена CPU, парный GPU-замер этих четырёх мод отсутствует. На ka40 с готовым FFT GPU быстрее в 1.28 раза. На ka80 **Дирак** на GPU быстрее CPU в 2.13 раза для одного действия двух сред. Полное время T зависит также от числа итераций, подготовки, строгих проверок и излучения. **PMCHWT/RWG** доступен на GPU для одной ориентации и независимого сравнения по полям. Сопоставимого рейтинга времени PMCHWT на этих размерах пока нет. [Замеры и ошибки полей](reference/performance_20261117/README.md) · [Исходные замеры и модель ka80](benchmarks/ka80_ref7/README.md)
 
-BEM-CPP solves the Muller surface integral equation, builds a vector spherical
-wave T matrix, and analytically averages all particle orientations over SO(3).
-For a fixed shape and material, independently validated local models of T(ka)
-can produce many nearby sizes without solving BEM at every requested size.
+## Установка и запуск
 
-Version 1 makes this workflow the main documented interface. It includes
-FMM/face FFT acceleration, C6 and mirror symmetry, sector GMRES, recycling,
-checkpoint continuation, and optional CPU/GPU overlap. Experimental features
-remain opt-in; version 1 does not certify 1% accuracy for arbitrary particles.
-
-## Start here
-
-The [manual](MANUAL.md) explains conventions, commands, error metrics, memory,
-checkpoints and the limits of every published comparison. The primary method
-uses P2 for smooth surfaces and H(div)-compatible BDM1 for sharp particles.
-The legacy PMCHWT/RWG path is separate.
-
-Build on Linux with a compatible CUDA/GCC toolchain, gfortran and BLAS/LAPACK.
-CPU FFT also needs the double-precision FFTW runtime (`libfftw3-double3` on
-Ubuntu); `BEM_CPU_FFTW_LIBRARY` can select a non-system installation:
+Из корня репозитория установите зависимости в окружение Python. Для Дирака dense нужны C++ и OpenMP, для усреднения — gfortran, для GPU — совместимые CUDA Toolkit, драйвер и host-компилятор.
 
 ```bash
+python3 -m venv .venv
+. .venv/bin/activate
 python3 -m pip install -r requirements-analysis.txt
-make muller-fp32 CXX=g++-12 CUDA_HOME=/usr -j2
-make bin/muller_tmatrix_fmm_server CXX=g++-12 CUDA_HOME=/usr -j2
-make bin/tmatrix_so3_mstm bin/tmatrix_so3_mstm_fp32
+./bem methods
+./bem wizard
 ```
 
-Small prism T matrix and analytic orientation average:
+Пример расчёта T и среднего для столбика. Флаг `--dry-run` сначала покажет сетку, порядок мод, память, фактическую команду и окружение. Уберите его, чтобы начать расчёт. Для свободной ориентации с полным средним указывать углы Эйлера не требуется.
 
 ```bash
-OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
-python3 scripts/build_fmm_tmatrix.py \
-  --shape prism --ref 2 --ka 3 --ri 1.3116 \
-  --prism-aspect 1.4285714285714286 --wavelength 0.532 \
-  --order 10 --tol 2e-6 --max-iters 1000 \
-  --c6-pack --mirror-pack --so3-precision fp64 --ntheta 181 \
-  --out runs/example_ka3
+./bem solve --method muller --task average --shape prism \
+  --ka 40 --index 1.3116 --wavelength .532 --aspect 1.6495721976846451 \
+  --ref 6 --L 65 --tol 2e-6 --symmetry d6h --out runs/muller40 --dry-run
 ```
 
-T-matrix modes require Python 3.10+ and SciPy 1.15+ with
-[`sph_harm_y`](https://docs.scipy.org/doc/scipy-1.15.0/reference/generated/scipy.special.sph_harm_y.html).
-The legacy `sph_harm` fallback is rejected because it loses near-pole accuracy.
-CI uses the validated NumPy 2.4.2 / SciPy 1.17.0 combination.
+Команды сборки и запуска для каждой постановки, ограничения по форме и все пользовательские флаги приведены в [руководстве](MANUAL.md). Для подготовленного FFT используется явный `--fft-case`. Для продолжения запустите `./bem continue runs/muller40`.
 
-This is a demonstration, not a mesh-convergence certificate. Check
-`summary.json` for completion and validation before using the result.
-`ntheta` samples scattering angle; analytic averaging uses zero Euler
-quadrature nodes. A complete T can be re-averaged without new BEM solves.
+## Проверка и воспроизведение
 
-For a single fixed incidence, the existing launcher remains available:
-
-```bash
-./bem run --shape prism --ka 25 --ri 1.3
-```
-
-See [quality profiles](docs/quality_profiles.md) and the
-[archived operational manual](docs/legacy_fixed_orientation_manual.md).
-
-## Published research, with its scope
-
-| Study | Recorded result | Qualification |
-|---|---|---|
-| Complete ka=40 T | 8448 columns, L=64, 1,032,192 unknowns | m=1.3116, H/width across flats=10/7 |
-| ka=40 timing | Final resumed segment 10.43 h; analytic SO(3) 34.70 s | 2412 columns already existed; not cold total time |
-| ka=40 order reduction | Guarded L=58 differs by 0.2408% from L=64 | Does not test modes above 64 or mesh error |
-| Multisize ka=10…12 | 201 evaluations in 88.30 s; four independent holdouts ≤0.3856% | H/width=1; excludes direct training/control solves |
-| Shape study | Six cases, ka=2/5, aspects 0.2/1/5 | Flat ka=5 mesh failed the 1% criterion |
-| Coherent MBS-fast, ka=40 | Weighted all-element L2 difference 2.533% | Maximum angular difference/M11 is 43.54% |
-
-Unless explicitly stated otherwise, angular error means
-`max(theta,i,j) abs(delta Mij)/M11_reference`, not relative error in each weak
-element. Mesh, T truncation, solver tolerance and interpolation require
-separate controls. The multisize interval above is not a validated interval
-around ka=40; ka=100 has not been completed.
-
-![T order versus size](manual_assets/v1.0.0/order_vs_size.png)
-
-![BEM and coherent/incoherent MBS-fast at ka=40](manual_assets/v1.0.0/mbs_ka40_M11.png)
-
-The manual includes the all-16-element comparison, all six shape plots,
-interpolation holdouts and maxima, tolerance sensitivity, local Taylor/Padé
-models, and reciprocal block-extension tests. Portable summaries, source
-hashes and Mueller CSV data are in [reference/v1.0.0/research](reference/v1.0.0/research).
-Large T matrices, surface currents and machine-local operator caches are not
-included in the release.
-
-No equal-accuracy speedup over ADDA is currently claimed.
-
-## Validation and documentation
-
-```bash
-scripts/release_audit.sh --host
-# On an idle compatible GPU, from an isolated checkout:
-scripts/release_audit.sh --gpu
-examples/run_small_sphere_mie_check.sh
-```
-
-The [release reference](reference/v1.0.0/small_sphere.json) identifies the
-actual reference measurement and its provenance. The [release audit report](reference/v1.0.0/validation/report.json)
-states which checks were run for version 1 and any unavailable checks.
-Historical numerical results are not relabelled as newly measured ones.
-
-Regenerate summary plots and the manual using NumPy, Matplotlib, Pandoc and
-XeLaTeX (DejaVu fonts):
-
-```bash
-python3 scripts/build_v1_research_assets.py
-python3 scripts/build_manual.py
-```
-
-`MANUAL.md` is the source for `MANUAL.tex` and `MANUAL.pdf`.
-See [CONTRIBUTING](CONTRIBUTING.md), [release checklist](docs/RELEASE_CHECKLIST.md),
-[MIT license](LICENSE), [NOTICE](NOTICE), and [CITATION.cff](CITATION.cff).
+- [Контрольная сфера относительно решения Ми](reference/v1.1.0/small_sphere.json), [проверка функции Грина](docs/GREEN_FUNCTION_AUDIT_20261103.md), [профили качества](docs/quality_profiles.md).
+- [Аппаратный бенчмарк с фиксированной нагрузкой](benchmarks/hardware_v1/README.md), [нагрузочный GPU-тест](benchmarks/gpu_thermal_v1/README.md), [установка на RTX 50](docs/INSTALL_RTX50.md).
+- [Исследовательский том](MANUAL-research.md) содержит графики сходимости по форме, размеру, ref и L, мультиразмерную интерполяцию и сравнение с MBS-fast. [Численные таблицы](reference/v1.0.0/research).
+- [Регламент релиза](docs/RELEASE_CHECKLIST.md), [вклад в проект](CONTRIBUTING.md), [лицензия](LICENSE), [цитирование](CITATION.cff).

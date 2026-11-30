@@ -29,3 +29,10 @@ bin/
 tests/*_check
 beam_log.dat
 particle_for_check.dat
+
+# Local builds of the optional CPU Dirac backend
+/benchmarks/clifford_fmm_20261115/FMM3D/
+/benchmarks/clifford_fmm_20261115/fmm3d_build.log
+/benchmarks/clifford_fmm_20261115/native_build_manifest.json
+/benchmarks/clifford_dielectric_20261115/libdirac.so
+/benchmarks/clifford_dielectric_20261115/build_manifest.json

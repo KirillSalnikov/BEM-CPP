@@ -121,7 +121,20 @@ struct WarmStartResult {
     bool fitted=false;
     int rank=0;
     double relative_rhs_error=1.,amplification=0.,seconds=0.;
+    std::array<Complex,12> coefficients{};
 };
+
+inline void apply_fitted_orbit(const D6hOrbit& group,const Vector& source,
+    const std::array<Complex,12>& coefficients,bool rhs,Vector& target,Vector& orbit,Vector& scratch) {
+    target.assign(source.size(),0.);
+    orbit=source;
+    for(int g=0;g<12;++g) {
+        if(g==6)group.transform(source,orbit,true,rhs);
+        else if(g%6){group.transform(orbit,scratch,false,rhs);orbit.swap(scratch);}
+#pragma omp parallel for schedule(static)
+        for(size_t i=0;i<source.size();++i)target[i]+=coefficients[g]*orbit[i];
+    }
+}
 
 // Fit RHS2 in the twelve-element orbit of RHS1. Carry the QR coefficients
 // through to the orbit of solution1, without storing twelve solution vectors.
@@ -171,13 +184,8 @@ inline WarmStartResult symmetry_guess(const D6hOrbit& group,const Vector& rhs1,
     result.fitted=std::isfinite(result.relative_rhs_error) && result.relative_rhs_error<1e-7 &&
         std::isfinite(result.amplification) && result.amplification<32.;
     if(result.fitted) {
-        orbit=solution1;
-        for(int g=0;g<12;++g) {
-            if(g==6)group.transform(solution1,orbit,true,false);
-            else if(g%6) { group.transform(orbit,scratch,false,false);orbit.swap(scratch); }
-#pragma omp parallel for schedule(static)
-            for(int i=0;i<n;++i)guess[i]+=coefficients[g]*orbit[i];
-        }
+        result.coefficients=coefficients;
+        apply_fitted_orbit(group,solution1,coefficients,false,guess,orbit,scratch);
     }
     result.seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
     return result;

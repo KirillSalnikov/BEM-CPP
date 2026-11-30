@@ -1,7 +1,13 @@
 #include "fmm.h"
 #include "gpu_select.h"
+#include "p2p_radial_factors.h"
+#include "p2p_radial_table.h"
+#include "p2p_radial_anchor.h"
+#include "p2p_double_single.cuh"
+#include "p2p_compensated.cuh"
 #include <cuda_runtime.h>
 #include <cstdio>
+#include <atomic>
 
 // ============================================================
 // P2P near-field CUDA kernels (CSR format)
@@ -1087,6 +1093,8 @@ __device__ inline void p2p_pair_sine_cosine(
     sincos(value, sine, cosine);
 }
 
+#include "p2p_scalar3.cuh"
+
 template <typename ComputeReal>
 __global__ void p2p_grad_hessian_batch3_leaf_kernel(
     const double* __restrict__ tgt_xyz,
@@ -1370,6 +1378,82 @@ __device__ __forceinline__ void accumulate_vector_values(
     }
 }
 
+// Fuse compensated products and sums before normalization. This preserves
+// the two-component result while avoiding a normalization after every product.
+__device__ __forceinline__ void cp_vector_action(
+    P2PCompensated dx,P2PCompensated dy,P2PCompensated dz,
+    const P2PCompensated unit[3],P2PCompensated gr,P2PCompensated gi,
+    P2PCompensated ga_re,P2PCompensated ga_im,P2PCompensated ir,P2PCompensated ii,
+    const P2PCompensated qr[3],const P2PCompensated qi[3],
+    P2PCompensated cr[3],P2PCompensated ci[3],P2PCompensated ar[3],P2PCompensated ai[3]) {
+    P2PCompensated gqr[3],gqi[3];
+#pragma unroll
+    for(int j=0;j<3;++j) {
+        gqr[j]=cp_fma(gr,qr[j],-gi*qi[j]);
+        gqi[j]=cp_fma(gr,qi[j],gi*qr[j]);
+    }
+    cr[0]=cp_fma(dy,gqr[0],cp_fma_raw(-dx,gqr[1],cr[0]));
+    ci[0]=cp_fma(dy,gqi[0],cp_fma_raw(-dx,gqi[1],ci[0]));
+    cr[1]=cp_fma(dz,gqr[0],cp_fma_raw(-dx,gqr[2],cr[1]));
+    ci[1]=cp_fma(dz,gqi[0],cp_fma_raw(-dx,gqi[2],ci[1]));
+    cr[2]=cp_fma(dz,gqr[1],cp_fma_raw(-dy,gqr[2],cr[2]));
+    ci[2]=cp_fma(dz,gqi[1],cp_fma_raw(-dy,gqi[2],ci[2]));
+    P2PCompensated dr(0),di(0);
+#pragma unroll
+    for(int j=0;j<3;++j) {dr=cp_fma(unit[j],qr[j],dr);di=cp_fma(unit[j],qi[j],di);}
+    const auto rr=cp_fma(ga_re,dr,-ga_im*di),ri=cp_fma(ga_re,di,ga_im*dr);
+#pragma unroll
+    for(int j=0;j<3;++j) {
+        ar[j]=cp_fma(unit[j],rr,cp_fma_raw(ir,qr[j],cp_fma_raw(-ii,qi[j],ar[j])));
+        ai[j]=cp_fma(unit[j],ri,cp_fma_raw(ir,qi[j],cp_fma_raw(ii,qr[j],ai[j])));
+    }
+}
+
+template <>
+__device__ __forceinline__ void accumulate_vector_values<P2PCompensated>(
+    P2PCompensated dx,P2PCompensated dy,P2PCompensated dz,
+    const P2PCompensated unit[3],P2PCompensated gr,P2PCompensated gi,
+    P2PCompensated ga_re,P2PCompensated ga_im,P2PCompensated gb_re,P2PCompensated gb_im,
+    const P2PCompensated qr[3],const P2PCompensated qi[3],
+    P2PCompensated cr[3],P2PCompensated ci[3],P2PCompensated ar[3],P2PCompensated ai[3]) {
+    const auto ir=cp_fma(P2PCompensated(2),gb_re,-ga_re);
+    const auto ii=cp_fma(P2PCompensated(2),gb_im,-ga_im);
+    cp_vector_action(dx,dy,dz,unit,gr,gi,ga_re,ga_im,ir,ii,qr,qi,cr,ci,ar,ai);
+}
+
+struct P2PDirectRadial {
+    template<class R>
+    __device__ __forceinline__ bool apply(R,R,R,const R*,const R*,R*,R*,R*,R*) const {return false;}
+};
+__device__ __forceinline__ bool table_coefficients(const bem_p2p_table::Cell* cells,
+        double s,double k2,P2PCompensated (&a)[6]) {
+    double v[6];if(!bem_p2p_table::evaluate(cells,s,k2,v))return false;
+#pragma unroll
+    for(int i=0;i<6;++i)a[i]=P2PCompensated(v[i]);
+    return true;
+}
+__device__ __forceinline__ bool table_coefficients(const bem_p2p_table::PackedCell* cells,
+        double s,double k2,P2PCompensated (&a)[6]) {
+    bem_p2p_table::Pair v[6];if(!bem_p2p_table::evaluate(cells,s,k2,v))return false;
+#pragma unroll
+    for(int i=0;i<6;++i)a[i]=P2PCompensated::parts(v[i].hi,v[i].lo);
+    return true;
+}
+template<class Cell> struct P2PTabulatedRadial {
+    const Cell* cells;
+    double k2;
+    __device__ __forceinline__ bool apply(P2PCompensated dx,P2PCompensated dy,P2PCompensated dz,
+            const P2PCompensated* qr,const P2PCompensated* qi,P2PCompensated* cr,P2PCompensated* ci,
+            P2PCompensated* ar,P2PCompensated* ai) const {
+        const double x=double(dx),y=double(dy),z=double(dz);
+        P2PCompensated a[6];
+        if(!table_coefficients(cells,x*x+y*y+z*z,k2,a))return false;
+        const P2PCompensated d[3]={dx,dy,dz};
+        cp_vector_action(dx,dy,dz,d,a[0],a[1],a[2],a[3],a[4],a[5],qr,qi,cr,ci,ar,ai);
+        return true;
+    }
+};
+
 template <typename ComputeReal, typename ChargeReal>
 __device__ __forceinline__ void accumulate_vector_source_action(
     ComputeReal dx,
@@ -1413,7 +1497,7 @@ __device__ __forceinline__ void accumulate_vector_source_action(
         action_acc_re, action_acc_im);
 }
 
-template <typename ComputeReal>
+template <typename ComputeReal, bool RealWaveNumber = false, bool FactorRadial = false>
 __global__ void p2p_vector_actions_batch3_leaf_kernel(
     const double* __restrict__ tgt_xyz,
     const double* __restrict__ src_xyz,
@@ -1442,7 +1526,8 @@ __global__ void p2p_vector_actions_batch3_leaf_kernel(
     if (leaf >= n_leaves)
         return;
     const ComputeReal real_k = static_cast<ComputeReal>(k_re);
-    const ComputeReal imaginary_k = static_cast<ComputeReal>(k_im);
+    const ComputeReal imaginary_k = RealWaveNumber
+        ? static_cast<ComputeReal>(0) : static_cast<ComputeReal>(k_im);
     const ComputeReal inv4pi =
         static_cast<ComputeReal>(0.07957747154594767);
     const ComputeReal k2_re =
@@ -1549,24 +1634,34 @@ __global__ void p2p_vector_actions_batch3_leaf_kernel(
                 const ComputeReal gradient_green_im =
                     green_re * gradient_factor_im +
                     green_im * gradient_factor_re;
-                const ComputeReal a_re =
-                    static_cast<ComputeReal>(3.0) * inv_r2 +
-                    static_cast<ComputeReal>(3.0) *
-                        imaginary_k * inv_r - k2_re;
-                const ComputeReal a_im =
-                    -static_cast<ComputeReal>(3.0) *
-                        real_k * inv_r - k2_im;
-                const ComputeReal b_re =
-                    inv_r2 + imaginary_k * inv_r;
-                const ComputeReal b_im = -real_k * inv_r;
-                const ComputeReal ga_re =
-                    green_re * a_re - green_im * a_im;
-                const ComputeReal ga_im =
-                    green_re * a_im + green_im * a_re;
-                const ComputeReal gb_re =
-                    green_re * b_re - green_im * b_im;
-                const ComputeReal gb_im =
-                    green_re * b_im + green_im * b_re;
+                ComputeReal ga_re, ga_im, gb_re, gb_im;
+                if (FactorRadial) {
+                    static_assert(!FactorRadial ||
+                        (RealWaveNumber && sizeof(ComputeReal)==sizeof(double)),
+                        "factored radial coefficients require strict real-k FP64");
+                    bem_p2p::radial_from_gradient_real(
+                        gradient_green_re, gradient_green_im, green_re, green_im,
+                        k2_re, ga_re, ga_im, gb_re, gb_im);
+                } else {
+                    const ComputeReal a_re =
+                        static_cast<ComputeReal>(3.0) * inv_r2 +
+                        static_cast<ComputeReal>(3.0) *
+                            imaginary_k * inv_r - k2_re;
+                    const ComputeReal a_im =
+                        -static_cast<ComputeReal>(3.0) *
+                            real_k * inv_r - k2_im;
+                    const ComputeReal b_re =
+                        inv_r2 + imaginary_k * inv_r;
+                    const ComputeReal b_im = -real_k * inv_r;
+                    ga_re =
+                        green_re * a_re - green_im * a_im;
+                    ga_im =
+                        green_re * a_im + green_im * a_re;
+                    gb_re =
+                        green_re * b_re - green_im * b_im;
+                    gb_im =
+                        green_re * b_im + green_im * b_re;
+                }
                 const ComputeReal unit[3] = {
                     dx * inv_r, dy * inv_r, dz * inv_r
                 };
@@ -1609,7 +1704,7 @@ __global__ void p2p_vector_actions_batch3_leaf_kernel(
 // Shared source tile, using the established arithmetic by default. The
 // optional real-wave mixed variant may select fast FP32 trigonometry;
 // strict FP64 actions never select that variant.
-template <typename ComputeReal, bool FastTrig = false>
+template <typename ComputeReal, bool FastTrig = false, bool FactorRadial = false>
 __device__ __forceinline__ void p2p_shared_source_action(
     ComputeReal dx, ComputeReal dy, ComputeReal dz,
     ComputeReal real_k, ComputeReal imaginary_k, ComputeReal inv4pi,
@@ -1647,6 +1742,13 @@ __device__ __forceinline__ void p2p_shared_source_action(
     const ComputeReal gradient_green_im =
         green_re * gradient_factor_im +
         green_im * gradient_factor_re;
+    ComputeReal ga_re,ga_im,gb_re,gb_im;
+    if(FactorRadial) {
+        // For real k, bG=-gradG and aG=-3*gradG-k^2*G. Reuse the
+        // accurate gradient; do not recompute the same complex products.
+        bem_p2p::radial_from_gradient_real(gradient_green_re,gradient_green_im,
+            green_re,green_im,k2_re,ga_re,ga_im,gb_re,gb_im);
+    } else {
     const ComputeReal a_re =
         static_cast<ComputeReal>(3.0) * inv_r2 +
         static_cast<ComputeReal>(3.0) *
@@ -1657,14 +1759,15 @@ __device__ __forceinline__ void p2p_shared_source_action(
     const ComputeReal b_re =
         inv_r2 + imaginary_k * inv_r;
     const ComputeReal b_im = -real_k * inv_r;
-    const ComputeReal ga_re =
+    ga_re =
         green_re * a_re - green_im * a_im;
-    const ComputeReal ga_im =
+    ga_im =
         green_re * a_im + green_im * a_re;
-    const ComputeReal gb_re =
+    gb_re =
         green_re * b_re - green_im * b_im;
-    const ComputeReal gb_im =
+    gb_im =
         green_re * b_im + green_im * b_re;
+    }
     const ComputeReal unit[3] = {
         dx * inv_r, dy * inv_r, dz * inv_r
     };
@@ -1677,8 +1780,96 @@ __device__ __forceinline__ void p2p_shared_source_action(
         action_acc_re, action_acc_im);
 }
 
+struct P2PTableBuffer {
+    void* table=nullptr;
+    int pools=0;
+    explicit P2PTableBuffer(const std::vector<bem_p2p_table::AnchorCell>& cells) {
+        upload(cells.data(),cells.size()*sizeof(cells[0]));
+    }
+    P2PTableBuffer(const std::vector<bem_p2p_table::Cell>& full,bool packed) {
+        std::vector<bem_p2p_table::PackedCell> split;
+        if(packed)split=bem_p2p_table::pack(full);
+        const void* host=packed?static_cast<const void*>(split.data()):full.data();
+        const size_t bytes=packed?split.size()*sizeof(split[0]):full.size()*sizeof(full[0]);
+        upload(host,bytes);
+    }
+    void upload(const void* host,size_t bytes) {
+        cudaStream_t stream=0;
+        // Legacy CUDA devices can use the synchronous allocation path.
+        int device=0;
+        CUDA_CHECK(cudaGetDevice(&device));
+#if CUDART_VERSION >= 11020
+        CUDA_CHECK(cudaDeviceGetAttribute(&pools,cudaDevAttrMemoryPoolsSupported,device));
+        if(pools){CUDA_CHECK(cudaMallocAsync(&table,bytes,stream));}
+        else
+#endif
+        {CUDA_CHECK(cudaMalloc(&table,bytes));}
+        CUDA_CHECK(cudaMemcpyAsync(table,host,bytes,cudaMemcpyHostToDevice,stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
+    void release() {
+        cudaStream_t stream=0;
+#if CUDART_VERSION >= 11020
+        if(pools){CUDA_CHECK(cudaFreeAsync(table,stream));}
+        else
+#endif
+        {CUDA_CHECK(cudaFree(table));}
+    }
+};
+
+#include "p2p_two_media.cuh"
+
+void launch_p2p_two_media_leaf(
+    const double* targets,const double* sources,
+    const double* qxr,const double* qxi,const double* qyr,const double* qyi,const double* qzr,const double* qzi,
+    const int* target_offsets,const int* target_ids,const int* near_offsets,const int* near_ids,int leaves,
+    double ker,double kei,double kir,double kii,double cer,double cei,double cir,double cii,
+    double* cr,double* ci,double* ar,double* ai,int precision,int threads,int split) {
+    if(leaves<0||!targets||!sources||!qxr||!qxi||!qyr||!qyi||!qzr||!qzi||!target_offsets||!target_ids||!near_offsets||!near_ids||!cr||!ci||!ar||!ai)
+        throw std::invalid_argument("two-medium P2P dimensions/buffers");
+    if(precision<0||precision>3||(threads!=64&&threads!=128&&threads!=256)||split<1||split>128||(split&(split-1)))
+        throw std::invalid_argument("two-medium P2P precision/launch parameters");
+    if(leaves==0)return;
+#define LAUNCH_TWO_MEDIA(TYPE,RADIAL,VALUE) p2p_two_media_shared_kernel<TYPE,RADIAL><<<leaves*split,threads>>>(targets,sources,qxr,qxi,qyr,qyi,qzr,qzi, \
+    target_offsets,target_ids,near_offsets,near_ids,leaves,split,ker,kei,kir,kii,cer,cei,cir,cii,cr,ci,ar,ai,VALUE)
+    if(precision==3) {
+        if(kei!=0 || kii!=0 || cei!=0 || cii!=0 || !(ker>0 && ker<=128 && kir>0 && kir<=128))
+            throw std::invalid_argument("intermediate joint radial action requires supported real material");
+        P2PTableBuffer buffer(bem_p2p_table::anchor_table(bem_p2p_table::make_coefficients(ker,cer,true,kir,cir)));
+        using R=bem_p2p_table::AnchorAction;
+        R radial={static_cast<const bem_p2p_table::AnchorCell*>(buffer.table),std::max(ker*ker,kir*kir)};
+        static std::atomic<bool> logged(false);
+        if(!logged.exchange(true,std::memory_order_relaxed))
+            std::fprintf(stderr,"  [P2P host media] intermediate FP32 joint radial table selected\n");
+        LAUNCH_TWO_MEDIA(double,R,radial);
+        buffer.release();
+    } else if(precision==2 && kei==0 && kii==0 && cei==0 && cii==0 &&
+       ker>0 && ker<=128 && kir>0 && kir<=128 && bem_env_flag_enabled("BEM_FMM_P2P_RADIAL_TABLE")) {
+        const bool packed=std::strcmp(std::getenv("BEM_FMM_P2P_RADIAL_TABLE"),"packed")==0;
+        static std::atomic<bool> logged_full(false),logged_packed(false);
+        if(!(packed?logged_packed:logged_full).exchange(true,std::memory_order_relaxed))
+            std::fprintf(stderr,"  [P2P host media] %s joint radial table selected\n",packed?"packed":"FP64");
+        P2PTableBuffer buffer(bem_p2p_table::make_coefficients(ker,cer,true,kir,cir),packed);
+        const double k2=std::max(ker*ker,kir*kir);
+        if(packed){
+            using R=P2PTabulatedRadial<bem_p2p_table::PackedCell>;
+            const R radial={static_cast<const bem_p2p_table::PackedCell*>(buffer.table),k2};
+            LAUNCH_TWO_MEDIA(P2PCompensated,R,radial);
+        }else{
+            using R=P2PTabulatedRadial<bem_p2p_table::Cell>;
+            const R radial={static_cast<const bem_p2p_table::Cell*>(buffer.table),k2};
+            LAUNCH_TWO_MEDIA(P2PCompensated,R,radial);
+        }
+        buffer.release();
+    }else if(precision==2){LAUNCH_TWO_MEDIA(P2PCompensated,P2PDirectRadial,P2PDirectRadial{});}
+    else if(precision==1){LAUNCH_TWO_MEDIA(P2PDoubleSingle,P2PDirectRadial,P2PDirectRadial{});}
+    else {LAUNCH_TWO_MEDIA(double,P2PDirectRadial,P2PDirectRadial{});}
+#undef LAUNCH_TWO_MEDIA
+    CUDA_CHECK(cudaGetLastError());
+}
+
 template <typename Real, int Tile = 128, bool RealWaveNumber = false, bool FastTrig = false,
-          bool LocalCoordinates = false>
+          bool LocalCoordinates = false, bool FactorRadial = false, class Radial = P2PDirectRadial>
 __global__ void p2p_vector_actions_shared_sources(
     const double* __restrict__ tgt_xyz, const double* __restrict__ src_xyz,
     const double* __restrict__ qx_re, const double* __restrict__ qx_im,
@@ -1688,7 +1879,7 @@ __global__ void p2p_vector_actions_shared_sources(
     const int* __restrict__ near_source_offsets, const int* __restrict__ near_source_ids,
     int n_leaves, int leaf_split, double k_re, double k_im,
     double* __restrict__ curl_re, double* __restrict__ curl_im,
-    double* __restrict__ action_re, double* __restrict__ action_im) {
+    double* __restrict__ action_re, double* __restrict__ action_im, Radial radial = {}) {
     const int leaf=blockIdx.x/leaf_split, part=blockIdx.x%leaf_split;
     if(leaf>=n_leaves)return;
     if(tgt_offsets[leaf]==tgt_offsets[leaf+1])return;
@@ -1730,7 +1921,9 @@ __global__ void p2p_vector_actions_shared_sources(
             if(active) for(int j=0;j<count;++j) {
                 const Real qr[3]={source[3][j],source[5][j],source[7][j]};
                 const Real qi[3]={source[4][j],source[6][j],source[8][j]};
-                p2p_shared_source_action<Real,FastTrig>(tx-source[0][j],ty-source[1][j],tz-source[2][j],
+                const Real dx=tx-source[0][j],dy=ty-source[1][j],dz=tz-source[2][j];
+                if(radial.apply(dx,dy,dz,qr,qi,cr,ci,ar,ai))continue;
+                p2p_shared_source_action<Real,FastTrig,FactorRadial>(dx,dy,dz,
                                         kr,ki,inv4pi,k2r,k2i,qr,qi,cr,ci,ar,ai);
             }
             __syncthreads();
@@ -1738,8 +1931,8 @@ __global__ void p2p_vector_actions_shared_sources(
         if(active) for(int d=0;d<3;++d) {
             const int dst=3*tid+d;
             if(leaf_split==1) {
-                curl_re[dst]+=cr[d]; curl_im[dst]+=ci[d];
-                action_re[dst]+=ar[d]; action_im[dst]+=ai[d];
+                curl_re[dst]+=double(cr[d]); curl_im[dst]+=double(ci[d]);
+                action_re[dst]+=double(ar[d]); action_im[dst]+=double(ai[d]);
             } else {
                 atomicAdd(curl_re+dst,double(cr[d])); atomicAdd(curl_im+dst,double(ci[d]));
                 atomicAdd(action_re+dst,double(ar[d])); atomicAdd(action_im+dst,double(ai[d]));
@@ -1753,7 +1946,8 @@ template <
     typename CoordinateReal,
     typename ChargeReal,
     bool RealWaveNumber,
-    bool FastTrig>
+    bool FastTrig,
+    bool FactorRadial = false>
 __global__ void p2p_vector_actions_pair_batch3_leaf_kernel(
     const CoordinateReal* __restrict__ tgt_xyz,
     const CoordinateReal* __restrict__ src_xyz,
@@ -1792,7 +1986,10 @@ __global__ void p2p_vector_actions_pair_batch3_leaf_kernel(
     if (leaf >= n_leaves)
         return;
     const ComputeReal real_k = static_cast<ComputeReal>(k_re);
-    const ComputeReal imaginary_k = static_cast<ComputeReal>(k_im);
+    // Leave existing mixed instantiations unchanged; specialize only the
+    // new strict real-wave path.
+    const ComputeReal imaginary_k = RealWaveNumber && sizeof(ComputeReal)==sizeof(double)
+        ? static_cast<ComputeReal>(0) : static_cast<ComputeReal>(k_im);
     const ComputeReal inv4pi =
         static_cast<ComputeReal>(0.07957747154594767);
     const ComputeReal k2_re =
@@ -1904,26 +2101,36 @@ __global__ void p2p_vector_actions_pair_batch3_leaf_kernel(
                 const ComputeReal gradient_green_im =
                     green_re * gradient_factor_im +
                     green_im * gradient_factor_re;
-                const ComputeReal a_re = RealWaveNumber
-                    ? static_cast<ComputeReal>(3.0) * inv_r2 - k2_re
-                    : static_cast<ComputeReal>(3.0) * inv_r2 +
-                        static_cast<ComputeReal>(3.0) *
-                            imaginary_k * inv_r - k2_re;
-                const ComputeReal a_im =
-                    -static_cast<ComputeReal>(3.0) *
-                        real_k * inv_r - k2_im;
-                const ComputeReal b_re = RealWaveNumber
-                    ? inv_r2
-                    : inv_r2 + imaginary_k * inv_r;
-                const ComputeReal b_im = -real_k * inv_r;
-                const ComputeReal ga_re =
-                    green_re * a_re - green_im * a_im;
-                const ComputeReal ga_im =
-                    green_re * a_im + green_im * a_re;
-                const ComputeReal gb_re =
-                    green_re * b_re - green_im * b_im;
-                const ComputeReal gb_im =
-                    green_re * b_im + green_im * b_re;
+                ComputeReal ga_re, ga_im, gb_re, gb_im;
+                if (FactorRadial) {
+                    static_assert(!FactorRadial ||
+                        (RealWaveNumber && sizeof(ComputeReal)==sizeof(double)),
+                        "factored radial coefficients require strict real-k FP64");
+                    bem_p2p::radial_from_gradient_real(
+                        gradient_green_re, gradient_green_im, green_re, green_im,
+                        k2_re, ga_re, ga_im, gb_re, gb_im);
+                } else {
+                    const ComputeReal a_re = RealWaveNumber
+                        ? static_cast<ComputeReal>(3.0) * inv_r2 - k2_re
+                        : static_cast<ComputeReal>(3.0) * inv_r2 +
+                            static_cast<ComputeReal>(3.0) *
+                                imaginary_k * inv_r - k2_re;
+                    const ComputeReal a_im =
+                        -static_cast<ComputeReal>(3.0) *
+                            real_k * inv_r - k2_im;
+                    const ComputeReal b_re = RealWaveNumber
+                        ? inv_r2
+                        : inv_r2 + imaginary_k * inv_r;
+                    const ComputeReal b_im = -real_k * inv_r;
+                    ga_re =
+                        green_re * a_re - green_im * a_im;
+                    ga_im =
+                        green_re * a_im + green_im * a_re;
+                    gb_re =
+                        green_re * b_re - green_im * b_im;
+                    gb_im =
+                        green_re * b_im + green_im * b_re;
+                }
                 const ComputeReal unit[3] = {
                     dx * inv_r, dy * inv_r, dz * inv_r
                 };
@@ -2115,6 +2322,64 @@ void launch_p2p_vector_actions_batch3_leaf(
         leaf_split != 16 && leaf_split != 32 &&
         leaf_split != 64 && leaf_split != 128)
         leaf_split = 1;
+    // Opt-in accurate near action for FP64-poor GPUs. The far operator and
+    // output accumulation retain FP64. Absorbing and non-flat lists fall back
+    // to the existing path. Leave the flag off for an independent FP64 oracle.
+    if (!fp32_compute && k_im == 0.0 && d_near_source_offsets &&
+        d_near_source_ids && bem_env_flag_enabled("BEM_FMM_P2P_DOUBLE_SINGLE")) {
+        // DS needs substantially more registers than FP32; a 1024-thread
+        // launch can exceed the per-block register budget.
+        int ds_threads=bem_env_int("BEM_FMM_P2P_DS_THREADS",threads);
+        if(ds_threads!=64 && ds_threads!=128 && ds_threads!=256 && ds_threads!=512 && ds_threads!=1024)
+            ds_threads=threads;
+        if(ds_threads>256)ds_threads=256;
+        int ds_split=bem_env_int("BEM_FMM_P2P_DS_LEAF_SPLIT",leaf_split);
+        if(ds_split!=1 && ds_split!=2 && ds_split!=4 && ds_split!=8 && ds_split!=16 && ds_split!=32 && ds_split!=64 && ds_split!=128)
+            ds_split=leaf_split;
+        static std::atomic<bool> announced(false);
+        if (!announced.exchange(true, std::memory_order_relaxed)) {
+            std::fprintf(stderr, "  [P2P] double-single near action enabled; FP64 far action retained\n");
+        }
+#define LAUNCH_DS_SHARED(TYPE,FACTORED) \
+        p2p_vector_actions_shared_sources<TYPE,128,true,false,true,FACTORED> \
+            <<<n_leaves*ds_split,ds_threads>>>( \
+                d_tgt,d_src,d_qx_re,d_qx_im,d_qy_re,d_qy_im,d_qz_re,d_qz_im, \
+                d_tgt_offsets,d_tgt_ids,d_near_source_offsets,d_near_source_ids, \
+                n_leaves,ds_split,k_re,k_im,d_curl_re,d_curl_im, \
+                d_hessian_action_re,d_hessian_action_im)
+        if(bem_env_flag_enabled("BEM_FMM_P2P_DS_COMPENSATED")) {
+            if(k_re>0. && k_re<=128. && bem_env_flag_enabled("BEM_FMM_P2P_RADIAL_TABLE")) {
+                // Stream-local allocation supports simultaneous exterior and interior actions.
+                const char* mode=std::getenv("BEM_FMM_P2P_RADIAL_TABLE");
+                const bool packed=std::strcmp(mode,"packed")==0;
+                static std::atomic<bool> logged_full(false),logged_packed(false);
+                if(!(packed?logged_packed:logged_full).exchange(true,std::memory_order_relaxed))
+                    std::fprintf(stderr,"  [P2P radial] %s table selected for real k=%.9g\n",
+                                 packed?"packed":"FP64",k_re);
+                P2PTableBuffer buffer(bem_p2p_table::make(k_re),packed);
+                void* table=buffer.table;
+                const cudaStream_t stream=0;
+#define LAUNCH_RADIAL(CELL) \
+                p2p_vector_actions_shared_sources<P2PCompensated,128,true,false,true,true,P2PTabulatedRadial<CELL>> \
+                    <<<n_leaves*ds_split,ds_threads,0,stream>>>(d_tgt,d_src,d_qx_re,d_qx_im, \
+                       d_qy_re,d_qy_im,d_qz_re,d_qz_im,d_tgt_offsets,d_tgt_ids,d_near_source_offsets, \
+                       d_near_source_ids,n_leaves,ds_split,k_re,k_im,d_curl_re,d_curl_im, \
+                       d_hessian_action_re,d_hessian_action_im,P2PTabulatedRadial<CELL>{static_cast<const CELL*>(table),k_re*k_re})
+                if(packed){LAUNCH_RADIAL(bem_p2p_table::PackedCell);}
+                else {LAUNCH_RADIAL(bem_p2p_table::Cell);}
+#undef LAUNCH_RADIAL
+                buffer.release();
+                return;
+            }
+            if(bem_env_flag_enabled("BEM_FMM_P2P_DS_FACTORED")){LAUNCH_DS_SHARED(P2PCompensated,true);}
+            else{LAUNCH_DS_SHARED(P2PCompensated,false);}
+        } else {
+            if(bem_env_flag_enabled("BEM_FMM_P2P_DS_FACTORED")){LAUNCH_DS_SHARED(P2PDoubleSingle,true);}
+            else{LAUNCH_DS_SHARED(P2PDoubleSingle,false);}
+        }
+#undef LAUNCH_DS_SHARED
+        return;
+    }
     // Shared tiles improve the bandwidth-limited mixed action. FP64 is
     // arithmetic-limited on consumer GPUs; keep its established kernel.
     if(fp32_compute && d_near_source_offsets && d_near_source_ids &&
@@ -2161,18 +2426,25 @@ void launch_p2p_vector_actions_batch3_leaf(
             d_hessian_action_re, d_hessian_action_im);
         return;
     }
-    p2p_vector_actions_batch3_leaf_kernel<double>
-        <<<n_leaves * leaf_split, threads>>>(
-        d_tgt, d_src,
-        d_qx_re, d_qx_im,
-        d_qy_re, d_qy_im,
-        d_qz_re, d_qz_im,
-        d_tgt_offsets, d_tgt_ids, d_src_offsets, d_src_ids,
-        d_near_offsets, d_near_leaf_ids,
-        d_near_source_offsets, d_near_source_ids,
-        n_leaves, leaf_split, k_re, k_im,
-        d_curl_re, d_curl_im,
-        d_hessian_action_re, d_hessian_action_im);
+    // Compile away exactly zero absorption terms, retaining FP64 coordinates,
+    // charges, accumulation and the original double-precision trigonometry.
+    // The exact k_im guard keeps absorbing media on the established path.
+#define LAUNCH_STRICT_SINGLE(REAL_K, FACTOR_RADIAL) \
+    p2p_vector_actions_batch3_leaf_kernel<double,REAL_K,FACTOR_RADIAL> \
+        <<<n_leaves * leaf_split, threads>>>( \
+        d_tgt, d_src, d_qx_re, d_qx_im, d_qy_re, d_qy_im, d_qz_re, d_qz_im, \
+        d_tgt_offsets, d_tgt_ids, d_src_offsets, d_src_ids, \
+        d_near_offsets, d_near_leaf_ids, d_near_source_offsets, d_near_source_ids, \
+        n_leaves, leaf_split, k_re, k_im, d_curl_re, d_curl_im, \
+        d_hessian_action_re, d_hessian_action_im)
+    if(k_im==0.0 && bem_env_flag_enabled("BEM_FMM_P2P_STRICT_FACTORED")) {
+        LAUNCH_STRICT_SINGLE(true,true);
+    } else if(k_im==0.0 && bem_env_flag_enabled("BEM_FMM_P2P_STRICT_REAL")) {
+        LAUNCH_STRICT_SINGLE(true,false);
+    } else {
+        LAUNCH_STRICT_SINGLE(false,false);
+    }
+#undef LAUNCH_STRICT_SINGLE
 }
 
 void launch_p2p_vector_actions_pair_batch3_leaf(
@@ -2199,6 +2471,25 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
     const float* d_packed_charges_fp32, int source_count,
     bool fp32_compute)
 {
+    // Reuse the validated single-current DS kernel for both currents. Pair
+    // fusion is a separate optimization; the mode must also work when the
+    // caller selects the paired API.
+    if (!fp32_compute && k_im == 0.0 && d_near_source_offsets &&
+        d_near_source_ids && bem_env_flag_enabled("BEM_FMM_P2P_DOUBLE_SINGLE")) {
+        launch_p2p_vector_actions_batch3_leaf(
+            d_tgt,d_src,d_first_x_re,d_first_x_im,d_first_y_re,d_first_y_im,
+            d_first_z_re,d_first_z_im,d_tgt_offsets,d_tgt_ids,d_src_offsets,
+            d_src_ids,d_near_offsets,d_near_leaf_ids,d_near_source_offsets,
+            d_near_source_ids,n_leaves,k_re,k_im,d_first_curl_re,d_first_curl_im,
+            d_first_hessian_action_re,d_first_hessian_action_im,false);
+        launch_p2p_vector_actions_batch3_leaf(
+            d_tgt,d_src,d_second_x_re,d_second_x_im,d_second_y_re,d_second_y_im,
+            d_second_z_re,d_second_z_im,d_tgt_offsets,d_tgt_ids,d_src_offsets,
+            d_src_ids,d_near_offsets,d_near_leaf_ids,d_near_source_offsets,
+            d_near_source_ids,n_leaves,k_re,k_im,d_second_curl_re,d_second_curl_im,
+            d_second_hessian_action_re,d_second_hessian_action_im,false);
+        return;
+    }
 #ifdef BEM_DEFAULT_FMM_NEAR_FP32
     const int default_threads = 512;
 #else
@@ -2223,12 +2514,12 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
         leaf_split != 64 && leaf_split != 128)
         leaf_split = 1;
 #define LAUNCH_PAIR_KERNEL( \
-    TYPE, COORD_TYPE, CHARGE_TYPE, REAL_K, FAST_TRIG, TARGETS, SOURCES, \
+    TYPE, COORD_TYPE, CHARGE_TYPE, REAL_K, FAST_TRIG, FACTOR_RADIAL, TARGETS, SOURCES, \
     FIRST_X_RE, FIRST_X_IM, FIRST_Y_RE, FIRST_Y_IM, \
     FIRST_Z_RE, FIRST_Z_IM, SECOND_X_RE, SECOND_X_IM, \
     SECOND_Y_RE, SECOND_Y_IM, SECOND_Z_RE, SECOND_Z_IM) \
     p2p_vector_actions_pair_batch3_leaf_kernel< \
-        TYPE, COORD_TYPE, CHARGE_TYPE, REAL_K, FAST_TRIG> \
+        TYPE, COORD_TYPE, CHARGE_TYPE, REAL_K, FAST_TRIG, FACTOR_RADIAL> \
         <<<n_leaves * leaf_split, threads>>>( \
             TARGETS, SOURCES, \
             FIRST_X_RE, FIRST_X_IM, \
@@ -2258,7 +2549,7 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
         source_count > 0) {
         if (real_wave_number && fast_trig) {
             LAUNCH_PAIR_KERNEL(
-                float, float, float, true, true,
+                float, float, float, true, true, false,
                 d_tgt_fp32, d_src_fp32,
                 d_packed_charges_fp32,
                 d_packed_charges_fp32 + source_count,
@@ -2274,7 +2565,7 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
                 d_packed_charges_fp32 + 11 * source_count);
         } else if (real_wave_number) {
             LAUNCH_PAIR_KERNEL(
-                float, float, float, true, false,
+                float, float, float, true, false, false,
                 d_tgt_fp32, d_src_fp32,
                 d_packed_charges_fp32,
                 d_packed_charges_fp32 + source_count,
@@ -2290,7 +2581,7 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
                 d_packed_charges_fp32 + 11 * source_count);
         } else {
             LAUNCH_PAIR_KERNEL(
-                float, float, float, false, false,
+                float, float, float, false, false, false,
                 d_tgt_fp32, d_src_fp32,
                 d_packed_charges_fp32,
                 d_packed_charges_fp32 + source_count,
@@ -2307,7 +2598,27 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
         }
     } else if (fp32_compute) {
         LAUNCH_PAIR_KERNEL(
-            float, double, double, false, false, d_tgt, d_src,
+            float, double, double, false, false, false, d_tgt, d_src,
+            d_first_x_re, d_first_x_im,
+            d_first_y_re, d_first_y_im,
+            d_first_z_re, d_first_z_im,
+            d_second_x_re, d_second_x_im,
+            d_second_y_re, d_second_y_im,
+            d_second_z_re, d_second_z_im);
+    } else if (real_wave_number &&
+               bem_env_flag_enabled("BEM_FMM_P2P_STRICT_FACTORED")) {
+        LAUNCH_PAIR_KERNEL(
+            double, double, double, true, false, true, d_tgt, d_src,
+            d_first_x_re, d_first_x_im,
+            d_first_y_re, d_first_y_im,
+            d_first_z_re, d_first_z_im,
+            d_second_x_re, d_second_x_im,
+            d_second_y_re, d_second_y_im,
+            d_second_z_re, d_second_z_im);
+    } else if (real_wave_number &&
+               bem_env_flag_enabled("BEM_FMM_P2P_STRICT_REAL")) {
+        LAUNCH_PAIR_KERNEL(
+            double, double, double, true, false, false, d_tgt, d_src,
             d_first_x_re, d_first_x_im,
             d_first_y_re, d_first_y_im,
             d_first_z_re, d_first_z_im,
@@ -2316,7 +2627,7 @@ void launch_p2p_vector_actions_pair_batch3_leaf(
             d_second_z_re, d_second_z_im);
     } else {
         LAUNCH_PAIR_KERNEL(
-            double, double, double, false, false, d_tgt, d_src,
+            double, double, double, false, false, false, d_tgt, d_src,
             d_first_x_re, d_first_x_im,
             d_first_y_re, d_first_y_im,
             d_first_z_re, d_first_z_im,

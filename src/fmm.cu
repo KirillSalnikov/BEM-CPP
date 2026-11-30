@@ -14,6 +14,7 @@
 // P2P launchers (from p2p.cu)
 #include "p2p.h"
 #include "fmm_profile.cuh"
+#include "fmm_leaf_antipodal.cuh"
 
 __global__ void split_complex_kernel(const double2* __restrict__ in,
                                      double* __restrict__ out_re,
@@ -2105,6 +2106,14 @@ static void launch_point_vector_actions(HelmholtzFMM& f,
     const cdouble ik=cdouble(0,1)*f.k,prefactor=ik/(16*M_PI*M_PI),neg=-f.k*f.k;
     const int leaves=int(f.leaf_info.size());
     if(!leaves)return;
+    if (!f.p2p_enabled && !f.near_field_fp32 && f.k.imag()==0 && bem_env_flag_enabled("BEM_FMM_STRICT_ANTIPODAL_LEAVES")) {
+        leaf_antipodal::downward<<<leaves,leaf_antipodal::threads>>>(
+            f.d_tgt_pts,f.d_dirs_cached,f.d_weights_cached,f.k.real(),
+            f.d_local_re,f.d_local_im,f.d_local2_re,f.d_local2_im,f.d_local3_re,f.d_local3_im,
+            curl_re,curl_im,action_re,action_im,f.d_leaf_idx_cached,f.d_tgt_id_offsets_cached,
+            f.d_tgt_ids_cached,f.d_node_centers_cached,f.squad.n_theta,f.squad.n_phi);
+        return;
+    }
 #define LAUNCH_POINT_ACTION(REAL, WARP, SPLITS) \
     l2p_vector_actions_kernel_batch3<REAL,WARP><<<leaves*(SPLITS),256>>>( \
         f.d_tgt_pts,f.d_dirs_cached,f.d_weights_cached,f.d_local_re,f.d_local_im, \
@@ -2854,7 +2863,7 @@ void HelmholtzFMM::init(const double* targets, int n_tgt,
             ? order_reference_depth
             : bem_env_int("BEM_FMM_ORDER_REFERENCE_DEPTH", 0);
     if (configured_order_reference_depth > 0 &&
-        configured_order_reference_depth <= 6) {
+        configured_order_reference_depth <= Octree::configured_depth_limit()) {
         const double root_box_size =
             2.0 * tree.nodes.front().half_size;
         const double reference_box_size =
@@ -4645,6 +4654,17 @@ void HelmholtzFMM::evaluate_vector_actions_batch3(
     HelmholtzFMM* middle,
     HelmholtzFMM* coarse)
 {
+    evaluate_vector_actions_batch3_near(charges_x,charges_y,charges_z,curl_result,hessian_action,
+                                        middle,coarse,true,nullptr);
+}
+
+void HelmholtzFMM::evaluate_vector_actions_batch3_near(
+    const cdouble* charges_x,const cdouble* charges_y,const cdouble* charges_z,
+    cdouble* curl_result,cdouble* hessian_action,HelmholtzFMM* middle,HelmholtzFMM* coarse,
+    bool include_near,const FmmNearDifference* difference)
+{
+    if((difference || !include_near) && ((!batch4_allocated && !batch3_device_allocated) || !p2p_enabled))
+        throw std::runtime_error("two-medium host action requires a fine vector FMM with near interactions");
     if (!d_src_pts || !d_complex_tmp1)
         throw std::runtime_error("this multilevel band has no point-evaluation workspace");
     if (!batch4_allocated && !batch3_device_allocated) {
@@ -4736,7 +4756,19 @@ void HelmholtzFMM::evaluate_vector_actions_batch3(
     FmmCudaTimeline::mark("L2P", tree.max_level);
     if (profile) CUDA_CHECK(cudaEventRecord(profile_events[3]));
     if (n_leaves > 0) {
-        if (p2p_enabled) {
+        if (include_near && difference) {
+            const auto ki=difference->interior_k,weight=difference->interior_curl_weight;
+            int precision=0;
+            if(k.imag()==0 && ki.imag()==0 && bem_env_flag_enabled("BEM_FMM_P2P_DOUBLE_SINGLE"))
+                precision=bem_env_flag_enabled("BEM_FMM_P2P_DS_COMPENSATED")?2:1;
+            if(difference->intermediate)precision=3;
+            launch_p2p_two_media_leaf(d_tgt_pts,d_src_pts,d_charges_re,d_charges_im,d_charges2_re,d_charges2_im,
+                d_charges3_re,d_charges3_im,d_tgt_id_offsets_cached,d_tgt_ids_cached,d_leaf_near_source_offsets_cached,
+                d_leaf_near_source_ids_cached,n_leaves,k.real(),k.imag(),ki.real(),ki.imag(),1.,0.,weight.real(),weight.imag(),
+                d_grad_re,d_grad_im,d_hess_re,d_hess_im,precision,bem_env_int("BEM_FMM_MEDIA_THREADS",128),
+                bem_env_int("BEM_FMM_MEDIA_LEAF_SPLIT",32));
+            CUDA_CHECK(cudaGetLastError());
+        } else if (include_near && p2p_enabled) {
             launch_p2p_vector_actions_batch3_leaf(
                 d_tgt_pts, d_src_pts,
                 d_charges_re, d_charges_im,
@@ -4941,6 +4973,13 @@ void HelmholtzFMM::evaluate_multilevel_pair_device(
     const double* const charges_re[6], const double* const charges_im[6],
     HelmholtzFMM* middle, HelmholtzFMM& coarse)
 {
+    evaluate_multilevel_pair_device(charges_re,charges_im,middle,coarse,true);
+}
+
+void HelmholtzFMM::evaluate_multilevel_pair_device(
+    const double* const charges_re[6], const double* const charges_im[6],
+    HelmholtzFMM* middle, HelmholtzFMM& coarse,bool include_near)
+{
     if (!batch3_device_allocated || !p2p_enabled)
         throw std::runtime_error("multilevel pair needs a finest-level three-channel workspace");
     const size_t stride=size_t(n_nodes)*L, field_bytes=stride*sizeof(double);
@@ -4992,7 +5031,7 @@ void HelmholtzFMM::evaluate_multilevel_pair_device(
 #undef LAUNCH_MULTILEVEL_PAIR_L2P
     CUDA_CHECK(cudaGetLastError());
     if(profile)CUDA_CHECK(cudaEventRecord(events[2]));
-    if(leaves>0)launch_p2p_vector_actions_pair_batch3_leaf(
+    if(leaves>0 && include_near)launch_p2p_vector_actions_pair_batch3_leaf(
         d_tgt_pts,d_src_pts,
         charges_re[0],charges_im[0],charges_re[1],charges_im[1],charges_re[2],charges_im[2],
         charges_re[3],charges_im[3],charges_re[4],charges_im[4],charges_re[5],charges_im[5],
@@ -6724,6 +6763,13 @@ void HelmholtzFMM::evaluate_batch3_far_uploaded(bool multipoles_ready)
             d_src_id_offsets_cached, d_src_ids_cached,
             d_node_centers_cached, L, n_leaves);
         }
+        } else if(!p2p_enabled && !near_field_fp32 && k.imag()==0 && bem_env_flag_enabled("BEM_FMM_STRICT_ANTIPODAL_LEAVES")) {
+            const int block=leaf_antipodal::threads;
+            leaf_antipodal::upward<<<dim3(n_leaves,(L/2+block-1)/block),block>>>(
+                d_src_pts,d_dirs_cached,k.real(),d_charges_re,d_charges_im,d_charges2_re,d_charges2_im,
+                d_charges3_re,d_charges3_im,d_multi_re,d_multi_im,d_multi2_re,d_multi2_im,
+                d_multi3_re,d_multi3_im,d_leaf_idx_cached,d_src_id_offsets_cached,d_src_ids_cached,
+                d_node_centers_cached,squad.n_theta,squad.n_phi);
         } else {
         p2m_kernel_batch3<double><<<n_leaves, block_L>>>(
             d_src_pts,
@@ -7236,6 +7282,107 @@ void HelmholtzFMM::evaluate_pot_grad_batch4_uploaded()
         d_gy4_re_cached, d_gy4_im_cached, d_gz4_re_cached, d_gz4_im_cached, d_grad4_re, d_grad4_im, Nt);
     CUDA_CHECK(cudaGetLastError());
 }
+// Three scalar fields through the same multilevel hierarchy used by vector
+// actions. A zero fourth lane reuses the tested batch4 L2P/P2P kernels.
+void HelmholtzFMM::evaluate_multilevel_pot_grad_batch3_uploaded(
+    HelmholtzFMM* middle, HelmholtzFMM& coarse)
+{
+    std::vector<HelmholtzFMM*> upper;
+    if(middle)upper.push_back(middle);
+    upper.push_back(&coarse);
+    evaluate_multilevel_pot_grad_batch3_uploaded(upper);
+}
+
+void HelmholtzFMM::evaluate_multilevel_pot_grad_batch3_uploaded(
+    const std::vector<HelmholtzFMM*>& upper)
+{
+    if (!batch4_allocated || !batch3_device_allocated)
+        throw std::runtime_error("multilevel scalar gradients require batch3 and batch4 workspaces");
+    FmmCudaTimeline profile(bem_env_flag_enabled("BEM_FMM_PROFILE_SCALAR3"),k.real(),k.imag(),false);
+    if(upper.empty())evaluate_batch3_far_uploaded();
+    else evaluate_multilevel_far_uploaded(upper);
+    FmmCudaTimeline::mark("far",tree.max_level);
+    CUDA_CHECK(cudaMemset(d_local4_re, 0, size_t(n_nodes)*L*sizeof(double)));
+    CUDA_CHECK(cudaMemset(d_local4_im, 0, size_t(n_nodes)*L*sizeof(double)));
+    CUDA_CHECK(cudaMemset(d_charges4_re, 0, size_t(Ns)*sizeof(double)));
+    CUDA_CHECK(cudaMemset(d_charges4_im, 0, size_t(Ns)*sizeof(double)));
+    const int n_leaves = int(leaf_info.size());
+    {
+        const cdouble ik_val = cdouble(0, 1) * k;
+        const cdouble prefactor =
+            ik_val / (16.0 * M_PI * M_PI);
+        CUDA_CHECK(cudaMemset(
+            d_result_re, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result_im, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result2_re, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result2_im, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result3_re, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result3_im, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result4_re, 0, Nt * sizeof(double)));
+        CUDA_CHECK(cudaMemset(
+            d_result4_im, 0, Nt * sizeof(double)));
+        if (n_leaves > 0) {
+            l2p_kernel_batch4<<<n_leaves, 256>>>(
+                d_tgt_pts, d_dirs_cached, d_weights_cached,
+                d_local_re, d_local_im, d_local2_re, d_local2_im,
+                d_local3_re, d_local3_im, d_local4_re, d_local4_im,
+                k.real(), k.imag(),
+                prefactor.real(), prefactor.imag(),
+                d_result_re, d_result_im,
+                d_result2_re, d_result2_im,
+                d_result3_re, d_result3_im,
+                d_result4_re, d_result4_im,
+                d_leaf_idx_cached,
+                d_tgt_id_offsets_cached, d_tgt_ids_cached,
+                d_node_centers_cached, L, n_leaves);
+            CUDA_CHECK(cudaGetLastError());
+        }
+    }
+    evaluate_gradient_batch4_l2p_uploaded();
+    FmmCudaTimeline::mark("L2P_pot_grad",tree.max_level);
+
+
+    const int near_mode=bem_env_int("BEM_FMM_SCALAR3_NEAR",0);
+    if(p2p_enabled && near_mode) launch_p2p_scalar3_pot_grad(*this,near_mode);
+    else if(p2p_enabled) launch_p2p_pot_grad_batch4_leaf(
+        d_tgt_pts, d_src_pts,
+        d_charges_re, d_charges_im, d_charges2_re, d_charges2_im,
+        d_charges3_re, d_charges3_im, d_charges4_re, d_charges4_im,
+        d_tgt_id_offsets_cached, d_tgt_ids_cached,
+        d_src_id_offsets_cached, d_src_ids_cached,
+        d_leaf_near_offsets_cached, d_leaf_near_ids_cached,
+        n_leaves, k.real(), k.imag(),
+        d_result_re, d_result_im,
+        d_gx_re_tmp_cached, d_gx_im_tmp_cached, d_gy_re_cached, d_gy_im_cached, d_gz_re_cached, d_gz_im_cached,
+        d_result2_re, d_result2_im,
+        d_gx2_re_tmp_cached, d_gx2_im_tmp_cached, d_gy2_re_cached, d_gy2_im_cached, d_gz2_re_cached, d_gz2_im_cached,
+        d_result3_re, d_result3_im,
+        d_gx3_re_tmp_cached, d_gx3_im_tmp_cached, d_gy3_re_cached, d_gy3_im_cached, d_gz3_re_cached, d_gz3_im_cached,
+        d_result4_re, d_result4_im,
+        d_gx4_re_tmp_cached, d_gx4_im_tmp_cached, d_gy4_re_cached, d_gy4_im_cached, d_gz4_re_cached, d_gz4_im_cached);
+    CUDA_CHECK(cudaGetLastError());
+
+    FmmCudaTimeline::mark("P2P",tree.max_level);
+    int block = 256;
+    int grid = (Nt + block - 1) / block;
+    repack_gradient_kernel<<<grid, block>>>(d_gx_re_tmp_cached, d_gx_im_tmp_cached,
+        d_gy_re_cached, d_gy_im_cached, d_gz_re_cached, d_gz_im_cached, d_grad_re, d_grad_im, Nt);
+    repack_gradient_kernel<<<grid, block>>>(d_gx2_re_tmp_cached, d_gx2_im_tmp_cached,
+        d_gy2_re_cached, d_gy2_im_cached, d_gz2_re_cached, d_gz2_im_cached, d_grad2_re, d_grad2_im, Nt);
+    repack_gradient_kernel<<<grid, block>>>(d_gx3_re_tmp_cached, d_gx3_im_tmp_cached,
+        d_gy3_re_cached, d_gy3_im_cached, d_gz3_re_cached, d_gz3_im_cached, d_grad3_re, d_grad3_im, Nt);
+    repack_gradient_kernel<<<grid, block>>>(d_gx4_re_tmp_cached, d_gx4_im_tmp_cached,
+        d_gy4_re_cached, d_gy4_im_cached, d_gz4_re_cached, d_gz4_im_cached, d_grad4_re, d_grad4_im, Nt);
+    CUDA_CHECK(cudaGetLastError());
+    FmmCudaTimeline::mark("repack",tree.max_level);
+}
+
 
 void HelmholtzFMM::cleanup()
 {

@@ -40,6 +40,37 @@ int main() try {
         else {plain_iterations+=plain.iterations;recycled_iterations+=recycled.iterations;}
     }
     require(recycled_iterations<plain_iterations*.7,"slow modes did not accelerate subsequent RHS");
+    // Exercise both the nearly independent and the near-span projections.
+    for(double noise:{1.,1e-7}) {
+        std::vector<Complex> v(n),reference(n),couplings(3*space.rank()),control(couplings);
+        mixed(space.solution_column(0).data(),v.data());
+        for(int i=0;i<n;++i)v[i]+=noise*expected[i];
+        reference=v;
+        space.project(reference.data(),1,3,control);
+        space.project_sector(v.data(),1,3,couplings);
+        for(int i=0;i<n;++i)v[i]-=reference[i];
+        for(size_t i=0;i<couplings.size();++i)couplings[i]-=control[i];
+        require(norm(v.data(),n)<1e-9*norm(reference.data(),n),"adaptive projection differs from two passes");
+        require(norm(couplings.data(),couplings.size())<1e-10,"adaptive projection couplings");
+    }
+    {
+        // A partially filled space always learns. Skips begin only once full.
+        const int width=8,steps=2;
+        RecycleSpace adaptive(width,4);
+        std::vector<Complex> basis(width*(steps+1)),h((steps+1)*steps);
+        h[0]=1.;h[3]=.7;
+        const Action identity=[&](const Complex* a,Complex* out){std::copy(a,a+width,out);};
+        auto update=[&](int offset){
+            std::fill(basis.begin(),basis.end(),Complex(0));
+            for(int k=0;k<=steps;++k)basis[k*width+(offset+k)%width]=1.;
+            return adaptive.learn_strided(basis.data(),width,h,steps,steps,identity,{},0,4,true);
+        };
+        require(update(0)==2 && update(3)==2 && adaptive.rank()==4,"refresh delayed filling space");
+        for(int k=0;k<3;++k)require(update(6)==0,"saturated refresh interval ignored");
+        require(adaptive.deferred_updates()==3 && update(6)>0 && adaptive.validate(),"periodic space refresh");
+        adaptive.clear();
+        require(update(0)==2,"clear did not restart learning");
+    }
     const std::string path="/tmp/bem-recycle-test-"+std::to_string(getpid())+".bin",signature(64,'a');
     space.save(path,signature);
     RecycleSpace restored(n,8),wrong_dimension(n+1,8);

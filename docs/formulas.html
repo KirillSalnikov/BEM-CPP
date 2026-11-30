@@ -1,0 +1,225 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Формулы и код · BEM-CPP</title>
+<style>body{max-width:60rem;margin:auto;padding:2rem 5vw;color:#192b37;font:1rem/1.6 system-ui,sans-serif}
+nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#005288}section{margin:3rem 0}article{border-top:1px solid #bdccd2;padding:.8rem 0}
+pre{overflow:auto;background:#f0f4f6;padding:1rem;line-height:1.4}summary{cursor:pointer}h1,h2,h3{line-height:1.25}
+@media print{details pre{white-space:pre-wrap}nav{display:none}}</style>
+<main><h1>Формулы и код BEM-CPP</h1>
+<p>Версия 1.1.0. Фрагменты извлечены из файлов этой версии. Ссылки открывают файл в локальной копии или соответствующую строку ветки main на GitHub.</p><nav>
+<a href="#group0">Мюллер</a>
+<a href="#group1">Дирак</a>
+<a href="#group2">PMCHWT</a>
+<a href="#group3">От мод к наблюдаемым величинам</a>
+</nav>
+<section id="group0"><h2>Мюллер</h2>
+<article><h3>Блочные строки для токов J и M</h3><p>A₁₁ = iK₁/ω, A₂₂ = −iK₁/ω; A₁₂ = (εᵢ+εₑ)S/2 + K₂ε, A₂₁ = (μᵢ+μₑ)S/2 + K₂μ.</p><a href="../src/muller_dense.cpp">src/muller_dense.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/muller_dense.cpp#L333">строка 333 на GitHub</a><details><summary>Исходный код</summary><pre><code>    const cdouble omega = k_exterior;
+    for (int row = 0; row &lt; n; row++) {
+        for (int col = 0; col &lt; n; col++) {
+            const size_t source = (size_t)row * n + col;
+            result.matrix[(size_t)row * system_dofs + col] =
+                imaginary / omega * k1[source];
+            result.matrix[
+                (size_t)row * system_dofs + n + col] =
+                0.5 * (epsilon_interior + epsilon_exterior) *
+                    mass[source] +
+                k2_epsilon[source];
+            result.matrix[
+                (size_t)(n + row) * system_dofs + col] =
+                0.5 * (mu_interior + mu_exterior) *
+                    mass[source] +
+                k2_mu[source];
+            result.matrix[
+                (size_t)(n + row) * system_dofs + n + col] =
+                -imaginary / omega * k1[source];
+        }
+    }
+    return result;
+}</code></pre></details></article>
+<article><h3>Компенсация сингулярности</h3><p>H = ∇∇(Gₑ − Gᵢ). При малом kr член порядка n пропорционален (n−1) rⁿ⁻³ [I + (n−3) uuᵀ].</p><a href="../src/muller_nodal.cpp">src/muller_nodal.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/muller_nodal.cpp#L511">строка 511 на GitHub</a><details><summary>Исходный код</summary><pre><code>    if (scaled_radius &lt; taylor_switch) {
+        const cdouble imaginary(0.0, 1.0);
+        for (int n = 2; n &lt;= 6; n++) {
+            const cdouble coefficient =
+                std::pow(imaginary, n) *
+                (std::pow(k_exterior, n) - std::pow(k_interior, n)) /
+                factorial(n) *
+                std::pow(radius, n - 3) * INV4PI;
+            for (int row = 0; row &lt; 3; row++) {
+                for (int col = 0; col &lt; 3; col++) {
+                    const double identity = row == col ? 1.0 : 0.0;
+                    // Hessian of r^(n-1): (n-1) r^(n-3)
+                    // times [I + (n-3) u u^T].
+                    result[3 * row + col] += coefficient * (n - 1.0) *
+                        (identity + (n - 3.0) * unit[row] * unit[col]);
+                }
+            }
+        }
+        return result;
+    }
+
+    const cdouble imaginary(0.0, 1.0);
+    auto f = [&amp;](cdouble k) {
+        return std::exp(imaginary * k * radius) * INV4PI /</code></pre></details></article>
+<article><h3>Правый предобуславливатель</h3><p>A P⁻¹ y = b, x = P⁻¹ y. Локальные блоки строятся один раз и факторизуются.</p><a href="../src/muller_mbj_fmm.cpp">src/muller_mbj_fmm.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/muller_mbj_fmm.cpp#L403">строка 403 на GitHub</a><details><summary>Исходный код</summary><pre><code>void MullerMbjPreconditioner::build(
+    const MullerFmmOperator&amp; op,
+    int requested_scalar_nodes_per_block,
+    int requested_overlap_nodes)
+{
+    const auto setup_start = std::chrono::steady_clock::now();
+    if (op.system_dofs &lt;= 0)
+        throw std::invalid_argument(
+            &quot;invalid Muller FMM operator for MBJ&quot;);
+    system_dofs = op.system_dofs;
+    scalar_nodes_per_block =
+        std::max(1, requested_scalar_nodes_per_block);
+    overlap_nodes = std::max(0, requested_overlap_nodes);
+    stores_inverse = false;
+    coarse_rank = 0;</code></pre></details></article>
+</section>
+<section id="group1"><h2>Дирак</h2>
+<article><h3>Материальные веса</h3><p>c=1/m, ε=m². Диагональные P, N, P′, N′ удовлетворяют P N′ + N P′ = I.</p><a href="../src/dirac_transmission.cpp">src/dirac_transmission.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/dirac_transmission.cpp#L64">строка 64 на GitHub</a><details><summary>Исходный код</summary><pre><code>Scaling scaling(C m){
+    if(!std::isfinite(m.real())||!std::isfinite(m.imag())||m.real()&lt;=0||m.imag()&lt;0)
+        throw std::invalid_argument(&quot;Dirac screen requires passive index with positive real part&quot;);
+    const C c=1./m,eps=m*m,r=std::sqrt(c),s=std::sqrt(c+std::abs(c));
+    const C beta=1.-C(0,.2/M_PI)*std::arg(c);
+    Scaling a;
+    a.p={{beta/(c+beta),1./s,1./(2.*r),1./(2.*r),std::abs(c)/(c+std::abs(c)),eps/(eps+1.),1.,1.}};
+    a.n={{c/(c+beta),c/s,r/2.,r/2.,c/(c+std::abs(c)),1./(eps+1.),1.,1.}};
+    a.pp={{1.,1./s,1./r,1./r,1.,1.,1./(c+1.),1./(c+1.)}};
+    a.np={{1.,std::abs(c)/s,r,r,1.,1.,c/(c+1.),c/(c+1.)}};
+    for(int j=0;j&lt;8;++j)if(std::abs(a.p[j]*a.np[j]+a.n[j]*a.pp[j]-1.)&gt;1e-12)
+        throw std::runtime_error(&quot;Dirac scaling identity&quot;);
+    return a;
+}</code></pre></details></article>
+<article><h3>Действие двух сред</h3><p>Ah = h + P Eᵢ N′h − N Eₑ P′h. Внешней среде соответствует индекс 0, внутренней — 1.</p><a href="../src/dirac_transmission.cpp">src/dirac_transmission.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/dirac_transmission.cpp#L578">строка 578 на GitHub</a><details><summary>Исходный код</summary><pre><code>void Transmission::apply(const C*h,C*out)const{
+    if(correction_only_||!dense_row_map_.empty()||kernels_[0].empty())throw std::logic_error(&quot;Dirac full native action requires full dense cache&quot;);
+    auto qe=to_charges(h,&amp;scale_.pp),qi=to_charges(h,&amp;scale_.np);V e(size()),i(size());
+    cauchy_charges(0,qe.data(),e.data());cauchy_charges(1,qi.data(),i.data());
+#pragma omp parallel for
+    for(int j=0;j&lt;size();++j)out[j]=h[j]+scale_.p[j%8]*i[j]-scale_.n[j%8]*e[j];
+}</code></pre></details></article>
+<article><h3>След падающего поля</h3><p>b = 2N f. Для единичного направления d и поляризации e магнитное поле пропорционально d × e.</p><a href="../src/dirac_transmission.cpp">src/dirac_transmission.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/dirac_transmission.cpp#L732">строка 732 на GitHub</a><details><summary>Исходный код</summary><pre><code>void Transmission::rhs(const C*f,C*b)const{for(int j=0;j&lt;size();++j)b[j]=2.*scale_.n[j%8]*f[j];}
+void Transmission::incident(const Vec3&amp;d,const Vec3&amp;e,C*out)const{
+    if(std::abs(d.norm()-1)&gt;1e-12||std::abs(d.dot(e))&gt;1e-12)throw std::invalid_argument(&quot;Dirac incident geometry&quot;);
+    const auto rule=tri_quadrature(13);const Vec3 h=d.cross(e);
+    for(size_t j=0;j&lt;panels_.size();++j){const auto&amp;p=panels_[j];std::array&lt;C,10&gt; phase{};
+        if(target_order_==1)phase[0]=std::exp(C(0,1)*wave_[0]*d.dot(p.center));
+        else for(int q=0;q&lt;rule.npts;++q){const Vec3 x=p.vertex[0]+(p.vertex[1]-p.vertex[0])*rule.pts[q][0]+(p.vertex[2]-p.vertex[0])*rule.pts[q][1];
+            auto phi=polynomial(rule.pts[q][0],rule.pts[q][1]);C z=rule.wts[q]*std::exp(C(0,1)*wave_[0]*d.dot(x));for(int a=0;a&lt;basis_count_;++a)phase[a]+=z*phi[a];}
+        for(int a=0;a&lt;basis_count_;++a){C z=phase[a];Eight f{{0.,z*h.x,z*h.y,z*h.z,0.,z*e.x,z*e.y,z*e.z}};localize(p,f,out+8*(j*basis_count_+a));}}
+}
+void Transmission::project_fields(const C*field,C*out)const{
+    const auto rule=tri_quadrature(13);
+    for(size_t j=0;j&lt;panels_.size();++j)for(int a=0;a&lt;basis_count_;++a){Eight sum{};</code></pre></details></article>
+</section>
+<section id="group2"><h2>PMCHWT</h2>
+<article><h3>Ребро и две панели</h3><p>На каждом общем ребре есть электрический и магнитный коэффициенты RWG. Размер системы равен 2Nₑ.</p><a href="../src/rwg.cpp">src/rwg.cpp</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/rwg.cpp#L5">строка 5 на GitHub</a><details><summary>Исходный код</summary><pre><code>RWG build_rwg(const Mesh&amp; mesh) {
+    // Edge → list of (triangle_index, opposite_vertex_index)
+    typedef std::pair&lt;int,int&gt; Edge;
+    std::map&lt;Edge, std::vector&lt;std::pair&lt;int,int&gt;&gt;&gt; edge_tris;
+
+    int ntri = mesh.nt();
+    for (int ti = 0; ti &lt; ntri; ti++) {
+        for (int j = 0; j &lt; 3; j++) {
+            int v0 = mesh.tris[3*ti + j];
+            int v1 = mesh.tris[3*ti + (j+1)%3];
+            int vopp = mesh.tris[3*ti + (j+2)%3];
+            Edge e(std::min(v0,v1), std::max(v0,v1));
+            edge_tris[e].push_back({ti, vopp});
+        }
+    }
+
+    RWG rwg;
+    for (auto&amp; kv : edge_tris) {
+        if (kv.second.size() == 2) {
+            int tp = kv.second[0].first;
+            int vp = kv.second[0].second;
+            int tm = kv.second[1].first;
+            int vm = kv.second[1].second;
+</code></pre></details></article>
+<article><h3>Сборка электрического и магнитного уравнений</h3><p>A₁₁ = ηₑLₑ + ηᵢLᵢ, A₁₂ = −(Kₑ+Kᵢ), A₂₁ = −A₁₂, A₂₂ = Lₑ/ηₑ + Lᵢ/ηᵢ. В базовом PMCHWT масштабы равны 1, k_identity = 0.</p><a href="../src/operator_config.h">src/operator_config.h</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/src/operator_config.h#L173">строка 173 на GitHub</a><details><summary>Исходный код</summary><pre><code>            std::complex&lt;double&gt; ksum = K_ext[ij] + int_op_sign * K_int[ij];
+            if (i == j)
+                ksum += k_identity;
+
+            Z[i * N2 + j] = eta_ext * le + int_op_sign * eta_int * li;
+            Z[i * N2 + (N + j)] = -ksum * inv_m_scale;
+            Z[(N + i) * N2 + j] = row_h_scale * ksum;
+            Z[(N + i) * N2 + (N + j)] =
+                row_h_scale * (inv_eta_ext * le + int_op_sign * inv_eta_int * li) * inv_m_scale;
+        }
+    }</code></pre></details></article>
+<article><h3>Независимое построение блоков</h3><p>Слагаемые L и K обеих сред образуют четыре блока размера Nₑ × Nₑ. Эталон NumPy позволяет проверить знаки независимо от CUDA.</p><a href="../scripts/operator_block_audit.py">scripts/operator_block_audit.py</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/scripts/operator_block_audit.py#L21">строка 21 на GitHub</a><details><summary>Исходный код</summary><pre><code>def form_pmchwt_numpy(le, ke, li, ki, eta_e, eta_i):
+    le = np.asarray(le, dtype=np.complex128)
+    ke = np.asarray(ke, dtype=np.complex128)
+    li = np.asarray(li, dtype=np.complex128)
+    ki = np.asarray(ki, dtype=np.complex128)
+    if le.shape != ke.shape or le.shape != li.shape or le.shape != ki.shape:
+        raise ValueError(&quot;L/K shapes differ&quot;)
+    if le.ndim != 2 or le.shape[0] != le.shape[1]:
+        raise ValueError(&quot;operators must be square matrices&quot;)
+    n = le.shape[0]
+    z = np.zeros((2 * n, 2 * n), dtype=np.complex128)
+    ksum = ke + ki
+    z[:n, :n] = eta_e * le + eta_i * li
+    z[:n, n:] = -ksum
+    z[n:, :n] = ksum
+    z[n:, n:] = le / eta_e + li / eta_i
+    return z
+</code></pre></details></article>
+</section>
+<section id="group3"><h2>От мод к наблюдаемым величинам</h2>
+<article><h3>Входные и выходные индексы</h3><p>N = 2L(L+2). У каждой степени l две семьи волн и 2l+1 азимутальных индексов.</p><a href="../scripts/tmatrix_reference.py">scripts/tmatrix_reference.py</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/scripts/tmatrix_reference.py#L25">строка 25 на GitHub</a><details><summary>Исходный код</summary><pre><code>def modes(order):
+    return [(p, l, m) for p in range(2) for l in range(1, order+1) for m in range(-l, l+1)]
+
+</code></pre></details></article>
+<article><h3>Усреднение по SO(3)</h3><p>Среднее билинейно по T и T*. Коэффициенты углового разложения сворачиваются до вычисления диаграммы при заданном θ.</p><a href="../third_party/mstm/so3_average.f90">third_party/mstm/so3_average.f90</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/third_party/mstm/so3_average.f90#L11">строка 11 на GitHub</a><details><summary>Исходный код</summary><pre><code>subroutine coefficients(nodr,tc,sm,cyclic_order)
+         integer,intent(in)::nodr,cyclic_order
+         complex(BEM_SO3_STORAGE_KIND),intent(inout)::tc(2,nodr*(nodr+2),2,nodr*(nodr+2))
+         real(8),intent(out)::sm(4,4,0:2*nodr)
+         complex(8),parameter::ci=(0d0,1d0)
+         integer::nodrw,nblk,n,m,l,k,p,p1,kl,mn,w,u,v,t,tn,slot,first,last,nv, &amp;
+             ku,ik,ik1,n1,n1s,n1e,ns,n1max,m1,in,i,lo,hi
+         complex(8)::a,b,phase(nodr),pp(nodr)
+         complex(8),allocatable::am(:,:,:,:),panel(:,:,:,:,:),dm(:,:,:,:,:,:),fm(:,:,:,:,:)
+         complex(8)::aw(0:2,-1:1,0:2*nodr),bw(0:2,-1:1,0:2*nodr),cw(0:2*nodr),dw(0:2*nodr)
+         real(8)::vc(0:4*nodr+2),fl,fl2
+
+         nodrw=2*nodr
+         nblk=nodr*(nodr+2)
+         call init(nodrw)
+         sm=0d0
+         do l=1,nodr
+            phase(l)=ci**l*fnr(2*l+1)
+            pp(l)=-0.5d0*ci**(l+1)*fnr(2*l+1)
+         enddo
+!        Convert the incident polarization basis with contiguous row accesses.
+!$omp parallel do schedule(dynamic) private(m,kl,mn,p,a,b)</code></pre></details></article>
+<article><h3>Угловая диаграмма среднего</h3><p>ct = cos θ. Разложение усреднённой матрицы по угловым функциям восстанавливает зависимость от направления наблюдения.</p><a href="../third_party/mstm/so3_average.f90">third_party/mstm/so3_average.f90</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/third_party/mstm/so3_average.f90#L239">строка 239 на GitHub</a><details><summary>Исходный код</summary><pre><code>         subroutine ranorienscatmatrixcalc(ct,smc,nodrexp,sm)
+         implicit none
+         integer :: nodrexp,n,nn0,nnp2,nnm2
+         real(8) :: smc(4,4,0:nodrexp),sm(4,4),dc(-2:2,0:nodrexp*(nodrexp+2)), &amp;
+                    ct
+!
+!     dc is the normalized generalized spherical function
+!     dc(k,n*(n+1)+m) = ((n-k)!(n+m)!/(n+k)!/(n-m)!)^(1/2) D^k_{mn},
+!     where D^k_{mn} is defined in M&amp;M JOSA 96
+!
+         call rotcoef(ct,2,nodrexp,dc)
+         sm=0.d0
+         do n=0,nodrexp
+            nn0=n*(n+1)
+            nnp2=nn0+2
+            nnm2=nn0-2
+            sm(1,1)=sm(1,1)+dc(0,nn0)*smc(1,1,n)
+            sm(1,4)=sm(1,4)+dc(0,nn0)*smc(1,4,n)
+            sm(4,1)=sm(4,1)+dc(0,nn0)*smc(4,1,n)
+            sm(4,4)=sm(4,4)+dc(0,nn0)*smc(4,4,n)
+            if(n.ge.2) then
+               sm(1,2)=sm(1,2)+dc(2,nn0)*smc(1,2,n)</code></pre></details></article>
+<article><h3>Матрица одной ориентации</h3><p>Mᵢⱼ = Re Tr(σᵢ J σⱼ J†)/2. Здесь J — матрица Джонса после проекции полей на локальный поляризационный базис и умножения на ka.</p><a href="../scripts/scattering_frame.py">scripts/scattering_frame.py</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/scripts/scattering_frame.py#L25">строка 25 на GitHub</a><details><summary>Исходный код</summary><pre><code>def mueller(fields, et, ep, ka):
+    &quot;&quot;&quot;Electric far fields [polarization, angle, xyz] -&gt; dimensionless Mueller.&quot;&quot;&quot;
+    j = np.stack((np.einsum(&#x27;pnc,nc-&gt;np&#x27;, fields, et),
+                  np.einsum(&#x27;pnc,nc-&gt;np&#x27;, fields, ep)), axis=1) * ka
+    sigma = np.array([np.eye(2), [[1, 0], [0, -1]], [[0, 1], [1, 0]],
+                      [[0, -1j], [1j, 0]]], complex)
+    return .5 * np.einsum(&#x27;iab,nbc,jcd,nad-&gt;nij&#x27;, sigma, j, sigma, j.conj()).real</code></pre></details></article>
+</section></main></html>

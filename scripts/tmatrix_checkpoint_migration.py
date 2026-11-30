@@ -5,17 +5,25 @@ import os
 from pathlib import Path
 import shutil
 import numpy as np
-from tmatrix_symmetry import c2x_plan, c2x_partner_column
+from tmatrix_symmetry import c2x_plan, c2x_partner_column, vertical_mirror_plan
 
 SOLVER_ENV = {'BEM_TMATRIX_WAVE_RANK','BEM_TMATRIX_MBJ_OVERLAP','BEM_TMATRIX_MBJ_NODES','BEM_TMATRIX_FFT_INNER',
-              'BEM_TMATRIX_CIRCULANT_BLEND','BEM_CIRCULANT_SHIFT','BEM_TMATRIX_FFT_RADIUS','BEM_PFFT_CORR_MEMORY',
-              'BEM_HOST_GMRES_STRICT_INTERVAL','BEM_TMATRIX_SECTOR_GMRES','BEM_TMATRIX_ORBIT_NODES',
-              'BEM_TMATRIX_SECTOR_RECYCLE_RANK','BEM_TMATRIX_SECTOR_RECYCLE_MASK',
-              'BEM_TMATRIX_VERTICAL_PRECONDITIONER','BEM_SECTOR_PROJECTED_FACTOR',
-              'BEM_SECTOR_FIRST_PASS_FACTOR',
+              'BEM_TMATRIX_CIRCULANT_BLEND','BEM_CIRCULANT_SHIFT','BEM_TMATRIX_FFT_RADIUS','BEM_TMATRIX_FFT_WIDE_PANELS','BEM_TMATRIX_FFT_FP16_HEAD_RANK','BEM_TMATRIX_FFT_LOSSLESS_SYMBOLS','BEM_PFFT_CORR_MEMORY',
+              'BEM_HOST_GMRES_STRICT_INTERVAL','BEM_TMATRIX_SECTOR_GMRES','BEM_TMATRIX_ORBIT_NODES','BEM_TMATRIX_ORBIT_HALO','BEM_TMATRIX_ORBIT_BITS',
+              'BEM_TMATRIX_SECTOR_RECYCLE_RANK','BEM_TMATRIX_SECTOR_RECYCLE_MASK','BEM_SECTOR_RECYCLE_DGKS',
+              'BEM_SECTOR_RECYCLE_REFRESH','BEM_SECTOR_RECYCLE_FAST_UPDATE',
+              'BEM_TMATRIX_VERTICAL_PRECONDITIONER','BEM_SECTOR_PROJECTED_FACTOR','BEM_TMATRIX_NEAR_WARM_STEPS','BEM_TMATRIX_NEAR_WARM_GCR',
+              'BEM_SECTOR_FIRST_PASS_FACTOR','BEM_SECTOR_ADAPTIVE_CHECK','BEM_SECTOR_NATIVE_FIRST_REPLACEMENT',
+              'BEM_FMM_HOST_ANCHOR_TABLE','BEM_TMATRIX_SECTOR_WARM_FIT',
               'BEM_CIRCULANT_OPPOSITE_WEIGHT','BEM_CIRCULANT_OPPOSITE_MASK',
               # Only the FP32 near kernel reads this; the strict action is unchanged.
-              'BEM_FMM_P2P_LOCAL_COORDINATES'}
+              'BEM_FMM_P2P_LOCAL_COORDINATES',
+              # The compressed inner operator retains the accurate native
+              # residual gate; DS accuracy must be covered by the migration
+              # proof. Neither option permits reusing identical-solver audits.
+              'BEM_TMATRIX_COMPRESSED_FFT_CASE','BEM_FMM_P2P_DOUBLE_SINGLE',
+              'BEM_FMM_P2P_DS_THREADS','BEM_FMM_P2P_DS_LEAF_SPLIT','BEM_FMM_P2P_DS_FACTORED',
+              'BEM_TMATRIX_CHECKER_COMPARE','BEM_TMATRIX_COMPRESSED_FFT_WIRE_FP32'}
 LOCATION_ENV = {'BEM_SO3_TMPDIR','BEM_SO3_BINARY_FP32','BEM_SO3_BINARY_FP64'}
 
 def digest(path):
@@ -28,15 +36,69 @@ def atomic_json(path,data):
 def physical_parameters(parameters):
     # Restart changes the Krylov basis length, not the equation or its
     # acceptance tolerance. A validated solver migration still repeats audits.
-    result={k:v for k,v in parameters.items() if k not in ('binary_digest','c6_driver_digest','incident_schedule_digest','restart')}
+    result={k:v for k,v in parameters.items() if k not in ('binary_digest','c6_driver_digest','incident_schedule_digest','restart',
+                                                        'compressed_fft_assets_digest','compressed_fft_code_digest')}
     result['BEM_environment']={k:v for k,v in result.get('BEM_environment',{}).items()
                                if k not in SOLVER_ENV | LOCATION_ENV}
+    return without_vertical_schedule(result)
+
+def without_vertical_schedule(parameters):
+    """C6v column reconstruction changes scheduling, not any solved equation.
+
+    The builder independently validates geometry and audits the new relation.
+    Keep the existing C2 fingerprint; never allow a C2/C6v substitution.
+    """
+    result=dict(parameters)
+    result.pop('vertical_reuse',None);result.pop('vertical_audit_tol',None)
+    if not result.get('c2_reuse'):
+        result.pop('symmetry_digest',None)
     return result
 
 def identical_solver_parameters(parameters):
     result={k:v for k,v in parameters.items() if k not in ('c6_driver_digest','incident_schedule_digest')}
     result['BEM_environment']={k:v for k,v in result.get('BEM_environment',{}).items() if k not in LOCATION_ENV}
+    return without_vertical_schedule(result)
+
+def without_incident_encoding(parameters):
+    """Only independently validated incident/phase changes may use this comparison."""
+    fields={'c6_implementation_digest','incident_digest','separable_incident_digest',
+            'incident_kernel_sha256','incident_kernel_binding_sha256'}
+    result={k:v for k,v in parameters.items() if k not in fields}
+    result['BEM_environment']={k:v for k,v in parameters['BEM_environment'].items()
+                               if k not in {'BEM_TMATRIX_PHASE_LAYOUT','BEM_TMATRIX_INCIDENT_LIBRARY'}}
     return result
+
+def validate_encoding_controls(source,old,parameters,modal,tolerance,signature,proof,proof_dir):
+    from tmatrix_c6 import audit_packets
+    evidence=proof.get('incident_encoding_validation',{})
+    if (not parameters.get('c6_pack') or not parameters.get('mirror_pack') or
+            evidence.get('source_signature')!=old['signature'] or evidence.get('target_signature')!=signature or
+            proof.get('reuse_identical_solver_audits',False)):
+        raise ValueError('encoding migration needs matched source and target packet controls')
+    controls=evidence.get('columns',{})
+    required={i for group in audit_packets(modal,parameters['order'],True) for i in group}
+    if not required or not required.issubset({int(i) for i in controls}):
+        raise ValueError('incomplete independent encoding controls')
+    for key,record in controls.items():
+        i=int(key)
+        if not 0<=i<len(modal):raise ValueError('invalid encoding control index')
+        meta=source/'columns'/f'{i:06d}.json'
+        raw=json.loads(meta.read_text())
+        if 'c6_batch' in raw or 'derived_by' in raw or raw['mode']!=list(modal[i]):
+            raise ValueError('encoding control requires independent source column')
+        ref_path=meta.with_suffix('.npy')
+        measured=proof_dir/record['file']
+        if digest(measured)!=record['sha256'] or digest(ref_path)!=record['source_sha256']:
+            raise ValueError('encoding control checksum mismatch')
+        a=np.load(measured,allow_pickle=False);b=np.load(ref_path,allow_pickle=False)
+        if a.shape!=b.shape or b.shape!=(len(modal),) or not np.isfinite(a).all() or not np.isfinite(b).all():
+            raise ValueError('invalid encoding control column')
+        error=np.linalg.norm(a-b)/max(np.linalg.norm(b),1e-300)
+        residuals=[record[k] for k in ('strict_residual_x','strict_residual_y')]
+        residuals.extend(raw['status'][k] for k in ('strict_residual_x','strict_residual_y'))
+        if (not error<=min(1e-4,parameters['c6_audit_tol']) or
+                not all(0<=v<=tolerance for v in residuals)):
+            raise ValueError('encoding control fails field or strict residual bound')
 
 def migrate(source,destination,parameters,directions,modal,tolerance,signature,proof_path):
     source,destination=Path(source).resolve(),Path(destination).resolve()
@@ -45,7 +107,9 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
     direction_bytes=(source/'directions.bin').read_bytes()
     old_signature=hashlib.sha256(json.dumps(old['parameters'],sort_keys=True).encode()+direction_bytes).hexdigest()
     if old_signature!=old['signature']:raise ValueError('source manifest checksum mismatch')
-    if (physical_parameters(old['parameters'])!=physical_parameters(parameters)
+    old_physics=physical_parameters(old['parameters']);new_physics=physical_parameters(parameters)
+    changed_encoding=old_physics!=new_physics
+    if ((changed_encoding and without_incident_encoding(old_physics)!=without_incident_encoding(new_physics))
             or direction_bytes!=directions.tobytes() or old['modes']!=[list(m) for m in modal]):
         raise ValueError('solver migration changes the physical operator, projection, or numerical gates')
     proof=json.loads(Path(proof_path).read_text());before=proof.get('physical_source_hashes_before',{})
@@ -58,6 +122,8 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
             or not 0<=proof.get('maximum_field_relative_difference',float('inf'))<=1e-4
             or not 0<=proof.get('maximum_strict_residual',float('inf'))<=tolerance):
         raise ValueError('missing or invalid solver-change validation proof')
+    if changed_encoding:
+        validate_encoding_controls(source,old,parameters,[tuple(m) for m in modal],tolerance,signature,proof,Path(proof_path).parent)
     reuse_audits=proof.get('reuse_identical_solver_audits',False)
     if reuse_audits and (proof.get('equivalence_kind')!='identical_worker_and_incident_inputs'
             or proof.get('identical_incident_fields') is not True
@@ -80,7 +146,9 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
             except ProcessLookupError:pass
             else:raise ValueError('stop source builder at a committed checkpoint before migration')
     files={int(p.stem):p for p in (source/'columns').glob('*.json')}
-    count=len(modal);permutation,signs,_,_=c2x_plan(max(m[1] for m in modal))
+    count=len(modal)
+    old_vertical=old['parameters'].get('vertical_reuse',False)
+    permutation,signs,_,_=(vertical_mirror_plan if old_vertical else c2x_plan)(max(m[1] for m in modal))
     accepted=set();receipts={};visiting=set()
     def validate(index):
         if index in accepted:return True
@@ -108,7 +176,10 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
                     raise ValueError('source packed column checksum mismatch')
                 receipts[batch]=receipt
             derived=meta.get('derived_by')
-            if derived=='C2x_half_turn':
+            if derived in ('C2x_half_turn','sigma_v_xz'):
+                flag='vertical_reuse' if derived=='sigma_v_xz' else 'c2_reuse'
+                if not old['parameters'].get(flag) or not parameters.get(flag):
+                    raise ValueError('source reconstruction requires the same target symmetry')
                 origin=meta['source_column']
                 if (not isinstance(origin,int) or not 0<=origin<count or modal[origin][2]<=0
                         or int(permutation[origin])!=index or not validate(origin)):return False
@@ -128,9 +199,10 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
         audits=list((source/'c6_audits').glob('*.json'))
         if not audits or not all(json.loads(p.read_text()).get('passed') for p in audits):
             raise ValueError('source coded symmetry audits missing or failed')
-    if any(json.loads(files[i].read_text()).get('derived_by')=='C2x_half_turn' for i in accepted):
-        if not json.loads((source/'c2_audit.json').read_text()).get('passed'):
-            raise ValueError('source C2 audit missing or failed')
+    for method,name in [('C2x_half_turn','c2_audit.json'),('sigma_v_xz','vertical_audit.json')]:
+        if any(json.loads(files[i].read_text()).get('derived_by')==method for i in accepted):
+            if not json.loads((source/name).read_text()).get('passed'):
+                raise ValueError('source symmetry audit missing or failed: '+method)
     columns=destination/'columns';columns.mkdir(exist_ok=True)
     batches=destination/'c6_batches';batches.mkdir(exist_ok=True)
     hashes={};provenance={'directory':str(source),'signature':old_signature,'proof_sha256':digest(proof_path)}
@@ -142,12 +214,16 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
         meta=json.loads(old_meta.read_text());meta['solver_migration_source']=provenance
         atomic_json(columns/old_meta.name,meta)
     for batch,receipt in receipts.items():
-        atomic_json(batches/f'{batch}.json',dict(receipt,signature=signature,solver_migration_source=provenance))
+        migrated=dict(receipt,signature=signature,solver_migration_source=provenance)
+        if changed_encoding:
+            migrated.setdefault('measured_phase_layout',old['parameters']['BEM_environment'].get('BEM_TMATRIX_PHASE_LAYOUT','standard'))
+            migrated.setdefault('measured_source_signature',old_signature)
+        atomic_json(batches/f'{batch}.json',migrated)
     # A changed solver repeats coded audits. Pure scheduling changes may retain
     # them only with identical executable/settings/incident formulas and an
     # explicit input-equivalence proof. Never treat this as a fresh measurement.
     archive=destination/'solver_migration_source_audits';archive.mkdir(exist_ok=True)
-    for path in list((source/'c6_audits').glob('*.json'))+list(source.glob('c2_audit.json')):
+    for path in list((source/'c6_audits').glob('*.json'))+list(source.glob('c2_audit.json'))+list(source.glob('vertical_audit.json')):
         shutil.copyfile(path,archive/path.name)
         if reuse_audits and path.parent.name=='c6_audits':
             audit=json.loads(path.read_text())
@@ -156,9 +232,29 @@ def migrate(source,destination,parameters,directions,modal,tolerance,signature,p
             target=destination/'c6_audits';target.mkdir(exist_ok=True)
             atomic_json(target/path.name,dict(audit,signature=signature,solver_migration_source=provenance,
                 reused_for_identical_solver_and_inputs=True,remeasured=False))
+    # Carry only a conservative tolerance policy, never a passed audit. The
+    # unchanged tight/loose tolerances are part of the physical fingerprint.
+    # This avoids relearning a known failed loose tolerance after a restart.
+    inherited_degrees=[]
+    if parameters.get('adaptive_tight_tol') is not None:
+        policy_sources=[]
+        for path in (source/'adaptive_tolerance').glob('*.json'):
+            prior=json.loads(path.read_text())
+            degree=prior.get('tight_from_degree')
+            if (prior.get('signature')==old_signature and type(degree) is int
+                    and 1<=degree<=max(m[1] for m in modal)):
+                inherited_degrees.append(degree)
+                policy_sources.append({'path':str(path),'sha256':digest(path)})
+        if inherited_degrees:
+            target=destination/'adaptive_tolerance';target.mkdir(exist_ok=True)
+            atomic_json(target/'solver_migration_policy.json',dict(
+                signature=signature,tight_from_degree=min(inherited_degrees),
+                solver_migration_source=provenance,source_policies=policy_sources,
+                policy_only=True,remeasured=False))
     report={'source':str(source),'source_signature':old_signature,'target_signature':signature,
             'proof_sha256':digest(proof_path),'copied_columns':len(accepted),'copied_packets':len(receipts),
             'skipped_uncommitted_columns':len(files)-len(accepted),'copied_data_sha256':hashes,
             'new_coded_audits_required':not reuse_audits,'old_residuals_are_retained_not_remeasured':True,
+            'inherited_tight_from_degree':min(inherited_degrees) if inherited_degrees else None,
             'identical_solver_coded_audits_reused':bool(reuse_audits)}
     atomic_json(report_path,report);return report

@@ -27,6 +27,7 @@ def main():
 \usepackage{xurl}
 \usepackage{etoolbox}
 \usepackage[section]{placeins}
+\apptocmd{\tableofcontents}{\clearpage}{}{}
 \AtBeginEnvironment{longtable}{\small}
 \makeatletter
 \def\maxheight{\ifdim\Gin@nat@height>.72\textheight .72\textheight\else\Gin@nat@height\fi}
@@ -37,7 +38,7 @@ def main():
 \AtBeginDocument{\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!55!black}}
 ''')
         command = [str(pandoc), 'MANUAL.md', '--standalone', '--toc',
-                   '--toc-depth=2', '--from=markdown', '--to=latex',
+                   '--top-level-division=chapter', '--toc-depth=2', '--from=markdown', '--to=latex',
                    '--no-highlight', '--lua-filter=docs/manual.lua',
                    '--include-in-header='+str(header),
                    '-V', 'documentclass=report', '-V', 'fontsize=11pt',

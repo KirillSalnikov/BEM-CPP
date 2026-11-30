@@ -2,6 +2,31 @@
 #include <cstdio>
 using namespace bem_streaming;
 int main()try {
+ // The nearly dependent case exercises reorthogonalization. Check the
+ // conjugate phase, the residual direction, and Hessenberg reconstruction.
+ {
+    const int width=128;
+    std::vector<Complex> basis(2*width), original(width), image(width);
+    for(int i=0;i<width;++i) {
+        const Complex phase=std::polar(1./std::sqrt(double(width)),.123*i);
+        basis[i]=phase;
+        basis[width+i]=(i%2 ? -1. : 1.)*phase;
+    }
+    for(double independent:{1e-10,5.}) {
+        for(int i=0;i<width;++i)original[i]=Complex(1.,2.)*basis[i]
+            +Complex(.7,-.1)*basis[width+i]+independent*(i%4<2 ? 1. : -1.)*basis[i];
+        image=original;
+        Complex h[4]={};
+        const double length=sector_orthogonalize(basis.data(),image.data(),width,1,2,h);
+        if(std::abs(length-independent)>1e-13)throw std::runtime_error("sector residual length");
+        for(int row=0;row<2;++row)
+            if(std::abs(dot(basis.data()+row*width,image.data(),width))>1e-13*length)
+                throw std::runtime_error("sector basis lost orthogonality");
+        for(int i=0;i<width;++i)
+            if(std::abs(image[i]+h[1]*basis[i]+h[3]*basis[width+i]-original[i])>2e-14)
+                throw std::runtime_error("sector projection reconstruction");
+    }
+ }
  const int n=72;std::array<int,13> offsets;for(int s=0;s<=12;++s)offsets[s]=s*6;
  std::vector<Complex> matrix(n*n),expected(n),b(n),x(n),w(n);
  for(int s=0;s<12;++s)for(int i=0;i<6;++i)for(int j=0;j<6;++j)
@@ -21,6 +46,31 @@ int main()try {
  if(r.iterations!=1 || r.strict_checks!=1 || r.residual<=1e-14)throw std::runtime_error("sector action limit");
  std::fill(b.begin(),b.end(),Complex(0));r=sector_gmres(strict,strict,b.data(),x.data(),offsets,3,1e-10,30,false);
  if(r.iterations || r.residual || norm(x.data(),n))throw std::runtime_error("zero RHS");
+ // One modal sector must not allocate a twelve-sector restart basis. A
+ // later strict residual can activate another sector despite an initially
+ // zero RHS there; lazy storage must not silently suppress that correction.
+ {
+  const int width=9,total=12*width,restart=16;
+  std::array<int,13> off;for(int s=0;s<=12;++s)off[s]=s*width;
+  std::vector<Complex> rhs(total),solution(total),image(total);
+  for(int i=0;i<width;++i)rhs[i]=Complex(1.+.1*i,.2*i);
+  const Action diagonal=[&](const Complex* a,Complex* out){
+   for(int i=0;i<total;++i)out[i]=(1.+.07*(i%width))*a[i];
+  };
+  const auto single=sector_gmres(diagonal,diagonal,rhs.data(),solution.data(),off,restart,1e-11,100,false);
+  const size_t one_basis=size_t(width)*(restart+1)*sizeof(Complex);
+  if(single.residual>1e-11 || single.basis_peak_bytes>one_basis || !single.basis_peak_bytes)
+   throw std::runtime_error("inactive sectors allocated Arnoldi storage");
+  const Action coupled=[&](const Complex* a,Complex* out){
+   diagonal(a,out);for(int i=0;i<width;++i)out[width+i]+=Complex(1e-4,2e-4)*a[i];
+  };
+  const auto correction=sector_gmres(diagonal,coupled,rhs.data(),solution.data(),off,restart,1e-11,100,false);
+  coupled(solution.data(),image.data());for(int i=0;i<total;++i)image[i]-=rhs[i];
+  if(norm(image.data(),total)/norm(rhs.data(),total)>1e-11 || correction.strict_checks<2 ||
+     !correction.sector_iterations[1] || correction.basis_peak_bytes>2*one_basis)
+   throw std::runtime_error("newly activated sector was not corrected");
+  for(int s=2;s<12;++s)if(correction.sector_iterations[s])throw std::runtime_error("unexpected active sector");
+ }
  // The loose first-pass target is not an acceptance tolerance. This
  // diagonal system stops its first inner pass after one inaccurate step.
  {
@@ -75,6 +125,26 @@ int main()try {
   if(fallback.residual>1e-10 || fallback.recycle_fallbacks!=1 || fallback.strict_checks<2 || std::abs(solution[0]-.5*rhs[0])>1e-10)
    throw std::runtime_error("sector coarse model bypassed strict check");
   for(int s=1;s<12;++s)if(space.sector(s).rank())throw std::runtime_error("empty sector learned vectors");
+ }
+ // At a scheduled restart just outside the tolerance, the extra cycle can
+ // avoid one replacement. The remaining checks still test the original RHS.
+ {
+  const int size=60;
+  std::array<int,13> off;off.fill(size);off[0]=0;
+  std::vector<Complex> rhs(size,1),answer(size),image(size);
+  const Action diag=[&](const Complex* a,Complex* out){
+      for(int i=0;i<size;++i)out[i]=a[i]*(1+15*i/double(size-1));
+  };
+  setenv("BEM_SECTOR_ADAPTIVE_CHECK","0",1);
+  const auto control=sector_gmres(diag,diag,rhs.data(),answer.data(),off,4,2e-6,300,false,2);
+  setenv("BEM_SECTOR_ADAPTIVE_CHECK","1",1);
+  const auto candidate=sector_gmres(diag,diag,rhs.data(),answer.data(),off,4,2e-6,300,false,2);
+  diag(answer.data(),image.data());
+  for(int i=0;i<size;++i)image[i]-=rhs[i];
+  const double measured=norm(image.data(),size)/norm(rhs.data(),size);
+  if(candidate.strict_checks>=control.strict_checks || candidate.iterations>control.iterations ||
+     measured>2e-6 || std::abs(candidate.residual-measured)>1e-13)
+      throw std::runtime_error("adaptive sector verification regression");
  }
  std::puts("Independent sector Krylov, strict replacement with cross-sector perturbations, zero sectors/RHS and limits passed");return 0;
 }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}

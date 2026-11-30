@@ -14,17 +14,7 @@
 #include <string>
 #include <vector>
 
-struct MullerNearCorrectionEntry {
-    int column = -1;
-    std::complex<double> k1 = 0.0;
-    std::complex<double> k2_epsilon = 0.0;
-    std::complex<double> k2_mu = 0.0;
-};
-
-struct MullerNearCorrection {
-    std::vector<int> row_offsets;
-    std::vector<MullerNearCorrectionEntry> entries;
-};
+#include "muller_near_correction.h"
 
 struct MullerFmmQuadraturePoint {
     int element = -1;
@@ -129,6 +119,9 @@ struct MullerFmmOperator {
     void matvec_strict(
         const std::complex<double>* input,
         std::complex<double>* output);
+    // Accumulate the existing FP64 near correction on disjoint host vectors.
+    void add_host_correction(const std::complex<double>* input,
+                             std::complex<double>* output) const;
     // Two host RHS through shared multilevel L2P/P2P kernels. Non-aliasing
     // outputs; requires four GPU assembly slots and an inactive face FFT.
     bool host_batch2_available() const;
@@ -159,6 +152,7 @@ struct MullerFmmOperator {
         void* device_output_x,
         void* device_output_y);
     bool device_matvec_available() const;
+    void* device_matvec_stream()const{return gpu_assembly.device_stream();}
 
     void farfield(
         const std::complex<double>* solution,
@@ -226,8 +220,8 @@ private:
         const std::complex<double>* coefficients,
         std::vector<std::complex<double>>& mass,
         std::vector<std::complex<double>>& k1,
-        std::vector<std::complex<double>>& k2_epsilon,
-        std::vector<std::complex<double>>& k2_mu);
+        std::vector<std::complex<double>>& k2,
+        bool electric_current,bool include_correction);
 
     void apply_current_operators_direct(
         const std::complex<double>* coefficients,
@@ -241,8 +235,6 @@ private:
         std::vector<std::complex<double>>& mass) const;
 
     void prepare_gpu_assembly();
-    void add_host_correction(const std::complex<double>* input,
-                             std::complex<double>* output) const;
     void apply_current_operators_gpu(int input_offset, int slot);
     void apply_current_operator_pair_gpu(bool strict = false);
     void apply_current_operator_quad_gpu();

@@ -321,7 +321,11 @@ void MullerMbjPreconditioner::apply_transpose(const cdouble* rhs,cdouble* soluti
         for(int i=b.core_dof_begin;i<b.core_dof_end;++i)v[i]=seed[b.dofs[i]];
         if(stores_inverse) {
             std::vector<cdouble> product(n,cdouble(0));
-            for(int i=0;i<n;++i)for(int j=0;j<n;++j)product[i]+=b.lu[size_t(j)*n+i]*v[j];v.swap(product);
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j)
+                    product[i] += b.lu[size_t(j)*n+i] * v[j];
+            }
+            v.swap(product);
         }else mbj_transpose_solve(b.lu,b.pivots,v.data(),n);
     }
     // Overlapping destination supports require a sum, unlike forward restriction.

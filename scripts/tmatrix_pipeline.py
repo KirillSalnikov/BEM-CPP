@@ -7,14 +7,33 @@ discards speculative work, never its key or normalization metadata.
 from concurrent.futures import ThreadPoolExecutor
 import time
 import numpy as np
-from tmatrix_incident import regular_fields, RegularFieldCache
+import mmap
+from tmatrix_incident import fill_regular_field, RegularFieldCache, SeparableFieldCache
 from tmatrix_c6 import encode_fields
 
 
+class IncidentFieldBuffer:
+    """A disposable payload: socket sendall has copied it before discard()."""
+    def __init__(self, points, releasable=False):
+        shape=(2,points,6);self.mapping=None;self.releases=0
+        if releasable:
+            if not hasattr(mmap.mmap,'madvise') or not hasattr(mmap,'MADV_DONTNEED'):
+                raise RuntimeError('Incident-buffer release requires mmap.madvise')
+            self.mapping=mmap.mmap(-1,int(np.prod(shape))*np.dtype(np.complex128).itemsize,
+                flags=mmap.MAP_PRIVATE|mmap.MAP_ANONYMOUS,prot=mmap.PROT_READ|mmap.PROT_WRITE)
+            self.fields=np.ndarray(shape,dtype=np.complex128,buffer=self.mapping)
+        else:self.fields=np.empty(shape,dtype=np.complex128)
+
+    def discard(self):
+        if self.mapping is not None:
+            self.mapping.madvise(mmap.MADV_DONTNEED);self.releases+=1
+
+
 class IncidentPreparation:
-    def __init__(self, positions, modal, ka, fields, cache=True, prefetch=False):
+    def __init__(self, positions, modal, ka, fields, cache=True, prefetch=False, separable=False):
         self.positions,self.modal,self.ka,self.fields=positions,modal,ka,fields
-        self.cache=RegularFieldCache(positions,ka) if cache else None
+        self.cache=(SeparableFieldCache if separable else RegularFieldCache)(positions,ka) if cache else None
+        self.separable=separable
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='incident') if prefetch else None
         self.pending=None
 
@@ -30,12 +49,19 @@ class IncidentPreparation:
             pair=group if len(group)==2 else group*2
             scales=[]
             for slot,index in enumerate(pair):
+                if self.separable and slot==1 and self.modal[index][1:]==self.modal[pair[0]][1:]:
+                    first,second=self.fields
+                    if self.modal[index][0]==self.modal[pair[0]][0]:
+                        second[:]=first
+                    else:
+                        np.multiply(first[:,3:],1j,out=second[:,:3])
+                        np.multiply(first[:,:3],-1j,out=second[:,3:])
+                    scales.append(scales[0])
+                    continue
                 if self.cache is not None:
                     self.cache.fill(self.modal[index],self.fields[slot])
                 else:
-                    for point in range(0,len(self.positions),65536):
-                        self.fields[slot,point:point+65536]=regular_fields(
-                            self.positions[point:point+65536],self.modal[index],self.ka)
+                    fill_regular_field(self.positions, self.modal[index], self.ka, self.fields[slot])
                 scale=float(np.max(np.abs(self.fields[slot])))
                 if not np.isfinite(scale) or scale<1e-280:
                     raise RuntimeError('regular-wave field underflow; reduce order or change normalization')
