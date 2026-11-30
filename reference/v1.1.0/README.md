@@ -24,4 +24,4 @@ make green-audit
 python3 scripts/build_formula_map.py --check
 ```
 
-Для полного аудита нужны зависимости из requirements-analysis.txt и requirements-validation.txt, pytest и PyTorch с CPU-поддержкой. Для проверки численной работы CUDA на свободной карте предусмотрены scripts/release_audit.sh --gpu и examples/run_small_sphere_mie_check.sh. Условия допуска и публикации тега приведены в [регламенте](../../docs/RELEASE_CHECKLIST.md).
+Для полного аудита нужны зависимости из config/requirements/analysis.txt и config/requirements/validation.txt, pytest и PyTorch с CPU-поддержкой. Для проверки численной работы CUDA на свободной карте предусмотрены scripts/release_audit.sh --gpu и examples/run_small_sphere_mie_check.sh. Условия допуска и публикации тега приведены в [регламенте](../../docs/RELEASE_CHECKLIST.md).

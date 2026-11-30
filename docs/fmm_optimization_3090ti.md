@@ -9,7 +9,7 @@ three-band operator accuracy while avoiding the separate middle tree.
 
 These measurements use the H(div)-BDM1 Muller operator, quadrature order 7,
 Duffy order 4, five FMM digits, mixed FP32 near work, and an RTX 3090 Ti.
-The main benchmark is `model_repaired.obj`, refractive index 1.6. Timings are
+The main benchmark is `studies/greek/model_repaired.obj`, refractive index 1.6. Timings are
 wall-clock values for the same discrete operator unless stated otherwise.
 
 ## Accepted changes
@@ -331,7 +331,7 @@ digits cap remain the strict general settings.
 OMP_NUM_THREADS=16 BEM_FMM_CONCURRENT_MEDIA=1 \
 BEM_FMM_PAIR_CURRENTS=1 \
 bin/muller_nodal_fmm_demo_fp32 \
-  --obj model_repaired.obj --ref 2 --ka 20 --ri 1.6 \
+  --obj studies/greek/model_repaired.obj --ref 2 --ka 20 --ri 1.6 \
   --edge-mode hdiv --quad 7 --duffy-order 4 \
   --digits 5 --max-leaf 32 --fmm-near-radius 3 \
   --fmm-near-fp32 --tol 1e-30 --max-iters 3 \
@@ -371,7 +371,7 @@ For the validated `ref=3` depth-6 benchmark, add:
 ```bash
 BEM_FMM_ALLOW_DEPTH6=1 \
 bin/muller_nodal_fmm_demo_fp32 \
-  --obj model_repaired.obj --ref 3 --ka 40 --ri 1.6 \
+  --obj studies/greek/model_repaired.obj --ref 3 --ka 40 --ri 1.6 \
   --edge-mode hdiv --quad 7 --duffy-order 4 \
   --digits 5 --max-leaf 16 --fmm-near-radius 3 \
   --fmm-near-fp32 --tol 1e-30 --max-iters 1 \

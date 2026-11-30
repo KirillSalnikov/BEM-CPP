@@ -101,7 +101,7 @@ void print_usage(const char* program)
         "General:\n"
         "  -h, --help                      Show this help and exit\n"
         "  --version                       Show the software version and exit\n\n"
-        "See README.md and MANUAL.md for advanced and experimental options.\n",
+        "See README.md and docs/manual/MANUAL.md for advanced and experimental options.\n",
         BEM_VERSION, program);
 }
 

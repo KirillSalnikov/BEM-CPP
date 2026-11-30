@@ -17,6 +17,6 @@ in data/external/scice_2025/BEM_extension_20261109/.
 Report source: scripts/report_scice_bem_mbs.py (run from the repository root).
 Regeneration verifies original run hashes and requires those external run
 directories and the published SciIce table. Giant T matrices are not in Git.
-Compact comparison inputs are in exports/scice_bem_mbs_cone5_1pct_20261109/.
+Compact comparison inputs are in benchmarks/scice_bem_mbs_cone5_1pct_20261109/.
 The completed-data validation and PDF digest are in validation.json.
 No ref=7 solution is included; its separate T pilot is still pending.

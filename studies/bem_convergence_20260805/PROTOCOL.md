@@ -229,7 +229,7 @@ FMM и MBJ. Фаза, `setup-only`, допуск и число выходных 
 
 ```bash
 cd BEM-CPP-muller-clean
-python3 -m pip install -r requirements-analysis.txt
+python3 -m pip install -r config/requirements/analysis.txt
 make bin/muller_nodal_fmm_demo muller-fp32 CXX=g++-12 CUDA_HOME=/usr -j16
 ```
 

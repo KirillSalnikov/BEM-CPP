@@ -14,7 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT/'reference/v1.0.0/research'
-FIG = ROOT/'manual_assets/v1.0.0'
+FIG = ROOT/'docs/manual/assets/v1.0.0'
 
 
 def digest(path):

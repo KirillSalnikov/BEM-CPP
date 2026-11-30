@@ -103,7 +103,7 @@ def load_case(case,comparison,extension,checked):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--comparison',type=Path,default=ROOT/'exports/scice_bem_mbs_cone5_1pct_20261109')
+    parser.add_argument('--comparison',type=Path,default=ROOT/'benchmarks/scice_bem_mbs_cone5_1pct_20261109')
     parser.add_argument('--out',type=Path,default=ROOT/'benchmarks/scice_2025_comparison_20261103')
     parser.add_argument('--extension',type=Path,default=ROOT/'data/external/scice_2025/BEM_extension_20261109')
     parser.add_argument('--scice',type=Path,default=ROOT/'data/external/scice_2025/extracted/ScIce-2025 Database/Column/Column_complete_lmd0.532_n1.3116_k0.txt')

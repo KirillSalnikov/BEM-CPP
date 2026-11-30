@@ -1,11 +1,13 @@
 #!/bin/bash
 # Run BEM-CUDA on Greek statue for m=1.6+0.002i
-# Usage: ./run_greek_v2.sh SERVER_INDEX   (0, 1, or 2)
+# Usage: ./run_greek.sh SERVER_INDEX   (0, 1, or 2)
 # Distributes 27 ka values across 3 servers (interleaved)
 
-BEM=~/greek_run/bem_cuda
-OBJ=~/greek_run/model_repaired.obj
-OUTDIR=~/greek_run/results_m1.6_0.002
+study_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$study_dir/../.." && pwd)
+BEM=${BEM:-"$root/bin/bem_cuda_fmm"}
+OBJ=${OBJ:-"$study_dir/model_repaired.obj"}
+OUTDIR=${OUTDIR:-"$root/runs/greek/results_m1.6_0.002"}
 RI_RE=1.6
 RI_IM=0.002
 NTHETA=1801
@@ -49,7 +51,7 @@ for ENTRY in $KA_LIST; do
         SOLVER="auto"
     fi
 
-    $BEM --ka $ka --ri $RI_RE $RI_IM --obj "$OBJ" --subdiv $SUBDIV \
+    "$BEM" --ka $ka --ri $RI_RE $RI_IM --obj "$OBJ" --subdiv $SUBDIV \
         --solver $SOLVER --orient-auto --ntheta $NTHETA \
         --out "$OUT" 2>&1 | tee "$LOG" || true
 

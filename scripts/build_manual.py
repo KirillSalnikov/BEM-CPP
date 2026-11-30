@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+MANUAL = Path(__file__).resolve().parents[1] / 'docs' / 'manual'
 
 
 def main():
@@ -39,7 +39,7 @@ def main():
 ''')
         command = [str(pandoc), 'MANUAL.md', '--standalone', '--toc',
                    '--top-level-division=chapter', '--toc-depth=2', '--from=markdown', '--to=latex',
-                   '--no-highlight', '--lua-filter=docs/manual.lua',
+                   '--no-highlight', '--lua-filter=manual.lua',
                    '--include-in-header='+str(header),
                    '-V', 'documentclass=report', '-V', 'fontsize=11pt',
                    '-V', 'papersize=a4', '-V', 'geometry:margin=22mm',
@@ -47,13 +47,13 @@ def main():
                    '-V', 'monofont=DejaVu Sans Mono', '-o', 'MANUAL.tex']
         if os.environ.get('PANDOC_DATA_DIR'):
             command += ['--data-dir='+os.environ['PANDOC_DATA_DIR']]
-        subprocess.run(command, cwd=ROOT, check=True)
+        subprocess.run(command, cwd=MANUAL, check=True)
         # Use a temporary build directory so a documentation rebuild leaves
         # only the intended .tex/.pdf outputs in the source tree.
         for _ in range(2):
             result = subprocess.run([latex, '-interaction=nonstopmode',
                 '-halt-on-error', '-output-directory='+str(temp), 'MANUAL.tex'],
-                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                cwd=MANUAL, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if result.returncode:
                 print(result.stdout[-12000:])
                 raise SystemExit(result.returncode)
@@ -62,7 +62,7 @@ def main():
                     if 'Overfull' in line or 'Missing character' in line]
         for line in warnings:
             print(line)
-        shutil.copyfile(temp/'MANUAL.pdf', ROOT/'MANUAL.pdf')
+        shutil.copyfile(temp/'MANUAL.pdf', MANUAL/'MANUAL.pdf')
     print('Built MANUAL.tex and MANUAL.pdf from MANUAL.md')
 
 

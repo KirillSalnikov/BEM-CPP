@@ -74,7 +74,7 @@ def main() -> int:
     assert "g++-12" in rec["make_command"]
     assert "bootstrap_cuda_12_8" in rec
     assert rec["reason"] == incompatible["reason"]
-    assert build_recommendation(None)["conda_env_file"] == "environment.cuda.yml"
+    assert build_recommendation(None)["conda_env_file"] == "config/environment.cuda.yml"
     selected = select_toolkit([
         {"usable_for_bem_cuda": True, "usable_for_local_build": False, "root": "/cuda-12.2"},
         {"usable_for_bem_cuda": True, "usable_for_local_build": True, "root": "/cuda-12.8"},

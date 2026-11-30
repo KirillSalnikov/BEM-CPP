@@ -2,7 +2,7 @@
 
 Рассеяние электромагнитных волн на диэлектрических частицах методом граничных элементов. Можно рассчитать две поляризации при фиксированном падении, построить векторную T-матрицу и получить аналитическое среднее по ориентациям.
 
-Версия в `main` — `1.1.0`. [Руководство](MANUAL.md) · [PDF](MANUAL.pdf) · [Карта формул и кода, HTML для скачивания](docs/formulas.html) · [История изменений](CHANGELOG.md)
+Версия в `main` — `1.1.0`. [Руководство](docs/manual/MANUAL.md) · [PDF](docs/manual/MANUAL.pdf) · [Карта формул и кода, HTML для скачивания](docs/formulas.html) · [История изменений](CHANGELOG.md)
 
 ## Какой решатель выбрать
 
@@ -25,7 +25,7 @@
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -r requirements-analysis.txt
+python3 -m pip install -r config/requirements/analysis.txt
 ./bem methods
 ./bem wizard
 ```
@@ -38,12 +38,12 @@ python3 -m pip install -r requirements-analysis.txt
   --ref 6 --L 65 --tol 2e-6 --symmetry d6h --out runs/muller40 --dry-run
 ```
 
-Команды сборки и запуска для каждой постановки, ограничения по форме и все пользовательские флаги приведены в [руководстве](MANUAL.md). Для подготовленного FFT используется явный `--fft-case`. Для продолжения запустите `./bem continue runs/muller40`.
+Команды сборки и запуска для каждой постановки, ограничения по форме и все пользовательские флаги приведены в [руководстве](docs/manual/MANUAL.md). Для подготовленного FFT используется явный `--fft-case`. Для продолжения запустите `./bem continue runs/muller40`.
 
 ## Проверка и воспроизведение
 
 - [Контрольная сфера относительно решения Ми](reference/v1.1.0/small_sphere.json), [проверка функции Грина](docs/GREEN_FUNCTION_AUDIT_20261103.md), [профили качества](docs/quality_profiles.md).
 - [Сравнение CPU и GPU](reference/performance_20261117/README.md), [четыре плоские волны при ka=10](reference/v1.1.0/ka10_four_plane_waves.json), [расчёт ka=80](benchmarks/ka80_ref7/README.md).
 - [Аппаратный бенчмарк с фиксированной нагрузкой](benchmarks/hardware_v1/README.md), [нагрузочный GPU-тест](benchmarks/gpu_thermal_v1/README.md), [установка на RTX 50](docs/INSTALL_RTX50.md).
-- [Исследовательский том](MANUAL-research.md) содержит графики сходимости по форме, размеру, ref и L, мультиразмерную интерполяцию и сравнение с MBS-fast. [Численные таблицы](reference/v1.0.0/research).
-- [Регламент релиза](docs/RELEASE_CHECKLIST.md), [вклад в проект](CONTRIBUTING.md), [лицензия](LICENSE), [цитирование](CITATION.cff).
+- [Исследовательский том](docs/manual/MANUAL-research.md) содержит графики сходимости по форме, размеру, ref и L, мультиразмерную интерполяцию и сравнение с MBS-fast. [Численные таблицы](reference/v1.0.0/research).
+- [Регламент релиза](docs/RELEASE_CHECKLIST.md), [вклад в проект](.github/CONTRIBUTING.md), [лицензия](LICENSE), [цитирование](CITATION.cff).

@@ -18,7 +18,7 @@ except ImportError as error:
     raise ImportError(
         'BEM T-matrix modes require SciPy >= 1.15 with sph_harm_y. '
         'The legacy sph_harm backend loses near-pole accuracy; '
-        'install requirements-analysis.txt.'
+        'install config/requirements/analysis.txt.'
     ) from error
 
 

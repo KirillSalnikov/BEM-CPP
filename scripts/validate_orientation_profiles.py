@@ -53,7 +53,7 @@ CASES = {
     },
     "asymmetric_ka3_m1p5": {
         "shape": "obj", "ka": 3.0, "ri": 1.5,
-        "obj": "model_repaired.obj",
+        "obj": "studies/greek/model_repaired.obj",
         "refinement": {"quick": 0, "standard": 1},
     },
 }

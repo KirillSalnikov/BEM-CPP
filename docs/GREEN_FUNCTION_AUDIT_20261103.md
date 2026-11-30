@@ -29,7 +29,7 @@ at 80 decimal digits. It does not call production derivative helpers. There are
 and both sides of the |kR|=0.01 switch, plus the Helmholtz trace identity.
 
 ```bash
-python3 -m pip install -r requirements-validation.txt
+python3 -m pip install -r config/requirements/validation.txt
 make green-audit CXX=g++
 python3 benchmarks/gpu_thermal_v1/results/rtx5080_20261103/reproduce_dense_impact.py --output runs/dense-green-control
 ```

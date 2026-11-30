@@ -23,7 +23,7 @@ def main() -> int:
         "NOTICE",
         "CITATION.cff",
         "CHANGELOG.md",
-        "CONTRIBUTING.md",
+        ".github/CONTRIBUTING.md",
         "README.md",
     ]
     for relative in required:

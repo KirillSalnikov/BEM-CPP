@@ -1,7 +1,7 @@
 Unified BEM interface and memory lifecycle validation, 2026-11-16
 ================================================================
 Entry points: ./bem solve, ./bem wizard, ./bem methods, ./bem continue.
-The Russian MANUAL.md/MANUAL.pdf documents physical conventions and limits.
+The Russian docs/manual/MANUAL.md and docs/manual/MANUAL.pdf documents physical conventions and limits.
 
 report.json records:
 - 27 frontend/dispatch tests plus16 subtests; the legacy frontend also passed.

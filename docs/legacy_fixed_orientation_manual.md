@@ -1,6 +1,6 @@
 # Архив руководства до v1.0.0
 
-Исторический документ для fixed-orientation/Euler workflows. Текущие рекомендации по T-матрице и мультиразмерным расчётам находятся в [MANUAL.md](../MANUAL.md). Версии, результаты и времена ниже относятся к исходному выпуску.
+Исторический документ для fixed-orientation/Euler workflows. Текущие рекомендации по T-матрице и мультиразмерным расчётам находятся в [MANUAL.md](manual/MANUAL.md). Версии, результаты и времена ниже относятся к исходному выпуску.
 
 # BEM-CPP Operational Manual
 
@@ -1049,7 +1049,7 @@ Check, in order:
 Rebuild the Russian PDF with:
 
 ```bash
-tectonic MANUAL.tex --keep-logs --keep-intermediates
+tectonic docs/manual/MANUAL.tex --keep-logs --keep-intermediates
 ```
 
 Generated binaries, `runs/`, checkpoints, and caches are excluded from Git.

@@ -6,7 +6,7 @@ import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PRIMARY_DOCUMENTS = ("README.md", "MANUAL.md", "MANUAL.tex")
+PRIMARY_DOCUMENTS = ("README.md", "docs/manual/MANUAL.md", "docs/manual/MANUAL.tex")
 
 
 def read(relative: str) -> str:
@@ -19,36 +19,45 @@ def main() -> int:
     documents["docs/quality_profiles.md"] = read("docs/quality_profiles.md")
 
     assert f"Версия в `main` — `{version}`" in documents["README.md"]
-    assert f"release `{version}`" in documents["MANUAL.md"]
-    assert f"Версия программы: {version}" in documents["MANUAL.tex"]
+    assert f"release `{version}`" in documents["docs/manual/MANUAL.md"]
+    assert f"Версия программы: {version}" in documents["docs/manual/MANUAL.tex"]
     assert f"reference/v{version}/small_sphere.json" in documents["README.md"]
     assert (ROOT / f"reference/v{version}/small_sphere.json").is_file()
 
     joined = "\n".join(documents.values())
     assert "/path/to/BEM-CUDA" not in joined
     assert "BEM-CUDA" not in documents["README.md"]
-    assert "BEM-CUDA" not in documents["MANUAL.md"]
-    assert "BEM-CUDA" not in documents["MANUAL.tex"]
-    assert "Архивные растровые графики" in read("MANUAL-research.md")
+    assert "BEM-CUDA" not in documents["docs/manual/MANUAL.md"]
+    assert "BEM-CUDA" not in documents["docs/manual/MANUAL.tex"]
+    assert "Архивные растровые графики" in read("docs/manual/MANUAL-research.md")
 
     manual_assets = "\n".join(
         path.read_text(encoding="utf-8", errors="ignore")
-        for path in (ROOT / "manual_assets").glob("*.csv")
+        for path in (ROOT / "docs/manual/assets").glob("*.csv")
     )
     assert "BEM-CUDA" not in manual_assets
-    assert "poster_a0/assets" not in documents["MANUAL.tex"]
+    assert "poster_a0/assets" not in documents["docs/manual/MANUAL.tex"]
 
-    for name in ("README.md", "MANUAL.md", "docs/quality_profiles.md"):
+    for name in ("README.md", "docs/manual/MANUAL.md", "docs/quality_profiles.md"):
         for withdrawn in ("`4.13x`", "`11.63x`", "`11.67x`", "`34.01x`", "`6.00x`"):
             assert withdrawn not in documents[name], (name, withdrawn)
 
     for method in ("muller", "dirac", "pmchwt"):
-        assert f"--method {method}" in documents["MANUAL.md"]
-        assert f"--method {method}" in documents["MANUAL.tex"]
-    assert "scripts/release_audit.sh --gpu" in documents["MANUAL.tex"]
-    for name in ("README.md", "MANUAL.md"):
-        assert "docs/formulas.html" in documents[name]
-        assert "benchmarks/ka80_ref7/README.md" in documents[name]
+        assert f"--method {method}" in documents["docs/manual/MANUAL.md"]
+        assert f"--method {method}" in documents["docs/manual/MANUAL.tex"]
+    assert "scripts/release_audit.sh --gpu" in documents["docs/manual/MANUAL.tex"]
+    for name in ("README.md", "docs/manual/MANUAL.md", "docs/manual/MANUAL-research.md"):
+        source = ROOT / name
+        targets = set()
+        for link in re.findall(r"\]\(([^()\s]+)\)", source.read_text()):
+            if link.startswith(("https://", "http://", "#")):
+                continue
+            target = (source.parent / link.split("#", 1)[0]).resolve()
+            assert target.exists(), f"{name}: {link}"
+            targets.add(target)
+        if name != "docs/manual/MANUAL-research.md":
+            assert ROOT / "docs/formulas.html" in targets
+            assert ROOT / "benchmarks/ka80_ref7/README.md" in targets
     # The public solve options, including capital L, must have manual entries.
     import argparse
     import sys
@@ -60,7 +69,7 @@ def main() -> int:
     for action in sub.choices["solve"]._actions:
         for flag in action.option_strings:
             if flag.startswith("--"):
-                assert flag in documents["MANUAL.md"], flag
+                assert flag in documents["docs/manual/MANUAL.md"], flag
     from build_formula_map import PAGE, page
     assert PAGE.read_text() == page()
 
@@ -106,7 +115,7 @@ def main() -> int:
     unmatched = documented - implemented - documentation_tool_options
     assert not unmatched, sorted(unmatched)
 
-    assert (ROOT / "MANUAL.pdf").read_bytes().startswith(b"%PDF-")
+    assert (ROOT / "docs/manual/MANUAL.pdf").read_bytes().startswith(b"%PDF-")
     print(f"documentation freshness: {version}, ok")
     return 0
 

@@ -24,7 +24,7 @@ try:
     import psutil
 except ImportError as error:  # pragma: no cover - exercised on user machines
     raise SystemExit(
-        "profile_command.py requires psutil; install requirements-analysis.txt"
+        "profile_command.py requires psutil; install config/requirements/analysis.txt"
     ) from error
 
 

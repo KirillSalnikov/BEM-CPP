@@ -230,8 +230,8 @@ def detect_runtime() -> dict:
 def build_recommendation(usable: Optional[dict]) -> Optional[dict]:
     if not usable:
         return {
-            "conda_env_file": "environment.cuda.yml",
-            "create_command": "conda env create -f environment.cuda.yml",
+            "conda_env_file": "config/environment.cuda.yml",
+            "create_command": "conda env create -f config/environment.cuda.yml",
             "activate_command": "conda activate bem-cuda-toolchain",
             "rerun": "make cuda-toolchain-check",
         }

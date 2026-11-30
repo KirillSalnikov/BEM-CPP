@@ -154,7 +154,7 @@ def main():
             venv=prefix/'.venv'
             if not (venv/'bin/python').exists():run([python,'-m','venv',venv])
             python=venv/'bin/python'
-            run([python,'-m','pip','install','-r',source/'requirements-analysis.txt'])
+            run([python,'-m','pip','install','-r',source/'config/requirements/analysis.txt'])
             run([python]+check[1:])
         wrapper(prefix/'bin/bem',[python,source/'bem'],{'PATH':env['PATH'],'LD_LIBRARY_PATH':env['LD_LIBRARY_PATH']})
     for name,relative in bins.items():wrapper(prefix/'bin'/name,[source/relative],{'LD_LIBRARY_PATH':env['LD_LIBRARY_PATH']})

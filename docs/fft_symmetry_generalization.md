@@ -118,7 +118,7 @@ python3 tests/test_tmatrix_checkpoint_migration.py
 ```
 
 PyTorch is optional for the native CPU/group checks and required for the
-Torch/streamed FFT paths (`requirements-fft.txt`). Torch-specific tests are
+Torch/streamed FFT paths (`config/requirements/fft.txt`). Torch-specific tests are
 reported as skipped when it is absent; the independent C++ physics checks
 still run. CUDA execution on the other shapes was not part of these tests.
 
