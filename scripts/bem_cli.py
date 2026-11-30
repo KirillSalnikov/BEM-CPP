@@ -16,17 +16,17 @@ ROOT = Path(__file__).resolve().parents[1]
 DIRAC = ROOT / 'benchmarks/clifford_dielectric_20261115'
 GIB = 2**30
 METHODS = {
-    'muller': 'Мюллер P2/BDM1: GPU/FMM, все встроенные формы и OBJ, фиксированное падение и T/SO(3).',
-    'dirac': 'Дирак: экспериментальный CPU FP64, сфера/призма, фиксированное падение и T/SO(3).',
-    'pmchwt': 'PMCHWT/RWG: прежний GPU/FMM, фиксированное падение; построение T здесь не подключено.',
+    'muller': 'Мюллер P2/BDM1: GPU/FMM, все встроенные формы и OBJ, фиксированное падение, построение T-матрицы и усреднение по SO(3).',
+    'dirac': 'Дирак: экспериментальный CPU FP64, сфера/призма, фиксированное падение, построение T-матрицы и усреднение по SO(3).',
+    'pmchwt': 'PMCHWT/RWG: прежний GPU/FMM, фиксированное падение; построение T-матрицы здесь не подключено.',
 }
 
 
 def register(subparsers):
-    p = subparsers.add_parser('solve', help='единый запуск: метод, частица, фиксированное падение или T/SO(3)')
+    p = subparsers.add_parser('solve', help='единый запуск: метод, частица, фиксированное падение или построение T-матрицы с возможностью усреднения по SO(3)')
     p.add_argument('--method', choices=METHODS, default='muller', help='формулировка; default: muller')
     p.add_argument('--task', choices=('fixed', 'tmatrix', 'average'), default='fixed',
-                   help='fixed: две поляризации; tmatrix: сохранить T; average: T + аналитическое SO(3)')
+                   help='fixed: две поляризации; tmatrix: сохранить T-матрицу; average: сохранить T-матрицу и аналитическое среднее по SO(3)')
     geo = p.add_mutually_exclusive_group()
     geo.add_argument('--shape', choices=('sphere', 'prism', 'tetra'), default=None)
     geo.add_argument('--particle', type=float, nargs='+', metavar='TYPE_PARAMS', help='типы MBS 1,2,3,4,10,12,999')
@@ -44,7 +44,7 @@ def register(subparsers):
                    help='явная группа проверяется по геометрии; none отключает сокращения')
     p.add_argument('--accuracy-percent', type=float, default=1., help='целевая точность для начального подбора; не сертификат сходимости')
     p.add_argument('--ref', type=int, help='эксперт: переопределить начальное измельчение')
-    p.add_argument('--L', type=int, help='эксперт: переопределить угловой порядок T')
+    p.add_argument('--L', type=int, help='эксперт: переопределить угловой порядок T-матрицы')
     p.add_argument('--tol', type=float, help='эксперт: невязка линейной системы')
     p.add_argument('--fft-case', type=Path, help='Мюллер, встроенная призма: каталог проверенного сжатого FFT с service_assets.json')
     p.add_argument('--backend', choices=('auto','dense','fmm-sector'), default='auto', help='только Дирак')
@@ -142,7 +142,7 @@ def resolve(a):
     if not 1 <= a.threads <= (os.cpu_count() or 1):raise ValueError('Некорректное число потоков')
     if not 2 <= a.ntheta <= 100001:raise ValueError('--ntheta: 2..100001')
     if a.orientation is not None and (a.task != 'fixed' or not all(math.isfinite(x) for x in a.orientation)):
-        raise ValueError('--orientation: три конечных угла только для --task fixed; полная T задаётся в системе частицы')
+        raise ValueError('--orientation: три конечных угла только для --task fixed; полная T-матрица задаётся в системе частицы')
     if a.method != 'dirac' and (a.backend != 'auto' or a.global_patches is not None or a.batch_size is not None or a.dirac_preconditioner!='auto'):
         raise ValueError('--backend/--global-patches/--batch-size/--dirac-preconditioner относятся к Дираку')
     shape, enclosing, edge, base_panels, detected = geometry(a)
@@ -154,7 +154,7 @@ def resolve(a):
     if a.method == 'dirac' and shape not in ('sphere','prism'):
         raise ValueError('Дирак пока поддерживает только --shape sphere|prism; для этой формы выберите muller')
     if a.method == 'pmchwt' and a.task != 'fixed':
-        raise ValueError('PMCHWT: T/SO(3) не подключены; выберите muller или dirac')
+        raise ValueError('PMCHWT: построение T-матрицы и усреднение по SO(3) не подключены; выберите muller или dirac')
     if a.method == 'pmchwt' and shape == 'tetra':
         raise ValueError('PMCHWT: для тетраэдра используйте --obj')
     symmetry = a.symmetry
@@ -177,7 +177,7 @@ def resolve(a):
     kr = ka*enclosing
     order = a.L if a.L is not None else max(3,math.ceil(kr+4*kr**(1/3)+2+max(0.,math.log10(.01/accuracy))))
     if a.task == 'fixed':
-        if a.L is not None:raise ValueError('--L относится к T, а не к fixed')
+        if a.L is not None:raise ValueError('--L задаёт порядок T-матрицы для задач tmatrix и average')
         order = 1
     if not 1 <= order <= 256:raise ValueError('L вне диапазона выбранного метода')
     tol = a.tol if a.tol is not None else min(1e-8 if a.method == 'dirac' or ka<=1 else 1e-5,accuracy/1000)
@@ -204,7 +204,7 @@ def resolve(a):
     if a.global_patches is not None and (backend != 'fmm-sector' or a.task == 'fixed'):
         raise ValueError('--global-patches применяется только к секторной T-матрице Дирака')
     if a.batch_size is not None and a.task == 'fixed':
-        raise ValueError('--batch-size применяется только к столбцам T Дирака')
+        raise ValueError('--batch-size применяется только к столбцам T-матрицы в методе Дирака')
     patches = a.global_patches if a.global_patches is not None else (4096 if a.dirac_preconditioner=='full-p1' else 512 if ka > 25 else 256)
     if not 2 <= patches <= 4096:raise ValueError('--global-patches: 2..4096')
     preconditioner=a.dirac_preconditioner

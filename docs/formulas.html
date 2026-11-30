@@ -171,7 +171,7 @@ void Transmission::project_fields(const C*field,C*out)const{
     return [(p, l, m) for p in range(2) for l in range(1, order+1) for m in range(-l, l+1)]
 
 </code></pre></details></article>
-<article><h3>Усреднение по SO(3)</h3><p>Среднее билинейно по T и T*. Коэффициенты углового разложения сворачиваются до вычисления диаграммы при заданном θ.</p><a href="../third_party/mstm/so3_average.f90">third_party/mstm/so3_average.f90</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/third_party/mstm/so3_average.f90#L11">строка 11 на GitHub</a><details><summary>Исходный код</summary><pre><code>subroutine coefficients(nodr,tc,sm,cyclic_order)
+<article><h3>Усреднение по SO(3)</h3><p>При усреднении элементы T-матрицы умножаются на комплексно-сопряжённые элементы этой же матрицы. Коэффициенты углового разложения сворачиваются до вычисления диаграммы при заданном θ.</p><a href="../third_party/mstm/so3_average.f90">third_party/mstm/so3_average.f90</a> · <a href="https://github.com/KirillSalnikov/BEM-CPP/blob/main/third_party/mstm/so3_average.f90#L11">строка 11 на GitHub</a><details><summary>Исходный код</summary><pre><code>subroutine coefficients(nodr,tc,sm,cyclic_order)
          integer,intent(in)::nodr,cyclic_order
          complex(BEM_SO3_STORAGE_KIND),intent(inout)::tc(2,nodr*(nodr+2),2,nodr*(nodr+2))
          real(8),intent(out)::sm(4,4,0:2*nodr)
