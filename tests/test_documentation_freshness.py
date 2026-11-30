@@ -73,8 +73,8 @@ def main() -> int:
         for flag in action.option_strings:
             if flag.startswith("--"):
                 assert flag in documents["docs/manual/MANUAL.md"], flag
-    from build_formula_map import PAGE, page
-    assert PAGE.read_text() == page()
+    from build_formula_map import check
+    check()
 
     documented = set(re.findall(r"--[a-z][a-z0-9-]*", joined))
     implementation_sources = (

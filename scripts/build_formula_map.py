@@ -1,90 +1,145 @@
-"""Build the offline formula index from unique anchors in the release sources."""
+"""Render the Russian execution map. Readers and the freshness check need no Pandoc."""
 import argparse
+import hashlib
 import html
+from html.parser import HTMLParser
+import os
 from pathlib import Path
+import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / 'docs/formulas.html'
-GROUPS = {
-    'Мюллер': [
-        ('Блочные строки для токов J и M', 'A₁₁ = iK₁/ω, A₂₂ = −iK₁/ω; A₁₂ = (εᵢ+εₑ)S/2 + K₂ε, A₂₁ = (μᵢ+μₑ)S/2 + K₂μ.',
-         'src/muller_dense.cpp', 'const cdouble omega = k_exterior;', 23),
-        ('Компенсация сингулярности', 'H = ∇∇(Gₑ − Gᵢ). При малом kr член порядка n пропорционален (n−1) rⁿ⁻³ [I + (n−3) uuᵀ].',
-         'src/muller_nodal.cpp', 'if (scaled_radius < taylor_switch) {', 24, 'MullerTensor3 muller_hessian_difference('),
-        ('Правый предобуславливатель', 'A P⁻¹ y = b, x = P⁻¹ y. Локальные блоки строятся один раз и факторизуются.',
-         'src/muller_mbj_fmm.cpp', 'void MullerMbjPreconditioner::build(', 15),
-    ],
-    'Дирак': [
-        ('Материальные веса', 'c=1/m, ε=m². Диагональные P, N, P′, N′ удовлетворяют P N′ + N P′ = I.',
-         'src/dirac_transmission.cpp', 'Scaling scaling(C m){', 14),
-        ('Действие двух сред', 'Ah = h + P Eᵢ N′h − N Eₑ P′h. Внешней среде соответствует индекс 0, внутренней — 1.',
-         'src/dirac_transmission.cpp', 'void Transmission::apply(const C*h,C*out)const{', 7),
-        ('След падающего поля', 'b = 2N f. Для единичного направления d и поляризации e магнитное поле пропорционально d × e.',
-         'src/dirac_transmission.cpp', 'void Transmission::rhs(', 13),
-    ],
-    'PMCHWT': [
-        ('Ребро и две панели', 'На каждом общем ребре есть электрический и магнитный коэффициенты RWG. Размер системы равен 2Nₑ.',
-         'src/rwg.cpp', 'RWG build_rwg(', 24),
-        ('Сборка электрического и магнитного уравнений', 'A₁₁ = ηₑLₑ + ηᵢLᵢ, A₁₂ = −(Kₑ+Kᵢ), A₂₁ = −A₁₂, A₂₂ = Lₑ/ηₑ + Lᵢ/ηᵢ. В базовом PMCHWT масштабы равны 1, k_identity = 0.',
-         'src/operator_config.h', 'std::complex<double> ksum = K_ext[ij] + int_op_sign * K_int[ij];', 11),
-        ('Независимое построение блоков', 'Слагаемые L и K обеих сред образуют четыре блока размера Nₑ × Nₑ. Эталон NumPy позволяет проверить знаки независимо от CUDA.',
-         'scripts/operator_block_audit.py', 'def form_pmchwt_numpy(', 18),
-    ],
-    'От мод к наблюдаемым величинам': [
-        ('Входные и выходные индексы', 'N = 2L(L+2). У каждой степени l две семьи волн и 2l+1 азимутальных индексов.',
-         'scripts/tmatrix_reference.py', 'def modes(order):', 4),
-        ('Усреднение по SO(3)', 'При усреднении элементы T-матрицы умножаются на комплексно-сопряжённые элементы этой же матрицы. Коэффициенты углового разложения сворачиваются до вычисления диаграммы при заданном θ.',
-         'third_party/mstm/so3_average.f90', 'subroutine coefficients(', 22),
-        ('Угловая диаграмма среднего', 'ct = cos θ. Разложение усреднённой матрицы по угловым функциям восстанавливает зависимость от направления наблюдения.',
-         'third_party/mstm/so3_average.f90', 'subroutine ranorienscatmatrixcalc(', 22),
-        ('Матрица одной ориентации', 'Mᵢⱼ = Re Tr(σᵢ J σⱼ J†)/2. Здесь J — матрица Джонса после проекции полей на локальный поляризационный базис и умножения на ka.',
-         'scripts/scattering_frame.py', 'def mueller(fields, et, ep, ka):', 7),
-    ],
-}
+SOURCE = ROOT / 'docs/formulas.md'
+PAGE = SOURCE.with_suffix('.html')
+CSS = """
+:root{color:#162e3b;background:#fbfcfb;font:17px/1.65 'Source Sans 3',system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}header,main,.layout{min-width:0}header{padding:2.8rem max(4vw,1rem) 1rem;border-bottom:1px solid #bdcbcf}
+h1,h2,h3{line-height:1.2;text-wrap:balance}h1{font-size:clamp(1.9rem,4vw,3.1rem);margin:0 0 .4rem}
+h2{font-size:1.75rem;border-bottom:2px solid #92adb4;padding-bottom:.45rem;margin-top:2.8rem}
+h3{font-size:1.3rem;margin-top:2.3rem}a{color:#09596b;text-underline-offset:.15em}
+.layout{max-width:84rem;margin:auto;display:grid;grid-template-columns:minmax(12rem,17rem) minmax(0,56rem);gap:3vw;padding:0 3vw 3rem}
+nav{position:sticky;top:1rem;align-self:start;max-height:95vh;overflow:auto;padding:1rem 0}nav ol{padding-left:1.55rem}
+nav li{padding:.18rem 0} main{padding:0 0 2rem} p{margin:.75rem 0}strong{color:#173e4d}
+math{font-family:'STIX Two Math','Cambria Math','Latin Modern Math',math}
+.equation{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4rem;padding:.65rem .6rem;background:#edf3f3;border-left:3px solid #59919b;margin:1rem 0}
+.equation p{min-width:0;overflow-x:auto;margin:0;padding:.4rem .2rem}.eqref{font-size:.8rem;text-decoration:none}
+math[display=block]{margin:.15rem auto;width:max-content;max-width:none}code{font: .87em/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+details{margin:.5rem 0;font-size:.91rem}summary{cursor:pointer;color:#21576a;overflow-wrap:anywhere}pre{overflow:auto;background:#eaf0f2;padding:.8rem}pre code{white-space:pre}
+table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;vertical-align:top;padding:.5rem;border-bottom:1px solid #d5dfe0}
+.route{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));margin:1rem 0}.route div{border-top:3px solid #669198;padding:.6rem;background:#edf3f3}.route a{display:block}
+:target{scroll-margin-top:1rem} @media(max-width:800px){.layout{display:block;padding:0 1rem}nav{position:static;max-height:none}table{display:block;overflow:auto}}
+@media print{.layout{display:block}nav{display:none}body{background:white;color:black;font-size:11pt}h2,h3{break-after:avoid}.equation,table tr{break-inside:avoid}header{padding:0}details{font-size:9pt}}
+"""
+MARKER = re.compile(r'^@code ([^|\n]+) \| ([^|\n]+) \| (\d+)$', re.M)
 
 
-def page():
-    version = (ROOT / 'VERSION').read_text().strip()
-    parts = ['''<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Формулы и код · BEM-CPP</title>
-<style>body{max-width:60rem;margin:auto;padding:2rem 5vw;color:#192b37;font:1rem/1.6 system-ui,sans-serif}
-nav{display:flex;flex-wrap:wrap;gap:1rem}a{color:#005288}section{margin:3rem 0}article{border-top:1px solid #bdccd2;padding:.8rem 0}
-pre{overflow:auto;background:#f0f4f6;padding:1rem;line-height:1.4}summary{cursor:pointer}h1,h2,h3{line-height:1.25}
-@media print{details pre{white-space:pre-wrap}nav{display:none}}</style>
-<main><h1>Формулы и код BEM-CPP</h1>''',
-             f'<p>Версия {version}. Фрагменты извлечены из файлов этой версии. Ссылки открывают файл в локальной копии или соответствующую строку ветки main на GitHub.</p><nav>']
-    for i, title in enumerate(GROUPS):
-        parts.append(f'<a href="#group{i}">{title}</a>')
-    parts.append('</nav>')
-    for i, (title, entries) in enumerate(GROUPS.items()):
-        parts.append(f'<section id="group{i}"><h2>{title}</h2>')
-        for name, formula, file, anchor, count, *scope in entries:
-            lines = (ROOT / file).read_text().splitlines()
-            start = 0
-            if scope:
-                start = next(j for j, line in enumerate(lines) if scope[0] in line)
-                # Restrict the duplicate short-distance condition to its function.
-                end = lines.index('}', start) + 1
-            else:
-                end = len(lines)
-            matches = [j for j in range(start, end) if anchor in lines[j]]
-            if len(matches) != 1:
-                raise ValueError(f'{file}: expected one match for {anchor!r}, found {matches}')
-            first = matches[0]
-            sample = html.escape('\n'.join(lines[first:first + count]))
-            github = f'https://github.com/KirillSalnikov/BEM-CPP/blob/main/{file}#L{first+1}'
-            parts.append(f'<article><h3>{name}</h3><p>{html.escape(formula)}</p>'
-                         f'<a href="../{file}">{file}</a> · <a href="{github}">строка {first+1} на GitHub</a>'
-                         f'<details><summary>Исходный код</summary><pre><code>{sample}</code></pre></details></article>')
-        parts.append('</section>')
-    return '\n'.join(parts) + '</main></html>\n'
+def excerpt(match):
+    name, anchor, count = match.groups()
+    lines = (ROOT / name).read_text().splitlines()
+    hits = [j for j, line in enumerate(lines) if anchor in line]
+    if len(hits) != 1:
+        raise ValueError(f'{name}: "{anchor}" has {len(hits)} matches')
+    j = hits[0]
+    sample = '\n'.join(f'{n+1:5}  {lines[n]}'.rstrip() for n in range(j, min(j+int(count), len(lines))))
+    return (f'<details><summary>Код · {html.escape(name)} · строка {j+1}</summary>\n'
+            f'<pre><code>{html.escape(sample)}</code></pre>\n'
+            f'<a href="../{html.escape(name)}">Открыть исходный файл</a></details>')
+
+
+def inputs():
+    source = MARKER.sub(excerpt, SOURCE.read_text())
+    if '@code ' in source:
+        raise ValueError('Malformed @code reference')
+    version = (ROOT/'VERSION').read_text().strip()
+    digest = hashlib.sha256(Path(__file__).read_bytes() + version.encode() + source.encode()).hexdigest()
+    return source, version, digest
+
+
+def number_equations(source):
+    section, number, local = '', 0, 0
+    tokens = re.compile(r'^#{2,3} .*?\{#([\w-]+)\}$|^\$\$\n([\s\S]+?)\n\$\$$', re.M)
+
+    def label(match):
+        nonlocal section, number, local
+        if match[1]:
+            section, local = match[1], 0
+            return match[0]
+        number += 1
+        local += 1
+        anchor = f'eq-{section}-{local}'
+        return (f'::: {{#{anchor} .equation}}\n\n{match[0]}\n\n'
+                f'<a class="eqref" href="#{anchor}" aria-label="Формула {number}">({number})</a>\n\n:::')
+
+    return tokens.sub(label, source)
+
+
+def render(source, version):
+    command = [os.environ.get('PANDOC', 'pandoc'), '--from=markdown+raw_html', '--to=html5',
+               '--mathml', '--wrap=none', '--fail-if-warnings']
+    if os.environ.get('PANDOC_DATA_DIR'):
+        command.append('--data-dir=' + os.environ['PANDOC_DATA_DIR'])
+    result = subprocess.run(command, input=number_equations(source), text=True, capture_output=True)
+    if result.returncode:
+        raise SystemExit(result.stderr or 'Pandoc failed')
+    menu = ''.join(f'<li><a href="#{key}">{html.escape(title)}</a></li>'
+                   for title, key in re.findall(r'^## (.+) \{#([\w-]+)\}$', source, re.M))
+    return f'''<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Математика и исполнение · BEM-CPP</title><style>{CSS}</style></head>
+<body><header><h1>От граничного уравнения до матрицы Мюллера</h1>
+<p>BEM-CPP {version} · <a href="manual/MANUAL.md">Руководство</a> · <a href="../AGENTS.md">Протокол работы с кодом</a></p></header>
+<div class="layout"><nav aria-label="Разделы"><strong>Содержание</strong><ol>{menu}</ol></nav>
+<main>{result.stdout}</main></div></body></html>
+'''
+
+
+class Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if 'id' in attrs:
+            if attrs['id'] in self.ids:
+                raise ValueError('Duplicate id: ' + attrs['id'])
+            self.ids.add(attrs['id'])
+        if tag == 'a' and 'href' in attrs:
+            self.links.append(attrs['href'])
+
+
+def check_links(body):
+    parser = Links()
+    parser.feed(body)
+    for link in parser.links:
+        if link.startswith('#'):
+            if link[1:] not in parser.ids:
+                raise ValueError('Broken section link: ' + link)
+        elif not link.startswith(('https://', 'http://')) and not (PAGE.parent/link.split('#')[0]).is_file():
+            raise ValueError('Missing local source: ' + link)
+
+
+def signature(body, digest):
+    output = hashlib.sha256(body.encode()).hexdigest()
+    return f'<!-- source {digest} html {output} -->\n'
+
+
+def check():
+    _, _, digest = inputs()
+    body, marker = PAGE.read_text().rsplit('<!-- source ', 1)
+    if signature(body, digest) != '<!-- source ' + marker:
+        raise ValueError('Rebuild docs/formulas.html with scripts/build_formula_map.py')
+    check_links(body)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     if parser.parse_args().check:
-        if not PAGE.is_file() or PAGE.read_text() != page():
-            raise SystemExit('Rebuild docs/formulas.html with scripts/build_formula_map.py')
+        check()
     else:
-        PAGE.write_text(page())
+        source, version, digest = inputs()
+        body = render(source, version)
+        check_links(body)
+        PAGE.write_text(body + signature(body, digest))
