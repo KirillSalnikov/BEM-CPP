@@ -6,11 +6,17 @@
 module bem_mstm_average
 use bem_mstm_special
 implicit none
+#ifdef IITM_BLAS_SO3
+integer,parameter::batch=32
+#else
 integer,parameter::batch=12
+#endif
 contains
-subroutine coefficients(nodr,tc,sm,cyclic_order)
+subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows)
          integer,intent(in)::nodr,cyclic_order
-         complex(BEM_SO3_STORAGE_KIND),intent(inout)::tc(2,nodr*(nodr+2),2,nodr*(nodr+2))
+         logical,optional,intent(in)::compact_rows
+         complex(BEM_SO3_STORAGE_KIND),intent(inout)::tc(:,:,:,:)
+         integer::row_index(nodr*(nodr+2)),counts(0:cyclic_order-1),sector
          real(8),intent(out)::sm(4,4,0:2*nodr)
          complex(8),parameter::ci=(0d0,1d0)
          integer::nodrw,nblk,n,m,l,k,p,p1,kl,mn,w,u,v,t,tn,slot,first,last,nv, &
@@ -20,8 +26,29 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
          complex(8)::aw(0:2,-1:1,0:2*nodr),bw(0:2,-1:1,0:2*nodr),cw(0:2*nodr),dw(0:2*nodr)
          real(8)::vc(0:4*nodr+2),fl,fl2
 
+#ifdef IITM_BLAS_SO3
+         integer::vmax,vq,lstart,ldpanel
+         integer(8)::count_l
+         integer(8),allocatable::degree_offset(:,:,:)
+         complex(8),allocatable::packed_degree(:,:,:),conjpanel(:,:,:,:,:)
+         complex(8)::sum1,sum2
+         real(8)::coupling(nodr)
+#endif
          nodrw=2*nodr
          nblk=nodr*(nodr+2)
+         row_index=[(i,i=1,nblk)]
+         if(present(compact_rows))then
+           if(compact_rows)then
+             counts=0
+             do l=1,nodr
+               do m=-l,l
+                 sector=modulo(m,cyclic_order); counts(sector)=counts(sector)+1
+                 row_index(l*(l+1)+m)=counts(sector)
+               enddo
+             enddo
+             if(size(tc,2)/=maxval(counts))error stop 'wrong compact row count'
+           endif
+         endif
          call init(nodrw)
          sm=0d0
          do l=1,nodr
@@ -33,7 +60,7 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
          do l=1,nodr
             do m=-l,l
                kl=l*(l+1)+m
-               do mn=1,nblk
+               do mn=1,size(tc,2)
                   do p=1,2
                      a=tc(p,mn,1,kl)*pp(l)
                      b=tc(p,mn,2,kl)*pp(l)
@@ -45,15 +72,55 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
          enddo
 !$omp end parallel do
 
+#ifdef IITM_BLAS_SO3
+!        Place all incident degrees for an (n,t,v) triple next to each other.
+!        The same rows are then read many times for different total degrees w.
+         vmax=2*nodr/cyclic_order
+         allocate(degree_offset(-nodr:nodr,-vmax:vmax,nodr))
+         count_l=0
+         do n=1,nodr
+          do vq=-vmax,vmax
+           v=vq*cyclic_order
+           do t=-n,n
+            lstart=max(1,abs(t-v))
+            degree_offset(t,vq,n)=count_l+1-lstart
+            count_l=count_l+max(0,nodr-lstart+1)
+           enddo
+          enddo
+         enddo
+         allocate(packed_degree(2,2,count_l))
+!$omp parallel do schedule(dynamic) private(vq,v,t,tn,l,kl)
+         do n=1,nodr
+          do vq=-vmax,vmax
+           v=vq*cyclic_order
+           do t=-n,n
+            tn=n*(n+1)+t
+            do l=max(1,abs(t-v)),nodr
+             kl=l*(l+1)+t-v
+             packed_degree(:,:,degree_offset(t,vq,n)+l)=tc(:,row_index(tn),:,kl)
+            enddo
+           enddo
+          enddo
+         enddo
+!$omp end parallel do
+#endif
          allocate(dm(nodr,nodr,2,2,3,-nodr-1:nodr+1))
          allocate(panel(nodr,2,2,-nodr-1:nodr+1,batch),am(2,2,nodr,batch))
+#ifdef IITM_BLAS_SO3
+         allocate(conjpanel(nodr,2,2,-nodr-1:nodr+1,batch))
+         ldpanel=4*nodr*(2*nodr+3)
+#endif
          dm=0d0
          do w=0,nodrw
             last=(w/cyclic_order)*cyclic_order
             do first=-last,last,batch*cyclic_order
                nv=min(batch,(last-first)/cyclic_order+1)
 !              Reuse the second coupling coefficient across all v in a batch.
+#ifdef IITM_BLAS_SO3
+!$omp parallel do schedule(dynamic) private(slot,v,t,tn,l,m,k,u,lo,hi,vc,am,kl,fl,sum1,sum2,coupling)
+#else
 !$omp parallel do schedule(dynamic) private(slot,v,t,tn,l,m,k,u,lo,hi,vc,am,kl,fl)
+#endif
                do n=max(1,w-nodr),nodr
                   lo=max(1,abs(w-n))
                   hi=min(nodr,w+n)
@@ -65,7 +132,11 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
                         call vcfunc(v,w,-t,n,vc)
                         do l=max(lo,abs(v-t)),hi
                            kl=l*(l+1)+t-v
-                           am(:,:,l,slot)=am(:,:,l,slot)+vc(l)*tc(:,tn,:,kl)
+#ifdef IITM_BLAS_SO3
+                           am(:,:,l,slot)=am(:,:,l,slot)+vc(l)*packed_degree(:,:,degree_offset(t,v/cyclic_order,n)+l)
+#else
+                           am(:,:,l,slot)=am(:,:,l,slot)+vc(l)*tc(:,row_index(tn),:,kl)
+#endif
                         enddo
                      enddo
                   enddo
@@ -74,6 +145,21 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
                         u=m-(2*k-3)
                         if(abs(u)>w)cycle
                         call vcfunc(-u,w,m,n,vc)
+#ifdef IITM_BLAS_SO3
+                        do l=lo,hi
+                           coupling(l)=-(-1)**l*vc(l)/dble(2*l+1)
+                        enddo
+                        do slot=1,nv
+                           sum1=0;sum2=0
+                           do l=lo,hi
+                              sum1=sum1+am(1,k,l,slot)*coupling(l)
+                              sum2=sum2+am(2,k,l,slot)*coupling(l)
+                           enddo
+                           panel(n,1,k,u,slot)=phase(n)*sum1
+                           panel(n,2,k,u,slot)=phase(n)*sum2
+                           conjpanel(n,:,k,u,slot)=conjg(panel(n,:,k,u,slot))
+                        enddo
+#else
                         panel(n,:,k,u,1:nv)=0d0
                         do l=lo,hi
                            fl=-(-1)**l*vc(l)/dble(2*l+1)
@@ -82,6 +168,7 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
                            enddo
                         enddo
                         panel(n,:,k,u,1:nv)=phase(n)*panel(n,:,k,u,1:nv)
+#endif
                      enddo
                   enddo
                enddo
@@ -97,6 +184,17 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
                      n1s=max(1,w-nodr,abs(u+2*ik1-3))
                      do p=1,2
                         do p1=1,2
+#ifdef IITM_BLAS_SO3
+                           if(ns<=nodr.and.n1s<=nodr)then
+#ifdef SCIPY_BLAS
+                             call scipy_zgemm('N','T',nodr-n1s+1,nodr-ns+1,nv,dcmplx(-2*w-1), &
+#else
+                             call zgemm('N','T',nodr-n1s+1,nodr-ns+1,nv,dcmplx(-2*w-1), &
+#endif
+                               conjpanel(n1s,p1,ik1,u,1),ldpanel,panel(ns,p,ik,u,1),ldpanel, &
+                               (1d0,0d0),dm(n1s,ns,p1,p,ku,u),nodr)
+                           endif
+#else
                            do n=ns,nodr
                               do slot=1,nv
                                  a=-dble(2*w+1)*panel(n,p,ik,u,slot)
@@ -105,6 +203,7 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
                                  enddo
                               enddo
                            enddo
+#endif
                         enddo
                      enddo
                   enddo
@@ -113,6 +212,9 @@ subroutine coefficients(nodr,tc,sm,cyclic_order)
             enddo
          enddo
          deallocate(am,panel)
+#ifdef IITM_BLAS_SO3
+         deallocate(packed_degree,degree_offset,conjpanel)
+#endif
          allocate(fm(3,nodr,2,nodr,2))
             aw=0.d0
             bw=0.d0

@@ -1,7 +1,25 @@
 #pragma once
 #include "prism_symmetry_sectors.h"
+#include "streaming_sector_gmres.h"
 
 namespace bem_tmatrix {
+// Lift the learned sector inverse to physical currents. The recycled U vectors
+// live before the fixed right preconditioner; the complement still needs it.
+inline void recycled_warm_direction(const PrismSymmetrySectors& sectors,
+        bem_streaming::SectorRecycleSpace& recycle,const bem_streaming::Action& inverse,
+        const Complex* residual,Complex* step) {
+    Vector remaining(sectors.size()),coordinates(sectors.size()),physical(sectors.size());
+    sectors.encode(residual,remaining.data(),true);
+    #pragma omp parallel for schedule(static)
+    for(int s=0;s<12;++s){
+        const int lo=sectors.offsets[s];
+        recycle.sector(s).correct(coordinates.data()+lo,remaining.data()+lo);
+    }
+    for(int i=0;i<sectors.size();++i)coordinates[i]+=remaining[i];
+    sectors.decode(coordinates.data(),physical.data(),true);
+    inverse(physical.data(),step);
+}
+
 // Fit the two physical RHSs in the unitary C6 x reflection basis that the
 // preconditioner already owns. Each populated sector needs one scalar gain.
 inline WarmStartResult sector_symmetry_guess(const PrismSymmetrySectors& sectors,

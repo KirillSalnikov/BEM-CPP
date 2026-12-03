@@ -230,7 +230,7 @@ def load_operator(case):
     return result
 
 
-def serve(case, socket_path, report_path):
+def serve(case, socket_path, report_path, *, paired_action=None):
     import torch
     start=time.perf_counter()
     meta=json.loads((case/'geometry.json').read_text())
@@ -270,12 +270,38 @@ def serve(case, socket_path, report_path):
                           pinned_coefficient_bytes=gpu.pinned_coefficient_bytes,setup_s=time.perf_counter()-start)
             save();connection.sendall(struct.pack('=QQ',MAGIC,n))
             previous=0
+            pair_buffers=None
             while True:
                 header=bytearray(16);receive_into(connection,header)
                 operation,sequence=struct.unpack('=QQ',header)
                 if operation==0:break
-                if operation not in (1,2) or sequence!=previous+1:raise ValueError('Invalid FFT request sequence')
+                if sequence!=previous+1:raise ValueError('Invalid FFT request sequence')
                 previous=sequence
+                if operation==3 and paired_action is not None:
+                    if pair_buffers is None:
+                        inputs=torch.empty((2,n),dtype=torch.complex64,pin_memory=True)
+                        outputs=torch.empty_like(inputs,pin_memory=True)
+                        device_inputs=torch.empty((2,n),dtype=torch.complex64,device='cuda')
+                        pair_buffers=(inputs,outputs,device_inputs)
+                    inputs,outputs,device_inputs=pair_buffers
+                    receive_into(connection,inputs.numpy())
+                    if not np.all(np.isfinite(inputs.numpy())):raise ValueError('Nonfinite paired FFT input')
+                    begin=time.perf_counter()
+                    with torch.inference_mode():
+                        device_inputs.copy_(inputs,non_blocking=True)
+                        values=paired_action(gpu,device_inputs.unbind(),inputs.unbind())
+                        for target,value in zip(outputs.unbind(),values,strict=True):
+                            target.copy_(value,non_blocking=True)
+                        torch.cuda.current_stream().synchronize()
+                    del values,value
+                    if not np.all(np.isfinite(outputs.numpy())):raise ArithmeticError('Nonfinite paired FFT result')
+                    report['action_s']+=time.perf_counter()-begin
+                    report['calls']+=2
+                    report['paired_requests']=report.get('paired_requests',0)+1
+                    connection.sendall(struct.pack('=QQ',sequence,0))
+                    connection.sendall(memoryview(outputs.numpy()).cast('B'))
+                    continue
+                if operation not in (1,2):raise ValueError('Unsupported FFT request')
                 if operation==2 and compact_input is None:
                     compact_input=torch.empty(n,dtype=torch.complex64,pin_memory=True)
                     compact_output=torch.empty_like(compact_input,pin_memory=True)

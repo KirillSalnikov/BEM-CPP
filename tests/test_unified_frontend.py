@@ -248,3 +248,37 @@ def test_series_grid_errors_only_at_measured_sizes(tmp_path):
     assert [row['source'] for row in rows] == ['direct', 'direct', 'interpolated', 'direct']
     assert float(rows[1]['interpolation_error_pct']) == pytest.approx(.7)
     assert rows[2]['interpolation_error_pct'] == '' and rows[2]['size_index'] == '1'
+
+
+@pytest.mark.parametrize('particle,selected,flags', [
+    (['1','2','1'], 'd6h', {'--c6-pack','--c2-reuse','--mirror-pack'}),
+    (['2','2','1'], 'c6v', {'--c6-pack','--vertical-reuse'}),
+    (['3','2','1'], 'c2x', {'--c2-reuse'}),
+    (['4','1'], 'd6h', {'--c6-pack','--c2-reuse','--mirror-pack'}),
+    (['10','2','1','20'], 'd6h', {'--c6-pack','--c2-reuse','--mirror-pack'}),
+    (['12','2','1','2'], 'none', set()),
+    (['999','1'], 'none', set()),
+])
+def test_muller_modal_auto_plan_matches_particle(particle,selected,flags):
+    p=resolve(args('--particle',*particle,'--task','average'))
+    assert p['symmetry_selected']==selected
+    cmd,_=command(p)
+    assert set(cmd)&{'--c6-pack','--c2-reuse','--mirror-pack','--vertical-reuse'}==flags
+
+
+@pytest.mark.parametrize('points,selected,flag', [
+    ([[.1,0,.2],[1.3,0,-.4],[-.2,.7,.5],[-.2,-.7,.5]],'mirror_xz','--vertical-reuse'),
+    ([[.4,.8,.2],[.4,-.8,-.2],[-1.2,.3,.9],[-1.2,-.3,-.9]],'c2x','--c2-reuse'),
+    ([[.1,0,.2],[1.3,0,-.4],[-.2,.7,.5],[-.19,-.7,.5]],'none',None),
+])
+def test_muller_modal_auto_on_tetrahedral_obj(tmp_path,points,selected,flag):
+    pytest.importorskip('trimesh')
+    from itertools import combinations
+    from mbs_particle_geometry import triangulate,write_obj
+    vertices,faces,_=triangulate([np.asarray(points)[list(ids)] for ids in combinations(range(4),3)])
+    mesh=tmp_path/'particle.obj'
+    write_obj(mesh,vertices,faces)
+    p=resolve(args('--obj',str(mesh),'--task','tmatrix'))
+    assert p['symmetry_selected']==selected
+    cmd,_=command(p)
+    assert set(cmd)&{'--c6-pack','--c2-reuse','--mirror-pack','--vertical-reuse'}==({flag} if flag else set())

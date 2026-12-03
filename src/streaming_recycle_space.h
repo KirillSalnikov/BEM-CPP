@@ -10,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <numeric>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
@@ -42,7 +43,7 @@ inline double orthogonalize_sector_columns(BasisColumn column, Complex* image, i
     double after=0.;
     for(int pass=0;pass<2;++pass) {
         for(int row=0;row<count;++row) {
-            const Complex* v=column(row);
+            const auto* v=column(row);
             double re=0.,im=0.;
             #pragma omp simd reduction(+:re,im)
             for(int i=0;i<width;++i) {
@@ -52,7 +53,7 @@ inline double orthogonalize_sector_columns(BasisColumn column, Complex* image, i
             const Complex a(re,im);
             coefficients[size_t(row)*stride]+=a;
             #pragma omp simd
-            for(int i=0;i<width;++i)image[i]-=a*v[i];
+            for(int i=0;i<width;++i)image[i]-=a*Complex(v[i]);
         }
         after=0.;
         #pragma omp simd reduction(+:after)
@@ -68,7 +69,10 @@ inline double orthogonalize_sector_columns(BasisColumn column, Complex* image, i
 class RecycleSpace {
     using Vector=std::vector<Complex>;
     int size_,capacity_;
-    std::vector<Vector> solutions_,images_;
+    // Learning and pruning replace whole columns. Independent solver lanes
+    // can retain the same immutable FP64 arrays until their bases diverge.
+    using Column=std::shared_ptr<const Vector>;
+    std::vector<Column> solutions_,images_;
     bool dirty_=false;
     std::uint64_t generation_=0;
     unsigned saturated_updates_=0;
@@ -86,7 +90,7 @@ class RecycleSpace {
             const int end=std::min(first+tile,size_);
             for(int j=0;j<count;++j) {
                 const Complex a=weights[j];
-                const Complex* src=solutions_[j].data();
+                const Complex* src=solutions_[j]->data();
                 #pragma omp simd
                 for(int i=first;i<end;++i)dst[i]-=a*src[i];
             }
@@ -101,7 +105,7 @@ public:
     int capacity() const {return capacity_;}
     // Read-only diagnostic export. In sector GMRES these are coordinates
     // BEFORE the fixed right inverse, not physical surface currents.
-    const Vector& solution_column(int index) const {return solutions_.at(index);}
+    const Vector& solution_column(int index) const {return *solutions_.at(index);}
     bool dirty() const {return dirty_;}
     std::uint64_t deferred_updates() const {return deferred_updates_;}
     std::uint64_t generation() const {return generation_;}
@@ -117,12 +121,12 @@ public:
         if(this==&other || capacity_==0 || other.rank()==0)return 0;
         int added=0;
         for(int k=0;k<other.rank();++k) {
-            Vector solution=other.solutions_[k],image=other.images_[k];
+            Vector solution=*other.solutions_[k],image=*other.images_[k];
             const double before=norm(image.data(),size_);
             for(int pass=0;pass<2;++pass)for(int j=0;j<rank();++j) {
-                const Complex a=dot(images_[j].data(),image.data(),size_);
+                const Complex a=dot(images_[j]->data(),image.data(),size_);
 #pragma omp parallel for schedule(static)
-                for(int i=0;i<size_;++i){image[i]-=a*images_[j][i];solution[i]-=a*solutions_[j][i];}
+                for(int i=0;i<size_;++i){image[i]-=a*(*images_[j])[i];solution[i]-=a*(*solutions_[j])[i];}
             }
             const double length=norm(image.data(),size_),unorm=norm(solution.data(),size_);
             if(!std::isfinite(before)||!std::isfinite(length)||!std::isfinite(unorm))
@@ -130,16 +134,17 @@ public:
             if(length<=1e-8*std::max(before,1e-300))continue;
 #pragma omp parallel for schedule(static)
             for(int i=0;i<size_;++i){image[i]/=length;solution[i]/=length;}
-            solutions_.push_back(std::move(solution));images_.push_back(std::move(image));++added;
+            solutions_.push_back(std::make_shared<const Vector>(std::move(solution)));
+            images_.push_back(std::make_shared<const Vector>(std::move(image)));++added;
         }
         if(rank()>capacity_) {
             // As in learn(), prefer large inverse images (slow directions).
             // Taking a subset preserves orthogonality and the image relation.
             std::vector<int> order(rank());std::iota(order.begin(),order.end(),0);
             std::vector<double> score(rank());
-            for(int j=0;j<rank();++j)score[j]=norm(solutions_[j].data(),size_);
+            for(int j=0;j<rank();++j)score[j]=norm(solutions_[j]->data(),size_);
             std::stable_sort(order.begin(),order.end(),[&](int a,int b){return score[a]>score[b];});
-            std::vector<Vector> kept_u,kept_c;
+            std::vector<Column> kept_u,kept_c;
             for(int j=0;j<capacity_;++j){kept_u.push_back(std::move(solutions_[order[j]]));kept_c.push_back(std::move(images_[order[j]]));}
             solutions_.swap(kept_u);images_.swap(kept_c);
         }
@@ -149,24 +154,24 @@ public:
 
     void correct(Complex* solution,Complex* residual) const {
         for(int pass=0;pass<2;++pass)for(int j=0;j<rank();++j) {
-            const Complex a=dot(images_[j].data(),residual,size_);
+            const Complex a=dot(images_[j]->data(),residual,size_);
 #pragma omp parallel for schedule(static)
             for(int i=0;i<size_;++i) {
-                solution[i]+=a*solutions_[j][i];residual[i]-=a*images_[j][i];
+                solution[i]+=a*(*solutions_[j])[i];residual[i]-=a*(*images_[j])[i];
             }
         }
     }
     void project(Complex* image,int column,int stride,std::vector<Complex>& couplings) const {
         for(int pass=0;pass<2;++pass)for(int j=0;j<rank();++j) {
-            const Complex a=dot(images_[j].data(),image,size_);
+            const Complex a=dot(images_[j]->data(),image,size_);
             couplings[size_t(j)*stride+column]+=a;
 #pragma omp parallel for schedule(static)
-            for(int i=0;i<size_;++i)image[i]-=a*images_[j][i];
+            for(int i=0;i<size_;++i)image[i]-=a*(*images_[j])[i];
         }
     }
     // This path is called inside the parallel loop over independent sectors.
     void project_sector(Complex* image,int column,int stride,std::vector<Complex>& couplings) const {
-        if(rank())orthogonalize_sector_columns([&](int j){return images_[j].data();},
+        if(rank())orthogonalize_sector_columns([&](int j){return images_[j]->data();},
                                               image,size_,rank(),stride,couplings.data()+column);
     }
     void subtract_coupled_update(Complex* update,const Complex* coefficients,int count,
@@ -176,7 +181,7 @@ public:
             values[j]+=couplings[size_t(j)*stride+c]*coefficients[c];
 #pragma omp parallel for schedule(static)
         for(int i=0;i<size_;++i)for(int j=0;j<original_rank;++j)
-            update[i]-=values[j]*solutions_[j][i];
+            update[i]-=values[j]*(*solutions_[j])[i];
     }
 
     // Keep slow directions learned from different RHS, rather than freezing
@@ -190,7 +195,8 @@ public:
     }
     // A sector occupies a contiguous segment of every full Arnoldi vector.
     // Read it in place instead of copying another restart-sized basis.
-    int learn_strided(const Complex* basis,size_t leading_dimension,const std::vector<Complex>& h,
+    template<class BasisEntry>
+    int learn_strided(const BasisEntry* basis,size_t leading_dimension,const std::vector<Complex>& h,
         int stride,int used,const Action& inverse,const std::vector<Complex>& couplings,
         int projected_rank,unsigned refresh_interval=1,bool sector_update=false) {
         if(capacity_==0 || used<2)return 0;
@@ -216,8 +222,8 @@ public:
 #pragma omp parallel for schedule(static)
             for(int i=0;i<size_;++i) {
                 Complex v=0.,c=0.;
-                for(int col=0;col<used;++col)v+=coefficient[col]*basis[size_t(col)*leading_dimension+i];
-                for(int row=0;row<=used;++row)c+=image_coefficient[row]*basis[size_t(row)*leading_dimension+i];
+                for(int col=0;col<used;++col)v+=coefficient[col]*Complex(basis[size_t(col)*leading_dimension+i]);
+                for(int row=0;row<=used;++row)c+=image_coefficient[row]*Complex(basis[size_t(row)*leading_dimension+i]);
                 vector[i]=v;image[i]=c;
             }
             inverse(vector.data(),solution.data());
@@ -228,14 +234,14 @@ public:
             double length;
             if(sector_update && rank()) {
                 std::vector<Complex> weights(rank());
-                length=orthogonalize_sector_columns([&](int j){return images_[j].data();},
+                length=orthogonalize_sector_columns([&](int j){return images_[j]->data();},
                                                      image.data(),size_,rank(),1,weights.data());
                 subtract_sector_columns(solution.data(),weights.data(),rank());
             } else {
                 for(int pass=0;pass<2;++pass)for(int j=0;j<rank();++j) {
-                    const Complex a=dot(images_[j].data(),image.data(),size_);
+                    const Complex a=dot(images_[j]->data(),image.data(),size_);
 #pragma omp parallel for schedule(static)
-                    for(int i=0;i<size_;++i) {image[i]-=a*images_[j][i];solution[i]-=a*solutions_[j][i];}
+                    for(int i=0;i<size_;++i) {image[i]-=a*(*images_[j])[i];solution[i]-=a*(*solutions_[j])[i];}
                 }
                 length=norm(image.data(),size_);
             }
@@ -243,14 +249,15 @@ public:
             if(!std::isfinite(length) || !std::isfinite(unorm) || length<=1e-10*std::max(before,1e-300))continue;
 #pragma omp parallel for schedule(static)
             for(int i=0;i<size_;++i) {image[i]/=length;solution[i]/=length;}
-            images_.push_back(image);solutions_.push_back(solution);++added;
+            images_.push_back(std::make_shared<const Vector>(image));
+            solutions_.push_back(std::make_shared<const Vector>(solution));++added;
         }
         if(rank()>capacity_) {
             std::vector<int> order(rank());std::iota(order.begin(),order.end(),0);
             std::vector<double> score(rank());
-            for(int j=0;j<rank();++j)score[j]=norm(solutions_[j].data(),size_);
+            for(int j=0;j<rank();++j)score[j]=norm(solutions_[j]->data(),size_);
             std::stable_sort(order.begin(),order.end(),[&](int a,int b){return score[a]>score[b];});
-            std::vector<Vector> kept_u,kept_c;
+            std::vector<Column> kept_u,kept_c;
             for(int j=0;j<capacity_;++j) {
                 kept_u.push_back(std::move(solutions_[order[j]]));kept_c.push_back(std::move(images_[order[j]]));
             }
@@ -262,10 +269,10 @@ public:
 
     bool validate() const {
         for(int j=0;j<rank();++j) {
-            for(const auto& x:solutions_[j])if(!std::isfinite(x.real()) || !std::isfinite(x.imag()))return false;
-            for(const auto& x:images_[j])if(!std::isfinite(x.real()) || !std::isfinite(x.imag()))return false;
+            for(const auto& x:*solutions_[j])if(!std::isfinite(x.real()) || !std::isfinite(x.imag()))return false;
+            for(const auto& x:*images_[j])if(!std::isfinite(x.real()) || !std::isfinite(x.imag()))return false;
             for(int k=0;k<=j;++k)
-                if(std::abs(dot(images_[j].data(),images_[k].data(),size_)-(j==k?1.:0.))>1e-8)return false;
+                if(std::abs(dot(images_[j]->data(),images_[k]->data(),size_)-(j==k?1.:0.))>1e-8)return false;
         }
         return rank()>0;
     }
@@ -285,11 +292,13 @@ public:
         if(!stream || std::memcmp(magic,expected,16) || std::string(stored_signature,64)!=signature ||
            dimensions[0]!=std::uint64_t(size_) || count==0 || count>std::uint64_t(capacity_) ||
            file_size!=std::streamoff(104+2*count*size_*sizeof(Complex)))return false;
-        std::vector<Vector> u(count,Vector(size_)),c(count,Vector(size_));
+        std::vector<Column> u(count),c(count);
         std::uint64_t checksum=1469598103934665603ULL;
-        for(auto* list: {&u,&c})for(auto& v:*list) {
+        for(auto* list: {&u,&c})for(auto& column:*list) {
+            Vector v(size_);
             stream.read(reinterpret_cast<char*>(v.data()),v.size()*sizeof(Complex));
             checksum=hash_bytes(checksum,v.data(),v.size()*sizeof(Complex));
+            column=std::make_shared<const Vector>(std::move(v));
         }
         if(!stream || checksum!=dimensions[2])return false;
         solutions_.swap(u);images_.swap(c);
@@ -301,7 +310,7 @@ public:
         if(!dirty_ || rank()==0 || path.empty() || signature.size()!=64)return;
         std::uint64_t checksum=1469598103934665603ULL;
         for(const auto* list: {&solutions_,&images_})for(const auto& v:*list)
-            checksum=hash_bytes(checksum,v.data(),v.size()*sizeof(Complex));
+            checksum=hash_bytes(checksum,v->data(),v->size()*sizeof(Complex));
         const std::string temporary=path+".tmp."+std::to_string(getpid());
         std::ofstream stream(temporary.c_str(),std::ios::binary|std::ios::trunc);
         const char magic[16]="BEM_T_RECYCLE_1";
@@ -309,7 +318,7 @@ public:
         stream.write(magic,16);stream.write(signature.data(),64);
         stream.write(reinterpret_cast<const char*>(dimensions),sizeof(dimensions));
         for(const auto* list: {&solutions_,&images_})for(const auto& v:*list)
-            stream.write(reinterpret_cast<const char*>(v.data()),v.size()*sizeof(Complex));
+            stream.write(reinterpret_cast<const char*>(v->data()),v->size()*sizeof(Complex));
         stream.close();
         if(!stream || std::rename(temporary.c_str(),path.c_str())) {
             std::remove(temporary.c_str());throw std::runtime_error("could not save T recycle space");

@@ -42,7 +42,17 @@ class VerticalReuseTest(unittest.TestCase):
                                        rtol=2e-10,atol=1e-12)
             run('auto')
             self.assertEqual(json.loads((root/'auto/summary.json').read_text())['pairs_this_run'],[])
-            bad=run('wrong',environment=dict(env,BEM_TEST_FAKE_C6V='0'),success=False)
+            wrong=dict(env,BEM_TEST_FAKE_C6V='0')
+            run('wrong',environment=wrong)
+            run('wrong_direct',['--particle-symmetry','off'],environment=wrong)
+            rejected=json.loads((root/'wrong/summary.json').read_text())
+            self.assertFalse(rejected['symmetry_reuse']['passed'])
+            self.assertEqual(rejected['reconstructed_columns'],0)
+            np.testing.assert_allclose(np.load(root/'wrong/tmatrix.npy'),np.load(root/'wrong_direct/tmatrix.npy'),
+                                       rtol=2e-10,atol=1e-12)
+            run('wrong',environment=wrong)
+            self.assertEqual(json.loads((root/'wrong/summary.json').read_text())['pairs_this_run'],[])
+            bad=run('explicit',['--particle-symmetry','off','--vertical-reuse'],environment=wrong,success=False)
             self.assertIn('sigma_v_xz column audit failed',bad.stderr)
             self.assertFalse(any(json.loads(p.read_text()).get('derived_by')=='sigma_v_xz'
                                  for p in (root/'wrong/columns').glob('*.json')))

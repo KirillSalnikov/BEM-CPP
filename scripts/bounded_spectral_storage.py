@@ -364,7 +364,10 @@ class StreamedSpectralBlock:
                     dtype=torch.float16 if direct else torch.float32
                     data=[unpack_factor(t,layout,dtype) if layout is not None else t
                           for t,layout in zip(data[:2],self.factor_transport[number])]+[data[2]]
-                if direct:
+                factor_product=getattr(self,"experimental_factor_product",None)
+                if factor_product is not None:
+                    product=factor_product(data[0],factor_product(data[1],source))*data[2]
+                elif direct:
                     product=half_product(data[0],half_product(data[1],source))*data[2]
                 else:
                     left,right=[torch.view_as_complex(a.float()) for a in data[:2]]

@@ -61,6 +61,15 @@ int main()try {
   const size_t one_basis=size_t(width)*(restart+1)*sizeof(Complex);
   if(single.residual>1e-11 || single.basis_peak_bytes>one_basis || !single.basis_peak_bytes)
    throw std::runtime_error("inactive sectors allocated Arnoldi storage");
+  setenv("BEM_SECTOR_ARNOLDI_FP32","1",1);
+  const auto compact=sector_gmres(diagonal,diagonal,rhs.data(),solution.data(),off,restart,1e-11,100,false);
+  unsetenv("BEM_SECTOR_ARNOLDI_FP32");
+  diagonal(solution.data(),image.data());
+  for(int i=0;i<total;++i)image[i]-=rhs[i];
+  const double verified=norm(image.data(),total)/norm(rhs.data(),total);
+  if(compact.basis_peak_bytes*2!=single.basis_peak_bytes || !compact.strict_checks ||
+     !(verified<=1e-11) || std::abs(verified-compact.residual)>1e-14)
+   throw std::runtime_error("compact sector basis storage or true residual mismatch");
   const Action coupled=[&](const Complex* a,Complex* out){
    diagonal(a,out);for(int i=0;i<width;++i)out[width+i]+=Complex(1e-4,2e-4)*a[i];
   };

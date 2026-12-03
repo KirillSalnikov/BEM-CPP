@@ -410,8 +410,21 @@ int main(int argc,char** argv) try {
     const char* warm_setting=std::getenv("BEM_TMATRIX_SYMMETRY_WARM_START");
     const bool symmetry_warm_start=!device_solver && d6h_geometry &&
         warm_setting && std::strcmp(warm_setting,"0")!=0;
+    double x_true_restart_at=0.;
+    if(const char* setting=std::getenv("BEM_SECTOR_X_TRUE_RESTART_AT")) {
+        char* end=nullptr;
+        x_true_restart_at=std::strtod(setting,&end);
+        if(end==setting || *end || !std::isfinite(x_true_restart_at) ||
+           x_true_restart_at<0. || x_true_restart_at>=1.)
+            throw std::invalid_argument("BEM_SECTOR_X_TRUE_RESTART_AT must be in [0,1)");
+    }
     const int near_warm_steps=sector_integer("BEM_TMATRIX_NEAR_WARM_STEPS",0,16);
     const bool near_warm_gcr=sector_integer("BEM_TMATRIX_NEAR_WARM_GCR",0,1)!=0;
+    const int native_y_steps=sector_integer("BEM_TMATRIX_NATIVE_Y_STEPS",0,16);
+    const int native_y_recycle=sector_integer("BEM_TMATRIX_NATIVE_Y_RECYCLE",0,1);
+    if(native_y_recycle && !native_y_steps)throw std::invalid_argument("native Y recycle requires preview steps");
+    if(native_y_steps && (!sector_solver || !symmetry_warm_start || !std::getenv("BEM_TMATRIX_COMPRESSED_FFT_SOCKET") || !op.fmm_near_fp32 || hybrid_requested))
+        throw std::invalid_argument("native Y preview requires a single GPU FFT sector solver with native mixed FMM");
     if(near_warm_gcr && near_warm_steps<2)
         throw std::invalid_argument("BEM_TMATRIX_NEAR_WARM_GCR requires at least two near warm steps");
     if(near_warm_steps && (!sector_solver || !symmetry_warm_start ||
@@ -833,6 +846,7 @@ int main(int argc,char** argv) try {
          <<",\"fft_inner_steps\":"<<fft_inner<<",\"flexible_gmres\":"<<(fft_inner?"true":"false")
          <<",\"fft_correction_radius_h\":"<<fft_radius
          <<",\"symmetry_warm_start\":"<<(symmetry_warm_start?"true":"false")
+         <<",\"x_true_restart_at\":"<<x_true_restart_at
          <<",\"near_warm_steps\":"<<near_warm_steps
          <<",\"near_warm_gcr\":"<<(near_warm_gcr?"true":"false")
          <<",\"krylov_recycle_capacity\":"<<recycle_capacity
@@ -854,6 +868,7 @@ int main(int argc,char** argv) try {
         MullerPairedGmresResult result;
         bem_tmatrix::WarmStartResult warm;
         bem_tmatrix::NearWarmResult near_warm;
+        bem_tmatrix::NearWarmResult native_y;
         bool used_sector_fit=false;
         int iterations_x=0,iterations_y=0,strict_checks_x=0,strict_checks_y=0,deferred_checks_x=0,deferred_checks_y=0;
         double recycle_update_seconds=0,host_action_seconds=0,host_strict_seconds=0,host_orthogonalization_seconds=0;
@@ -986,7 +1001,7 @@ int main(int argc,char** argv) try {
                 };
             const auto x=sector_solver?bem_tmatrix::solve_prism_sectors_with_ritz(action,x_strict,inverse,encoded_inverse,symmetry_sectors,
                 rhs[0].data(),solution[0].data(),restart,tol,maxiter,false,true,
-                operation==3 && sector_recycle_capacity?active_recycle:nullptr,&packet.sector_iterations_x,encoded_action,first_replacement):
+                operation==3 && sector_recycle_capacity?active_recycle:nullptr,&packet.sector_iterations_x,encoded_action,first_replacement,operation==3?x_true_restart_at:0.):
                 bem_streaming::gmres(action,strict,inverse,rhs[0].data(),solution[0].data(),n,restart,tol,maxiter,
                 true,false,fft_inner?nullptr:&recycle,operation==3,fft_inner>0);
             // Operation 3 is reserved for production packets. Independent
@@ -1003,6 +1018,18 @@ int main(int argc,char** argv) try {
                     packet.near_warm=bem_tmatrix::refine_near_warm_start(symmetry_orbit,warm,solution[0],
                         std::move(checked_image),rhs[1],solution[1],tol,near_warm_steps,
                         [&](const Complex* a,Complex* b){op.add_host_correction(a,b);},inverse,action,near_warm_gcr);
+                }
+                if(warm.fitted && native_y_steps && warm.rank==12) {
+                    const bem_streaming::Action native=[&](const Complex* a,Complex* out){op.matvec(a,out);};
+                    bool use_space=native_y_recycle && active_recycle && active_recycle->rank();
+                    const bem_streaming::Action direction=[&](const Complex* r,Complex* step){
+                        if(use_space){
+                            use_space=false;
+                            bem_tmatrix::recycled_warm_direction(symmetry_sectors,*active_recycle,inverse,r,step);
+                        }else inverse(r,step);
+                    };
+                    packet.native_y=bem_tmatrix::refine_native_warm_start(rhs[1],solution[1],.50*tol,
+                        native_y_steps,native,direction,action);
                 }
                 std::printf("  [T symmetry warm start] rank=%d rhs_fit=%.6e amplification=%.3f fitted=%d seconds=%.3f\n",
                     warm.rank,warm.relative_rhs_error,warm.amplification,warm.fitted,warm.seconds);
@@ -1029,7 +1056,7 @@ int main(int argc,char** argv) try {
             strict_checks_x=x.strict_checks;strict_checks_y=y.strict_checks;
             deferred_checks_x=x.deferred_strict_checks;deferred_checks_y=y.deferred_strict_checks;
             result.iterations=std::max(x.iterations,y.iterations);
-            result.seconds=x.seconds+y.seconds+warm.seconds+packet.near_warm.seconds;
+            result.seconds=x.seconds+y.seconds+warm.seconds+packet.near_warm.seconds+packet.native_y.seconds;
             result.final_residual_x=x.residual;result.final_residual_y=y.residual;
             result.converged_x=x.residual<=tol;result.converged_y=y.residual<=tol;
         }
@@ -1167,6 +1194,9 @@ int main(int argc,char** argv) try {
               <<",\"symmetry_warm_start_s\":"<<warm.seconds
               <<",\"near_warm_s\":"<<packet.near_warm.seconds
               <<",\"near_warm_predicted_residual\":"<<packet.near_warm.predicted_residual
+              <<",\"native_y_preview_s\":"<<packet.native_y.seconds
+              <<",\"native_y_preview_residual\":"<<packet.native_y.predicted_residual
+              <<",\"native_y_preview_updates\":"<<packet.native_y.updates
               <<",\"near_warm_updates\":"<<packet.near_warm.updates
               <<",\"rhs_s\":"<<rhs_seconds<<",\"strict_residual_x\":"<<rx<<",\"strict_residual_y\":"<<ry
               <<",\"check_s\":"<<check_seconds<<",\"farfield_s\":"<<farfield_seconds

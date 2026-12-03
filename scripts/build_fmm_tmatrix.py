@@ -24,7 +24,7 @@ from tmatrix_so3_mstm import analytic_mueller_tmatrix
 from tmatrix_symmetry import c2x_plan, c2x_partner_column
 import tmatrix_c6
 import tmatrix_pipeline
-from tmatrix_order_shell import shell_schedule
+from tmatrix_order_shell import muller_modal_reductions, shell_schedule
 from tmatrix_reference import (modes, tangent_frame, transverse_harmonics, transverse_harmonic_block,
                                analytic_mueller)
 
@@ -184,9 +184,8 @@ def main():
         if args.particle_symmetry=='auto':
             full=not (args.columns or args.column_indices or args.plane_only)
             if full:
-                args.c2_reuse=sym['c2_x'];args.c6_pack=sym['c6_z']
-                args.vertical_reuse=sym['vertical_mirror'] and not args.c2_reuse
-                args.mirror_pack=sym['c6_z'] and sym['horizontal_mirror']
+                for name, enabled in muller_modal_reductions(sym).items():
+                    setattr(args, name, enabled)
             args.incident_prefetch=not args.release_incident_buffer
             # Small-ka higher multipoles radiate by cancellation. Keep the
             # radiation integral accurate; this does not replace covariance
@@ -521,7 +520,7 @@ def main():
     else:
         work_order=requested
     def update_symmetry_columns(new_sources=None):
-        nonlocal symmetry_report,symmetry_verified
+        nonlocal symmetry_report,symmetry_verified,m_reuse,work_order
         if not m_reuse:
             return
         became_verified=not symmetry_verified
@@ -544,7 +543,15 @@ def main():
                 'reconstructed_columns_have_no_independent_residual_check':True}
             atomic_json(out/reuse_audit_file,symmetry_report)
             if not symmetry_report['passed']:
-                raise RuntimeError(f'{reuse_method} column audit failed: {maximum:.3e}; no symmetry-derived columns accepted')
+                if particle_info is None or args.particle_symmetry!='auto':
+                    raise RuntimeError(f'{reuse_method} column audit failed: {maximum:.3e}; no symmetry-derived columns accepted')
+                # A mesh symmetry may fail for the discretized operator. Keep
+                # independent columns and require direct coverage of both signs.
+                m_reuse=False
+                previous=set(work_order)
+                work_order=requested
+                print(f'{reuse_method} column audit failed: {maximum:.3e}; solving both signs of m',flush=True)
+                return [i for i in requested if i not in previous and not valid_column(i)]
             symmetry_verified=True
             print(f'{reuse_method} covariance accepted on {len(comparisons)} independent column pairs: {maximum:.3e}',flush=True)
         # Scan all representatives once on resume / first acceptance. During
@@ -858,7 +865,9 @@ def main():
                         check['column_sha256']=hashes
                         atomic_json(out/'c6_batches'/f'{batch}.json',check)
                         saved=group
-                update_symmetry_columns(saved)
+                extra_columns=update_symmetry_columns(saved)
+                if extra_columns:
+                    tasks.extend(single_tasks(extra_columns))
                 atomic_json(out/'progress.json',{'state':'solving','pid':os.getpid(),'mode_count':count,
                             'last_columns':saved,'last_attempted_columns':group,'rhs_kind':kind,
                             'pairs_this_run':len(timings),'remaining_worker_pairs':len(tasks)+len(inflight),'last_pair':status,
@@ -958,7 +967,7 @@ def main():
             'additional_control_columns':sorted(int(p.stem) for p in column_dir.glob('*.json')
                 if int(p.stem) not in requested_set and valid_column(int(p.stem))),
             'is_complete_T_matrix':complete,'reciprocity_inferred_entries':0}
-    if m_reuse:
+    if symmetry_report is not None or m_reuse:
         report['symmetry_reuse']=symmetry_report
         report['independently_solved_columns']=sum('derived_by' not in item for item in all_status)
         report['reconstructed_columns']=sum(item.get('derived_by')==reuse_method for item in all_status)
@@ -973,7 +982,7 @@ def main():
             'version':tmatrix_c6.VERSION,'phase_codes_per_packet':2,'maximum_columns_per_packet':12 if args.mirror_pack else 6,
             'horizontal_reflection_parity':args.mirror_pack,
             'vertical_reflection_from_C2_and_horizontal':bool(args.mirror_pack and args.c2_reuse),
-            'vertical_reflection_reuse':args.vertical_reuse,
+            'vertical_reflection_reuse':bool(args.vertical_reuse and symmetry_verified),
             'shared_incident_cache':not args.no_incident_cache,
             'released_incident_buffer':args.release_incident_buffer,
             'independent_reference_audits_complete':len(audits)==len(c6_reference_groups) and all(a['passed'] for a in audits),

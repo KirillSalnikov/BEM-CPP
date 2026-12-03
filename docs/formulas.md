@@ -474,7 +474,7 @@ $s$ — степень углового разложения, $P_s$ — поли
 
 Адаптер вычисляет относительный дефект взаимности T-матрицы. При превышении `reciprocal_fast_tol` он проводит вторую свёртку переставленного взаимного партнёра и из неё восстанавливает $M_{12}$ и $M_{43}$; входная T-матрица сохраняется. При заявленной циклической симметрии отдельно контролируются запрещённые блоки. Разрядность хранения передаваемых коэффициентов и разрядность накопления фиксируются в метаданных. [Исходная программа и изменения проекта](#ref-mstm).
 
-@code third_party/mstm/so3_average.f90 | subroutine coefficients(nodr,tc,sm,cyclic_order) | 18
+@code third_party/mstm/so3_average.f90 | subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows) | 18
 @code third_party/mstm/so3_average.f90 | call rotcoef(ct,2,nodrexp,dc) | 22
 @code scripts/tmatrix_so3_mstm.py | return .5*values.reshape | 10
 

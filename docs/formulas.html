@@ -109,20 +109,20 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <p>Ветвление между драйверами сосредоточено в <code>command</code>. Мюллер использует <code>build_fmm_tmatrix.py</code> и постоянный <code>muller_tmatrix_fmm_server</code>, Дирак — <code>dirac_plane.py</code> или <code>tmatrix.py</code>, PMCHWT — отдельную программу с базисом RWG. Ветки отладки и исследовательские варианты, вызываемые напрямую из <code>benchmarks/</code>, имеют собственные параметры. В <a href="../AGENTS.md">руководстве агенту</a> указаны измеренные конфигурации.</p>
 <details>
 <summary>
-Код · scripts/bem_cli.py · строка 268
+Код · scripts/bem_cli.py · строка 282
 </summary>
-<pre><code>  268  def command(plan, resume=False):
-  269      p=plan; out=Path(p[&#x27;out&#x27;])/&#x27;result&#x27;; py=sys.executable
-  270      m=complex(*p[&#x27;index&#x27;]); env={&#x27;OMP_NUM_THREADS&#x27;:str(p[&#x27;threads&#x27;]),&#x27;OPENBLAS_NUM_THREADS&#x27;:&#x27;1&#x27;,&#x27;OMP_WAIT_POLICY&#x27;:&#x27;PASSIVE&#x27;}
-  271      if p[&#x27;method&#x27;]==&#x27;dirac&#x27;:
-  272          module=&#x27;dirac_plane.py&#x27; if p[&#x27;task&#x27;]==&#x27;fixed&#x27; else &#x27;tmatrix.py&#x27;
-  273          program=ROOT/&#x27;scripts&#x27;/module if p[&#x27;task&#x27;]==&#x27;fixed&#x27; else DIRAC/module
-  274          cmd=[py,str(program),&#x27;--shape&#x27;,p[&#x27;shape&#x27;],&#x27;--ka&#x27;,str(p[&#x27;ka&#x27;]),&#x27;--index&#x27;,str(m),&#x27;--aspect&#x27;,str(p[&#x27;aspect&#x27;]),
-  275               &#x27;--ref&#x27;,str(p[&#x27;ref&#x27;]),&#x27;--degree&#x27;,str(p[&#x27;degree&#x27;]),&#x27;--order&#x27;,&#x27;24&#x27;,&#x27;--target-order&#x27;,&#x27;13&#x27;,&#x27;--near-subdiv&#x27;,&#x27;1&#x27;,
-  276               &#x27;--tol&#x27;,str(p[&#x27;tolerance&#x27;]),&#x27;--backend&#x27;,p[&#x27;backend&#x27;],&#x27;--ram-budget-gib&#x27;,str(p[&#x27;ram_budget_gib&#x27;]),
-  277               &#x27;--kernel-budget-gib&#x27;,str(max(.01,.40*p[&#x27;ram_budget_gib&#x27;]) if p[&#x27;backend&#x27;]==&#x27;dense&#x27;
-  278                                          else min(2. if p.get(&#x27;estimated_base_mesh_panels&#x27;,0)&gt;100000 else 8.,max(.01,.15*p[&#x27;ram_budget_gib&#x27;]))),&#x27;--out&#x27;,str(out)]
-  279          if p[&#x27;task&#x27;]==&#x27;fixed&#x27;:</code></pre>
+<pre><code>  282  def command(plan, resume=False):
+  283      p=plan; out=Path(p[&#x27;out&#x27;])/&#x27;result&#x27;; py=sys.executable
+  284      m=complex(*p[&#x27;index&#x27;]); env={&#x27;OMP_NUM_THREADS&#x27;:str(p[&#x27;threads&#x27;]),&#x27;OPENBLAS_NUM_THREADS&#x27;:&#x27;1&#x27;,&#x27;OMP_WAIT_POLICY&#x27;:&#x27;PASSIVE&#x27;}
+  285      if p[&#x27;method&#x27;]==&#x27;dirac&#x27;:
+  286          module=&#x27;dirac_plane.py&#x27; if p[&#x27;task&#x27;]==&#x27;fixed&#x27; else &#x27;tmatrix.py&#x27;
+  287          program=ROOT/&#x27;scripts&#x27;/module if p[&#x27;task&#x27;]==&#x27;fixed&#x27; else DIRAC/module
+  288          cmd=[py,str(program),&#x27;--shape&#x27;,p[&#x27;shape&#x27;],&#x27;--ka&#x27;,str(p[&#x27;ka&#x27;]),&#x27;--index&#x27;,str(m),&#x27;--aspect&#x27;,str(p[&#x27;aspect&#x27;]),
+  289               &#x27;--ref&#x27;,str(p[&#x27;ref&#x27;]),&#x27;--degree&#x27;,str(p[&#x27;degree&#x27;]),&#x27;--order&#x27;,&#x27;24&#x27;,&#x27;--target-order&#x27;,&#x27;13&#x27;,&#x27;--near-subdiv&#x27;,&#x27;1&#x27;,
+  290               &#x27;--tol&#x27;,str(p[&#x27;tolerance&#x27;]),&#x27;--backend&#x27;,p[&#x27;backend&#x27;],&#x27;--ram-budget-gib&#x27;,str(p[&#x27;ram_budget_gib&#x27;]),
+  291               &#x27;--kernel-budget-gib&#x27;,str(max(.01,.40*p[&#x27;ram_budget_gib&#x27;]) if p[&#x27;backend&#x27;]==&#x27;dense&#x27;
+  292                                          else min(2. if p.get(&#x27;estimated_base_mesh_panels&#x27;,0)&gt;100000 else 8.,max(.01,.15*p[&#x27;ram_budget_gib&#x27;]))),&#x27;--out&#x27;,str(out)]
+  293          if p[&#x27;task&#x27;]==&#x27;fixed&#x27;:</code></pre>
 <a href="../scripts/bem_cli.py">Открыть исходный файл</a>
 </details>
 <h2 id="physics">Геометрия, поля и квадратуры</h2>
@@ -178,22 +178,22 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <p>Скобки <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌈</mo><mo>⋅</mo><mo stretchy="false" form="postfix">⌉</mo></mrow><annotation encoding="application/x-tex">\lceil\cdot\rceil</annotation></semantics></math> означают округление вверх. Для фиксированного падения сферический порядок не подбирается. Обе оценки служат отправной точкой. Проверяйте отдельно <a href="#galerkin">граничную сетку</a> и <a href="#checks">усечение мод в конечной диаграмме</a>. Пример с численными расхождениями при <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mi>a</mi><mo>=</mo><mn>30</mn></mrow><annotation encoding="application/x-tex">ka=30</annotation></semantics></math> приведён в <a href="../AGENTS.md">руководстве агенту</a>.</p>
 <details>
 <summary>
-Код · scripts/bem_cli.py · строка 195
+Код · scripts/bem_cli.py · строка 209
 </summary>
-<pre><code>  195      ppw = (3./(degree+1) if a.method == &#x27;dirac&#x27; else 4.) * max(1.,(.01/accuracy)**.25)
-  196      ref = a.ref if a.ref is not None else max(1, math.ceil(math.log2(max(1., edge*ka*max(1.,abs(m))*ppw/(2*math.pi)))))
-  197      if not 0 &lt;= ref &lt;= 9:raise ValueError(&#x27;Требуется ref вне 0..9; задайте другой размер/сетку явно&#x27;)
-  198      kr = ka*enclosing
-  199      order = a.L if a.L is not None else max(3,math.ceil(kr+4*kr**(1/3)+2+max(0.,math.log10(.01/accuracy))))
-  200      if a.task == &#x27;fixed&#x27;:
-  201          if a.L is not None:raise ValueError(&#x27;--L задаёт порядок T-матрицы для задач tmatrix и average&#x27;)
-  202          order = 1
-  203      if not 1 &lt;= order &lt;= 256:raise ValueError(&#x27;L вне диапазона выбранного метода&#x27;)
-  204      tol = a.tol if a.tol is not None else min(1e-8 if a.method == &#x27;dirac&#x27; or ka&lt;=1 else 1e-5,accuracy/1000)
-  205      if not math.isfinite(tol) or not 1e-12 &lt;= tol &lt; 1:raise ValueError(&#x27;--tol: от 1e-12 до 1 (не включая 1)&#x27;)
-  206      available = psutil.virtual_memory().available/GIB
-  207      ram = min(a.ram_gib or max(.25, available-4), max(.25,available-2))
-  208      if a.ram_gib is not None:finite_positive(a.ram_gib,&#x27;ram-gib&#x27;)</code></pre>
+<pre><code>  209      ppw = (3./(degree+1) if a.method == &#x27;dirac&#x27; else 4.) * max(1.,(.01/accuracy)**.25)
+  210      ref = a.ref if a.ref is not None else max(1, math.ceil(math.log2(max(1., edge*ka*max(1.,abs(m))*ppw/(2*math.pi)))))
+  211      if not 0 &lt;= ref &lt;= 9:raise ValueError(&#x27;Требуется ref вне 0..9; задайте другой размер/сетку явно&#x27;)
+  212      kr = ka*enclosing
+  213      order = a.L if a.L is not None else max(3,math.ceil(kr+4*kr**(1/3)+2+max(0.,math.log10(.01/accuracy))))
+  214      if a.task == &#x27;fixed&#x27;:
+  215          if a.L is not None:raise ValueError(&#x27;--L задаёт порядок T-матрицы для задач tmatrix и average&#x27;)
+  216          order = 1
+  217      if not 1 &lt;= order &lt;= 256:raise ValueError(&#x27;L вне диапазона выбранного метода&#x27;)
+  218      tol = a.tol if a.tol is not None else min(1e-8 if a.method == &#x27;dirac&#x27; or ka&lt;=1 else 1e-5,accuracy/1000)
+  219      if not math.isfinite(tol) or not 1e-12 &lt;= tol &lt; 1:raise ValueError(&#x27;--tol: от 1e-12 до 1 (не включая 1)&#x27;)
+  220      available = psutil.virtual_memory().available/GIB
+  221      ram = min(a.ram_gib or max(.25, available-4), max(.25,available-2))
+  222      if a.ram_gib is not None:finite_positive(a.ram_gib,&#x27;ram-gib&#x27;)</code></pre>
 <a href="../scripts/bem_cli.py">Открыть исходный файл</a>
 </details>
 <h3 id="galerkin">Метод моментов и выбор Галёркина</h3>
@@ -890,15 +890,15 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 </details>
 <details>
 <summary>
-Код · tools/muller_tmatrix_fmm_server.cpp · строка 942
+Код · tools/muller_tmatrix_fmm_server.cpp · строка 957
 </summary>
-<pre><code>  942                  if(regular_near){regular_near-&gt;apply(op,x,y);return;}
-  943                  if(!scheduler){op.matvec_strict(x,y);return;}
-  944                  // The CPU task owns the exact candidate being checked. The
-  945                  // owning solver cannot advance until its original gate returns.
-  946                  const std::vector&lt;Complex&gt; snapshot(x,x+n);
-  947                  bem_streaming::HybridScheduler::Work host;
-  948                  if(cpu_checker)host=[&amp;]{bem_cpu::configure_threads(cpu_threads,&quot;BEM_CPU_AFFINITY&quot;);cpu_checker-&gt;apply(snapshot.data(),y);};</code></pre>
+<pre><code>  957                  if(regular_near){regular_near-&gt;apply(op,x,y);return;}
+  958                  if(!scheduler){op.matvec_strict(x,y);return;}
+  959                  // The CPU task owns the exact candidate being checked. The
+  960                  // owning solver cannot advance until its original gate returns.
+  961                  const std::vector&lt;Complex&gt; snapshot(x,x+n);
+  962                  bem_streaming::HybridScheduler::Work host;
+  963                  if(cpu_checker)host=[&amp;]{bem_cpu::configure_threads(cpu_threads,&quot;BEM_CPU_AFFINITY&quot;);cpu_checker-&gt;apply(snapshot.data(),y);};</code></pre>
 <a href="../tools/muller_tmatrix_fmm_server.cpp">Открыть исходный файл</a>
 </details>
 <h3 id="tree">От листа октодерева до значения на поверхности</h3>
@@ -997,15 +997,15 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 </details>
 <details>
 <summary>
-Код · tools/muller_tmatrix_fmm_server.cpp · строка 930
+Код · tools/muller_tmatrix_fmm_server.cpp · строка 945
 </summary>
-<pre><code>  930              result=solve_muller_paired_gmres_device(op,mbj,rhs[0].data(),rhs[1].data(),
-  931                  solution[0].data(),solution[1].data(),restart,tol,maxiter,true);
-  932          } else {
-  933              const bem_streaming::Action action=[&amp;](const Complex* x,Complex* y){
-  934                  if(external_fft){external_fft-&gt;apply(x,y);return;}
-  935                  if(scheduler &amp;&amp; gpu_batch2)scheduler-&gt;gpu_pairable(lane,1,x,y,[&amp;]{op.matvec(x,y);},
-  936                      [&amp;](const void* a,void* b,const void* c,void* d){</code></pre>
+<pre><code>  945              result=solve_muller_paired_gmres_device(op,mbj,rhs[0].data(),rhs[1].data(),
+  946                  solution[0].data(),solution[1].data(),restart,tol,maxiter,true);
+  947          } else {
+  948              const bem_streaming::Action action=[&amp;](const Complex* x,Complex* y){
+  949                  if(external_fft){external_fft-&gt;apply(x,y);return;}
+  950                  if(scheduler &amp;&amp; gpu_batch2)scheduler-&gt;gpu_pairable(lane,1,x,y,[&amp;]{op.matvec(x,y);},
+  951                      [&amp;](const void* a,void* b,const void* c,void* d){</code></pre>
 <a href="../tools/muller_tmatrix_fmm_server.cpp">Открыть исходный файл</a>
 </details>
 <details>
@@ -1326,40 +1326,40 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <p>Один принятый столбец хранит входную моду, значения и метаданные. При упаковке число завершённых столбцов может расти быстрее числа вызовов GMRES. <code>valid_column</code> проверяет идентичность расчёта и комплектность файлов. После получения всех <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> столбцов драйвер собирает файлы по блокам столбцов и публикует их через замену временных файлов. Проверочное поле строится из углового ядра на отложенных направлениях. <code>bem continue</code> читает сохранённый <code>calculation.json</code> и использует соответствующий путь возобновления. Смена физики, фазы или порядка мод требует отдельной проверки совместимости.</p>
 <details>
 <summary>
-Код · scripts/build_fmm_tmatrix.py · строка 463
+Код · scripts/build_fmm_tmatrix.py · строка 462
 </summary>
-<pre><code>  463      def valid_column(index):
-  464          metadata=column_dir/f&#x27;{index:06d}.json&#x27;
-  465          data=column_dir/f&#x27;{index:06d}.npy&#x27;
-  466          if not metadata.exists() or not data.exists():
-  467              return False
-  468          try:
-  469              information=json.loads(metadata.read_text())
-  470              stored=information[&#x27;status&#x27;]
-  471              residual=max(stored[&#x27;strict_residual_x&#x27;],stored[&#x27;strict_residual_y&#x27;])
-  472              if args.adaptive_tight_tol is not None:
-  473                  limit=stored.get(&#x27;requested_tolerance&#x27;)
-  474                  if limit not in (args.tol,args.adaptive_tight_tol) or residual&gt;limit:
-  475                      return False</code></pre>
+<pre><code>  462      def valid_column(index):
+  463          metadata=column_dir/f&#x27;{index:06d}.json&#x27;
+  464          data=column_dir/f&#x27;{index:06d}.npy&#x27;
+  465          if not metadata.exists() or not data.exists():
+  466              return False
+  467          try:
+  468              information=json.loads(metadata.read_text())
+  469              stored=information[&#x27;status&#x27;]
+  470              residual=max(stored[&#x27;strict_residual_x&#x27;],stored[&#x27;strict_residual_y&#x27;])
+  471              if args.adaptive_tight_tol is not None:
+  472                  limit=stored.get(&#x27;requested_tolerance&#x27;)
+  473                  if limit not in (args.tol,args.adaptive_tight_tol) or residual&gt;limit:
+  474                      return False</code></pre>
 <a href="../scripts/build_fmm_tmatrix.py">Открыть исходный файл</a>
 </details>
 <details>
 <summary>
-Код · scripts/bem_cli.py · строка 483
+Код · scripts/bem_cli.py · строка 501
 </summary>
-<pre><code>  483  def continue_run(a):
-  484      try:
-  485          p=json.loads((a.directory/&#x27;calculation.json&#x27;).read_text())
-  486          p[&#x27;out&#x27;]=str(a.directory.resolve())
-  487          if p.get(&#x27;schema&#x27;)!=1:raise ValueError(&#x27;Неизвестная версия calculation.json&#x27;)
-  488          summary=a.directory/&#x27;result_summary.json&#x27;
-  489          if summary.exists() and json.loads(summary.read_text()).get(&#x27;state&#x27;)==&#x27;complete&#x27;:
-  490              result=a.directory/&#x27;result&#x27;
-  491              required=([result/&#x27;tmatrix.npy&#x27;] if p[&#x27;task&#x27;]!=&#x27;fixed&#x27; else
-  492                        [result/(&#x27;result.json&#x27; if p[&#x27;method&#x27;]==&#x27;pmchwt&#x27; else &#x27;mueller.npz&#x27;)])
-  493              if p[&#x27;task&#x27;]==&#x27;average&#x27;:required.append(result/&#x27;mueller.npz&#x27;)
-  494              if all(path.is_file() and path.stat().st_size&gt;0 for path in required):
-  495                  print(&#x27;Расчёт уже завершён. Сохранённые результаты: &#x27;+str(result.resolve()))</code></pre>
+<pre><code>  501  def continue_run(a):
+  502      try:
+  503          p=json.loads((a.directory/&#x27;calculation.json&#x27;).read_text())
+  504          p[&#x27;out&#x27;]=str(a.directory.resolve())
+  505          if p.get(&#x27;schema&#x27;)!=1:raise ValueError(&#x27;Неизвестная версия calculation.json&#x27;)
+  506          summary=a.directory/&#x27;result_summary.json&#x27;
+  507          if summary.exists() and json.loads(summary.read_text()).get(&#x27;state&#x27;)==&#x27;complete&#x27;:
+  508              result=a.directory/&#x27;result&#x27;
+  509              required=([result/&#x27;tmatrix.npy&#x27;] if p[&#x27;task&#x27;]!=&#x27;fixed&#x27; else
+  510                        [result/(&#x27;result.json&#x27; if p[&#x27;method&#x27;]==&#x27;pmchwt&#x27; else &#x27;mueller.npz&#x27;)])
+  511              if p[&#x27;task&#x27;]==&#x27;average&#x27;:required.append(result/&#x27;mueller.npz&#x27;)
+  512              if all(path.is_file() and path.stat().st_size&gt;0 for path in required):
+  513                  print(&#x27;Расчёт уже завершён. Сохранённые результаты: &#x27;+str(result.resolve()))</code></pre>
 <a href="../scripts/bem_cli.py">Открыть исходный файл</a>
 </details>
 <h2 id="average">Поляризация и усреднение</h2>
@@ -1470,54 +1470,54 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <p>Адаптер вычисляет относительный дефект взаимности T-матрицы. При превышении <code>reciprocal_fast_tol</code> он проводит вторую свёртку переставленного взаимного партнёра и из неё восстанавливает <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>12</mn></msub><annotation encoding="application/x-tex">M_{12}</annotation></semantics></math> и <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>43</mn></msub><annotation encoding="application/x-tex">M_{43}</annotation></semantics></math>; входная T-матрица сохраняется. При заявленной циклической симметрии отдельно контролируются запрещённые блоки. Разрядность хранения передаваемых коэффициентов и разрядность накопления фиксируются в метаданных. <a href="#ref-mstm">Исходная программа и изменения проекта</a>.</p>
 <details>
 <summary>
-Код · third_party/mstm/so3_average.f90 · строка 11
+Код · third_party/mstm/so3_average.f90 · строка 15
 </summary>
-<pre><code>   11  subroutine coefficients(nodr,tc,sm,cyclic_order)
-   12           integer,intent(in)::nodr,cyclic_order
-   13           complex(BEM_SO3_STORAGE_KIND),intent(inout)::tc(2,nodr*(nodr+2),2,nodr*(nodr+2))
-   14           real(8),intent(out)::sm(4,4,0:2*nodr)
-   15           complex(8),parameter::ci=(0d0,1d0)
-   16           integer::nodrw,nblk,n,m,l,k,p,p1,kl,mn,w,u,v,t,tn,slot,first,last,nv, &amp;
-   17               ku,ik,ik1,n1,n1s,n1e,ns,n1max,m1,in,i,lo,hi
-   18           complex(8)::a,b,phase(nodr),pp(nodr)
-   19           complex(8),allocatable::am(:,:,:,:),panel(:,:,:,:,:),dm(:,:,:,:,:,:),fm(:,:,:,:,:)
-   20           complex(8)::aw(0:2,-1:1,0:2*nodr),bw(0:2,-1:1,0:2*nodr),cw(0:2*nodr),dw(0:2*nodr)
-   21           real(8)::vc(0:4*nodr+2),fl,fl2
-   22
-   23           nodrw=2*nodr
-   24           nblk=nodr*(nodr+2)
-   25           call init(nodrw)
-   26           sm=0d0
-   27           do l=1,nodr
-   28              phase(l)=ci**l*fnr(2*l+1)</code></pre>
+<pre><code>   15  subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows)
+   16           integer,intent(in)::nodr,cyclic_order
+   17           logical,optional,intent(in)::compact_rows
+   18           complex(BEM_SO3_STORAGE_KIND),intent(inout)::tc(:,:,:,:)
+   19           integer::row_index(nodr*(nodr+2)),counts(0:cyclic_order-1),sector
+   20           real(8),intent(out)::sm(4,4,0:2*nodr)
+   21           complex(8),parameter::ci=(0d0,1d0)
+   22           integer::nodrw,nblk,n,m,l,k,p,p1,kl,mn,w,u,v,t,tn,slot,first,last,nv, &amp;
+   23               ku,ik,ik1,n1,n1s,n1e,ns,n1max,m1,in,i,lo,hi
+   24           complex(8)::a,b,phase(nodr),pp(nodr)
+   25           complex(8),allocatable::am(:,:,:,:),panel(:,:,:,:,:),dm(:,:,:,:,:,:),fm(:,:,:,:,:)
+   26           complex(8)::aw(0:2,-1:1,0:2*nodr),bw(0:2,-1:1,0:2*nodr),cw(0:2*nodr),dw(0:2*nodr)
+   27           real(8)::vc(0:4*nodr+2),fl,fl2
+   28
+   29  #ifdef IITM_BLAS_SO3
+   30           integer::vmax,vq,lstart,ldpanel
+   31           integer(8)::count_l
+   32           integer(8),allocatable::degree_offset(:,:,:)</code></pre>
 <a href="../third_party/mstm/so3_average.f90">Открыть исходный файл</a>
 </details>
 <details>
 <summary>
-Код · third_party/mstm/so3_average.f90 · строка 249
+Код · third_party/mstm/so3_average.f90 · строка 351
 </summary>
-<pre><code>  249           call rotcoef(ct,2,nodrexp,dc)
-  250           sm=0.d0
-  251           do n=0,nodrexp
-  252              nn0=n*(n+1)
-  253              nnp2=nn0+2
-  254              nnm2=nn0-2
-  255              sm(1,1)=sm(1,1)+dc(0,nn0)*smc(1,1,n)
-  256              sm(1,4)=sm(1,4)+dc(0,nn0)*smc(1,4,n)
-  257              sm(4,1)=sm(4,1)+dc(0,nn0)*smc(4,1,n)
-  258              sm(4,4)=sm(4,4)+dc(0,nn0)*smc(4,4,n)
-  259              if(n.ge.2) then
-  260                 sm(1,2)=sm(1,2)+dc(2,nn0)*smc(1,2,n)
-  261                 sm(2,4)=sm(2,4)+dc(2,nn0)*smc(2,4,n)
-  262                 sm(3,4)=sm(3,4)+dc(2,nn0)*smc(3,4,n)
-  263                 sm(1,3)=sm(1,3)+dc(2,nn0)*smc(1,3,n)
-  264                 sm(3,1)=sm(3,1)+dc(2,nn0)*smc(3,1,n)
-  265                 sm(4,2)=sm(4,2)+dc(2,nn0)*smc(4,2,n)
-  266                 sm(2,2)=sm(2,2)+dc(2,nnm2)*smc(2,2,n)+dc(2,nnp2)*smc(3,3,n)
-  267                 sm(2,3)=sm(2,3)+dc(2,nnm2)*smc(2,3,n)+dc(2,nnp2)*smc(3,2,n)
-  268                 sm(3,3)=sm(3,3)-dc(2,nnm2)*smc(2,2,n)+dc(2,nnp2)*smc(3,3,n)
-  269                 sm(3,2)=sm(3,2)+dc(2,nnm2)*smc(2,3,n)-dc(2,nnp2)*smc(3,2,n)
-  270              endif</code></pre>
+<pre><code>  351           call rotcoef(ct,2,nodrexp,dc)
+  352           sm=0.d0
+  353           do n=0,nodrexp
+  354              nn0=n*(n+1)
+  355              nnp2=nn0+2
+  356              nnm2=nn0-2
+  357              sm(1,1)=sm(1,1)+dc(0,nn0)*smc(1,1,n)
+  358              sm(1,4)=sm(1,4)+dc(0,nn0)*smc(1,4,n)
+  359              sm(4,1)=sm(4,1)+dc(0,nn0)*smc(4,1,n)
+  360              sm(4,4)=sm(4,4)+dc(0,nn0)*smc(4,4,n)
+  361              if(n.ge.2) then
+  362                 sm(1,2)=sm(1,2)+dc(2,nn0)*smc(1,2,n)
+  363                 sm(2,4)=sm(2,4)+dc(2,nn0)*smc(2,4,n)
+  364                 sm(3,4)=sm(3,4)+dc(2,nn0)*smc(3,4,n)
+  365                 sm(1,3)=sm(1,3)+dc(2,nn0)*smc(1,3,n)
+  366                 sm(3,1)=sm(3,1)+dc(2,nn0)*smc(3,1,n)
+  367                 sm(4,2)=sm(4,2)+dc(2,nn0)*smc(4,2,n)
+  368                 sm(2,2)=sm(2,2)+dc(2,nnm2)*smc(2,2,n)+dc(2,nnp2)*smc(3,3,n)
+  369                 sm(2,3)=sm(2,3)+dc(2,nnm2)*smc(2,3,n)+dc(2,nnp2)*smc(3,2,n)
+  370                 sm(3,3)=sm(3,3)-dc(2,nnm2)*smc(2,2,n)+dc(2,nnp2)*smc(3,3,n)
+  371                 sm(3,2)=sm(3,2)+dc(2,nnm2)*smc(2,3,n)-dc(2,nnp2)*smc(3,2,n)
+  372              endif</code></pre>
 <a href="../third_party/mstm/so3_average.f90">Открыть исходный файл</a>
 </details>
 <details>
@@ -1788,4 +1788,4 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <li><span id="ref-aaa"><strong>Y. Nakatsukasa, O. Sète, L. N. Trefethen (2018)</strong></span>. Скалярный алгоритм AAA. Общий знаменатель для целого <a href="#sizes">семейства T-матриц</a>, масштабирование строк и проверки по матрицам Мюллера реализованы в проекте. <a href="https://arxiv.org/abs/1612.00337">Авторский препринт и DOI</a></li>
 </ul>
 </main></div></body></html>
-<!-- source 280b463bfe1fa91ef8aee972fcf6699660866096e8c967bc7536cd2fbb7daa2c html 7a3bd31f6740c25386ca63e8690fa77b7a9fba8ba31c27a3e612aea672f386ee -->
+<!-- source ea8832e863c777264d4e4af91252f84af0e75048db9019eb00e3d4010492a486 html 4be7257be8a6d819457ef1b0a8869f57f063f681e02ef1ef56c523037109120d -->

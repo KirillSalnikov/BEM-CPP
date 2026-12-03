@@ -136,7 +136,7 @@ def geometry(a):
         width = (8*math.pi/(3*math.sqrt(3)*a.aspect))**(1/3)
         radius = width/math.sqrt(3)
         height = a.aspect*width
-        sym = dict(c6_z=True,vertical_mirror=True,horizontal_mirror=True)
+        sym = dict(c6_z=True,c2_x=True,vertical_mirror=True,horizontal_mirror=True)
         return shape, math.hypot(radius,height/2), math.hypot(radius,height), 48, sym
     if shape == 'tetra':
         edge = (8*math.sqrt(2)*math.pi)**(1/3)
@@ -183,6 +183,20 @@ def resolve(a):
         symmetry = ('d6h' if detected.get('c6_z') and detected.get('horizontal_mirror') and detected.get('vertical_mirror')
                     else 'c6v' if detected.get('c6_z') and detected.get('vertical_mirror')
                     else 'c6' if detected.get('c6_z') else 'none')
+    auto_modal = a.method == 'muller' and a.task != 'fixed' and a.symmetry == 'auto'
+    reductions = None
+    if auto_modal:
+        from tmatrix_order_shell import muller_modal_reductions
+        reductions = muller_modal_reductions(detected)
+        if symmetry == 'none':
+            if reductions['c2_reuse']:
+                symmetry = 'c2x'
+            elif reductions['vertical_reuse']:
+                symmetry = 'mirror_xz'
+        elif symmetry == 'c6' and reductions['mirror_pack']:
+            symmetry = 'c6h'
+        elif symmetry == 'c6' and reductions['c2_reuse']:
+            symmetry = 'd6'
     required = {'c6':['c6_z'],'c6v':['c6_z','vertical_mirror'],'d6h':['c6_z','horizontal_mirror','vertical_mirror']}.get(symmetry,[])
     if any(not detected.get(k) for k in required):
         raise ValueError(f'Геометрия не имеет заявленной {symmetry} относительно осей тела')
@@ -248,7 +262,7 @@ def resolve(a):
     return dict(schema=1,method=a.method,task=a.task,shape=shape,shape_preset='sciice-column' if preset else None,ka=ka,index=[m.real,m.imag],
         wavelength_um=a.wavelength,radius_um=ka*a.wavelength/(2*math.pi),aspect=a.aspect,
         orientation_degrees=a.orientation or [0.,0.,0.],symmetry_requested=a.symmetry,symmetry_selected=symmetry,
-        geometry_symmetries=detected,ref=ref,L=order,degree=degree if dirac else None,tolerance=tol,
+        geometry_symmetries=detected,muller_auto_reductions=reductions,ref=ref,L=order,degree=degree if dirac else None,tolerance=tol,
         backend=backend if dirac else 'fmm',
         global_patches=patches if sector_t and preconditioner!='panel' else None,
         batch_size=batch if dirac and a.task!='fixed' else None,
@@ -322,10 +336,14 @@ def command(plan, resume=False):
         if p['task']=='fixed':cmd+=['--plane-only','--no-average','--plane-euler',*map(str,p['orientation_degrees'])]
         else:
             if p['task']=='tmatrix':cmd+=['--no-average']
-            if sym!='none':cmd+=['--c6-pack']
-            if sym=='d6h':cmd+=['--c2-reuse']
-            elif sym=='c6v':cmd+=['--vertical-reuse']
-            if sym=='d6h':cmd+=['--mirror-pack']
+            reductions = p.get('muller_auto_reductions')
+            if reductions is not None:
+                cmd.extend('--'+name.replace('_','-') for name,enabled in reductions.items() if enabled)
+            else:
+                if sym!='none':cmd+=['--c6-pack']
+                if sym=='d6h':cmd+=['--c2-reuse']
+                elif sym=='c6v':cmd+=['--vertical-reuse']
+                if sym=='d6h':cmd+=['--mirror-pack']
         if sym!='d6h':env['BEM_TMATRIX_SECTOR_GMRES']='0'
         elif sym=='d6h':
             env.update(BEM_TMATRIX_D6H_MESH='1',BEM_TMATRIX_SECTOR_GMRES='1',

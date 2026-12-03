@@ -14,7 +14,7 @@ inline bem_streaming::HostResult solve_prism_sectors(
         std::array<int,12>* sector_iterations=nullptr,
         const bem_streaming::Action& encoded_action=bem_streaming::Action(),
         bool correcting_verified_residual=false,
-        const bem_streaming::Action& first_replacement=bem_streaming::Action()) {
+        const bem_streaming::Action& first_replacement=bem_streaming::Action(), double true_restart_at=0.) {
     const int n=sectors.size();
     if(sector_iterations)sector_iterations->fill(0);
     const auto start=std::chrono::steady_clock::now();
@@ -114,7 +114,7 @@ inline bem_streaming::HostResult solve_prism_sectors(
     };
     auto result=bem_streaming::sector_gmres([&](const Complex* a,Complex* out){composite(a,out,false);},
         [&](const Complex* a,Complex* out){composite(a,out,true);},encoded.data(),coordinates.data(),sectors.offsets,
-        restart,tolerance,limit,verbose,interval,recycle,factor,first_pass_factor,encoded_replacement);
+        restart,tolerance,limit,verbose,interval,recycle,factor,first_pass_factor,encoded_replacement,true_restart_at);
     if(sector_iterations)*sector_iterations=result.sector_iterations;
     sectors.decode(coordinates.data(),physical_rhs.data(),true);inverse(physical_rhs.data(),x);
     result.seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();return result;

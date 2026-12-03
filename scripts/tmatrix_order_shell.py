@@ -10,6 +10,15 @@ from tmatrix_symmetry import c2x_plan, vertical_mirror_plan
 from tmatrix_c6 import audit_packets
 
 
+def muller_modal_reductions(sym):
+    """Select compatible column reductions for a full modal solve in body axes."""
+    rotate = bool(sym.get('c6_z'))
+    half_turn = bool(sym.get('c2_x'))
+    return dict(c6_pack=rotate, c2_reuse=half_turn,
+                vertical_reuse=bool(sym.get('vertical_mirror')) and not half_turn,
+                mirror_pack=rotate and bool(sym.get('horizontal_mirror')))
+
+
 def shell_schedule(order, minimum=1, *, c2=False, c6=False, mirror=False, vertical=False):
     if any(not isinstance(v, (int, np.integer)) or isinstance(v, bool)
            for v in (order, minimum)) or not 1 <= minimum <= order <= 256:
