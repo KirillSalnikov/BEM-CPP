@@ -1,0 +1,15 @@
+For a fixed complex-linear discrepancy D, let W=(DZ)^*(DZ), Z standard normal
+circular, p columns. Eigvals lambda_i of D^* D sum to mu; X=tr W/p.
+Write g(k)=lower alpha quantile of Gamma(k,1), and t(k)=P(k+1,g(k))/alpha.
+The error power has one-sided upper bound
+ mu <= max(X/t(r*p), r*largestEigenvalue(W)/g(p)), with confidence 1-alpha.
+Proof: if lambda_max>mu/r, the eigenvalue statistic dominates lambda_max
+times the squared norm of one fixed Gaussian row, which has Gamma(p,1) law.
+Otherwise convexity implies X/mu is dominated in convex order by Gamma(rp,1)/(rp):
+every vector of non-negative weights summing to one, each at most 1/r, is a convex
+combination of vertices with r weights all equal to 1/r (any fractional pair
+can be perturbed in both directions). Apply Jensen to the hinge (b-X/mu)_+
+with b=g(rp)/(rp); its expectation is at most alpha*(b-t(rp)).
+Markov now proves the claim. These are disjoint deterministic parameter regimes.
+r and p must be selected independently of the new probes. No union bound over
+branches is needed; do not optimize r on the measured Gram matrix.
