@@ -24,6 +24,7 @@ export BEM_ROOT="$(cd ../.. && pwd)"
 export MBS_ROOT="$BEM_ROOT/../MBS-fast"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE
 python3 check_basis.py
+python3 check_orbit.py
 python3 check_cache.py
 make -C "$BEM_ROOT" bin/muller_tmatrix_fmm_server -j4
 python3 bem_reciprocal.py --ka 6 --ref 3 --order 18 --band 24 \
@@ -47,6 +48,7 @@ python3 bem_reciprocal.py --ka 10 --ref 3 --order 24 --band 32 \
 | `--cut` | Если сингулярное число матрицы недостающих проекций меньше этого значения, направление считается напрямую. По умолчанию 0,1 |
 | `--test-tolerance` | Допуск проверок взаимности, потока и комплексного рассеянного поля. По умолчанию 0,01 |
 | `--tests` | Число контрольных векторов на сектор, по умолчанию 2 |
+| `--fold-incident` | Хранить падающие поля на представителях орбит C6h. Отдельно включается для всех режимов. [Преобразование обеих поляризаций и измерения](ORBIT_RU.md) |
 | `--cache-gib` | Лимит оперативной памяти под кэш падающих полей. По умолчанию 5 ГиБ. Ноль включает пересчёт по требованию |
 | `--no-mean` | Пропустить аналитическое усреднение |
 | `--out` | Новый каталог. Программа отказывается менять существующий |

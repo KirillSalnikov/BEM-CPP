@@ -25,6 +25,7 @@ from checked_completion import checked
 from completion import reconstruct_symmetric_unitary
 from energy_probe import probe as energy_audit
 from incident_solve import concentrated
+from orbit_cache import OrbitCache
 from support_check import guarded
 from virtual_modes import column_radii
 
@@ -69,7 +70,7 @@ def grid(band):
 def sectors(order):
     """Use each D6h irreducible representation once, including m=0."""
     for key, b in order.items():
-        s, h = key
+        s, _ = key
         if s in (1, 2):
             yield key, 0, None, b[:, 2]
             continue
@@ -121,7 +122,8 @@ def calc(L, tt):
     return np.cos(np.deg2rad(th[:, None]) * np.arange(n + 1)) @ c
 
 
-counts = lambda k: 2 if k[0] in (1, 2) else 1
+def counts(k):
+    return 2 if k[0] in (1, 2) else 1
 
 
 def power(b):
@@ -284,7 +286,7 @@ def worker(run, x, ref, directions, tol):
 
 
 class Pack:
-    def __init__(self, x, L, g, w, positions, cache_gib):
+    def __init__(self, x, L, g, w, positions, cache_gib, fold_incident=False):
         self.x = x
         self.L = L
         self.g = g
@@ -294,7 +296,20 @@ class Pack:
         self.keys = {}
         self.rhs = {}
         self.left = {}
+        self.width = len(positions) * 6
+        self.fold = OrbitCache(positions) if fold_incident else None
+        if self.fold is not None:
+            positions = self.fold.reps
+            show(
+                "C6h nodes",
+                len(positions),
+                "of",
+                self.width // 6,
+                "geometry error",
+                self.fold.error,
+            )
         nlong = len(positions) * 6
+        self.compact = nlong
         need = sum(len(p) for key, sign, u, p in self.trans) * nlong * 16
         show("resident regular field GiB", round(need / 2**30, 3))
         avail = (
@@ -314,6 +329,7 @@ class Pack:
             + proj
             + max(len(v) for v in self.tbl.values()) * len(g) * 16 * 15
             + nlong * 16 * 16
+            + (16 * (12 * nlong + 5 * self.width) if self.fold is not None else 0)
         )
         if reserve > avail:
             raise MemoryError("insufficient free RAM for angular projection")
@@ -329,6 +345,10 @@ class Pack:
             self.keys[q] = 1j**p
             U = u if u is not None else np.eye(len(modes))
             al, m, pol = modes.T
+            if self.fold is not None:
+                residue, parity = key
+                if not (np.all(m % 6 == residue) and np.all((al + m + pol) % 2 == parity)):
+                    raise ValueError("basis does not follow the expected C6h convention")
             modal = [(pp, ll, mm) for ll, mm, pp in modes]
             # Rotate the BEM prism by -pi/6 to the IITM coordinates.
             # A plane-wave integral in regular waves has phase 4pi i^(l-p).
@@ -348,7 +368,7 @@ class Pack:
                 for i in range(len(p)):
                     self.add_mode(self.rhs[q][i], q, i, 1.0)
         self.sizes = {k: len(v) for k, v in self.keys.items()}
-        self.width = nlong
+        self.cache_bytes = need
 
     def add_mode(self, target, key, index, weight):
         for mode, coef in self.plans[key][index]:
@@ -385,27 +405,36 @@ class Pack:
                 b = np.zeros((2, self.width), complex)
                 scales = {}
                 for j in range(min(count - i, 2)):
+                    if self.fold is not None:
+                        fields = np.zeros((8, self.compact), complex)
                     for k, u in probes.items():
                         if i + j >= u.shape[1]:
                             continue
                         sel = nz[k][i + j]
                         if self.stream:
-                            d = np.zeros(self.width, complex)
+                            d = np.zeros(self.compact, complex)
                             for a in sel:
                                 self.add_mode(d, k, a, u[a, i + j])
                         elif len(sel) == 1 and u[sel[0], i + j] == 1:
                             d = self.rhs[k][sel[0]]
                         elif len(sel) <= 4:
-                            d = np.zeros(self.width, complex)
+                            d = np.zeros(self.compact, complex)
                             for a in sel:
                                 d += u[a, i + j] * self.rhs[k][a]
                         else:
                             d = u[:, i + j] @ self.rhs[k]
-                        scale = np.sqrt(self.width / np.vdot(d, d).real)
+                        norm2 = np.vdot(d, d).real if self.fold is None else self.fold.norm2(d)
+                        scale = np.sqrt(self.width / norm2)
                         if not np.isfinite(scale):
                             raise ArithmeticError("Zero or non-finite incident field in a sector")
-                        b[j] += scale * d
+                        if self.fold is None:
+                            b[j] += scale * d
+                        else:
+                            (s, h), _ = k
+                            fields[2 * s + h] += scale * d
                         scales[j, k] = scale
+                    if self.fold is not None:
+                        self.fold.expand(fields, b[j])
                 if i + 1 == count:
                     b[1] = b[0]
                 read += sec() - start
@@ -534,6 +563,11 @@ def main():
     )
     parser.add_argument("--tests", type=int, default=2)
     parser.add_argument(
+        "--fold-incident",
+        action="store_true",
+        help="cache regular fields on C6h orbits of surface nodes",
+    )
+    parser.add_argument(
         "--cache-gib", type=float, default=5, help="0 selects streamed right-hand sides"
     )
     parser.add_argument(
@@ -647,9 +681,16 @@ def main():
         mesh="prism D6h",
     )
     with worker(out, x, r, g[:, :3], args.residual) as (pos, action):
-        builder = Pack(x, L, g, w, pos, args.cache_gib)
+        builder = Pack(x, L, g, w, pos, args.cache_gib, args.fold_incident)
         prep = sec() - t0
-        stats.update(setup=prep, stream=builder.stream)
+        stats.update(
+            setup=prep,
+            stream=builder.stream,
+            nodes=builder.width // 6,
+            unique_nodes=builder.compact // 6,
+            cache_bytes=builder.cache_bytes if not builder.stream else 0,
+            orbit_error=builder.fold.error if builder.fold is not None else None,
+        )
         show("setup", round(prep, 3))
         for it in range(args.rounds):
             for mode in seq[:: 1 if it % 2 == 0 else -1]:
