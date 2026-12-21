@@ -16,7 +16,7 @@
 | Интерфейс | `scripts/bem_cli.py`, `scripts/project.py` | `tests/test_unified_frontend.py` |
 | CUDA | `surface/*.cu`, `facets/device.cu` | `make check-gpu` на NVIDIA |
 
-Для быстрой проверки используйте `make -j2 check`. Перед выпуском выполните [регламент](docs/RELEASE_CHECKLIST.md). Ссылки `@code` в `docs/formulas.md` указывают на уникальные фрагменты исходников. Обновляйте карту командой `python3 scripts/build_formula_map.py`, руководство командой `python3 scripts/build_manual.py`. Вариант `--check` не требует Pandoc или TeX.
+Для быстрой проверки используйте `make -j2 check`. Перед выпуском выполните [регламент](docs/RELEASE_CHECKLIST.md). Ссылки `@code` в `docs/formulas.md.in` указывают на уникальные фрагменты исходников. Обновляйте Markdown и HTML командой `python3 scripts/build_formula_map.py`, руководство командой `python3 scripts/build_manual.py`. Вариант `--check` не требует Pandoc или TeX.
 
 Таблицы `results/` содержат измерения и эталоны. При регенерации проверьте происхождение данных и обновите `python3 scripts/release_checks.py --write-checksums`. Размеры режимов и аппаратные ограничения различаются. Сравнивайте время при согласованных входах и указывайте отдельно сходимость по сеткам, порядку, квадратуре и точности хранения.
 

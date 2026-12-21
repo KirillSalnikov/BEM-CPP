@@ -9,6 +9,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs"
+TEMPLATE = DOC / "formulas.md.in"
+MARKDOWN = DOC / "formulas.md"
 OUT = DOC / "formulas.html"
 BASE = "https://github.com/KirillSalnikov/BEM-CPP/blob/v" + (ROOT / "VERSION").read_text().strip()
 PATTERN = re.compile(r"^@code (\S+) \| (.+)$", re.M)
@@ -24,7 +26,7 @@ code{font-size:.865em} math[display=block]{overflow-x:auto;padding:.6rem 0}
 
 
 def render_source():
-    text = (DOC / "formulas.md").read_text()
+    text = TEMPLATE.read_text()
 
     def replace(match):
         name, needle = match.groups()
@@ -32,7 +34,10 @@ def render_source():
         hits = [i + 1 for i, line in enumerate(lines) if needle in line]
         if len(hits) != 1:
             raise SystemExit(f"{name} expected one occurrence of {needle!r}, found {len(hits)}")
-        return f"- [`{name}`, строка {hits[0]}]({BASE}/{name}#L{hits[0]})"
+        symbol = needle.rstrip(" ({").split()[-1]
+        if not symbol.isidentifier():
+            raise SystemExit(f"cannot identify symbol in {needle!r}")
+        return f"- [`{symbol}`]({BASE}/{name}#L{hits[0]}) · `{name}`, строка {hits[0]}"
 
     source = PATTERN.sub(replace, text)
     if "@code" in source:
@@ -49,6 +54,15 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     md = render_source()
+    # GitHub displays Pandoc's YAML as a table. Write a heading in its place.
+    title = re.match(r'^---\ntitle: "([^"\n]+)"\nlang: ru\n---\n', md)
+    if not title:
+        raise SystemExit("missing formula map title")
+    github = (
+        f"# {title[1]}\n\n"
+        "<!-- Generated from docs/formulas.md.in by scripts/build_formula_map.py -->\n"
+        + md[title.end() :]
+    )
     source = digest(md + CSS + Path(__file__).read_text())
 
     def content(html):
@@ -56,7 +70,7 @@ def main():
 
     if args.check:
         data = OUT.read_text()
-        if data != content(data.partition("\n")[2]):
+        if data != content(data.partition("\n")[2]) or MARKDOWN.read_text() != github:
             raise SystemExit("run python3 scripts/build_formula_map.py")
     else:
         with tempfile.TemporaryDirectory() as work:
@@ -80,6 +94,7 @@ def main():
             ]
             result = subprocess.run(cmd, text=True, input=md, check=True, stdout=subprocess.PIPE)
         OUT.write_text(content(result.stdout))
+        MARKDOWN.write_text(github)
     print("Formula map OK")
 
 

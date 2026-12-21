@@ -1,7 +1,6 @@
----
-title: "BEM-CPP 2.0. Формулы и реализация"
-lang: ru
----
+# BEM-CPP 2.0. Формулы и реализация
+
+<!-- Generated from docs/formulas.md.in by scripts/build_formula_map.py -->
 
 ## Положение тела и масштаб
 
@@ -17,8 +16,8 @@ $$
 При чтении файла его геометрия масштабируется по заданному $ka$. У правильной призмы с расстоянием
 между параллельными гранями $W$ и высотой $H$ имеем $V=\sqrt3 W^2H/2$ и $A=H/W$.
 
-@code scripts/mesh.py | def load_mesh(
-@code surface/geometry.hpp | struct Mesh {
+- [`load_mesh`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/mesh.py#L358) · `scripts/mesh.py`, строка 358
+- [`Mesh`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/geometry.hpp#L177) · `surface/geometry.hpp`, строка 177
 
 ## Два тока на границе
 
@@ -43,9 +42,9 @@ $$
 Скачки слоёв записаны явно на диагонали. В разности гессианов сокращаются ведущие члены.
 При $|m|\rho\ll1$ выражения с близкими значениями экспонент вычисляются рядами.
 
-@code facets/operator.hpp | inline void kernel(
-@code facets/operator.hpp | inline void put(
-@code facets/solve.cpp | void incoming(
+- [`kernel`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/operator.hpp#L114) · `facets/operator.hpp`, строка 114
+- [`put`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/operator.hpp#L192) · `facets/operator.hpp`, строка 192
+- [`incoming`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L54) · `facets/solve.cpp`, строка 54
 
 ## Квадратура и симметрия
 
@@ -55,22 +54,22 @@ $$
 Сгущение вблизи проекции точки наблюдения интегрирует особенности внутри грани.
 Грани остаются плоскими.
 
-@code facets/operator.hpp | inline void corrected(
-@code facets/device.cu | void fan_integral(
-@code facets/patches.hpp | void near_weights(
-@code facets/device.cu | void horizontal(
-@code surface/weights.hpp | struct Near {
-@code surface/product.cu | ProductInfo device_product(
+- [`corrected`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/operator.hpp#L149) · `facets/operator.hpp`, строка 149
+- [`fan_integral`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L427) · `facets/device.cu`, строка 427
+- [`near_weights`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
+- [`horizontal`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L114) · `facets/device.cu`, строка 114
+- [`Near`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/weights.hpp#L275) · `surface/weights.hpp`, строка 275
+- [`device_product`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/product.cu#L351) · `surface/product.cu`, строка 351
 
 У призмы $D_{6h}$ используются проекторы вращений
 $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по высоте. После перехода
 к локальным базисам секторы $s$ и $6-s$ связаны отражением. Остаются восемь файлов
 и двенадцать независимых факторизаций. Для общей формы решается единая плотная система.
 
-@code surface/assembly.hpp | inline void assemble_sector(
-@code surface/probes.hpp | void excite(
-@code surface/solver.hpp | inline void solve(
-@code facets/solve.cpp | void compute(
+- [`assemble_sector`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/assembly.hpp#L80) · `surface/assembly.hpp`, строка 80
+- [`excite`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
+- [`solve`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
+- [`compute`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L272) · `facets/solve.cpp`, строка 272
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -84,9 +83,9 @@ $n^2+(2n+q)w$ комплексных элементов GPU. Дополните�
 $2048,1024,512,\ldots,1$. Учитываются пик сборки и размер массивов волн.
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
-@code scripts/facets.py | def _device_arrays(
-@code facets/solve.cpp | PanelTimes panel_solve(
-@code surface/cuda.hpp | void contract_panel(
+- [`_device_arrays`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/facets.py#L311) · `scripts/facets.py`, строка 311
+- [`panel_solve`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L162) · `facets/solve.cpp`, строка 162
+- [`contract_panel`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/cuda.hpp#L432) · `surface/cuda.hpp`, строка 432
 
 ## От токов к наблюдаемым величинам
 
@@ -107,14 +106,14 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 \qquad (\sigma_0,\sigma_1,\sigma_2,\sigma_3)=(I,\sigma_z,\sigma_x,\sigma_y).
 $$
 
-@code facets/directions.hpp | inline void accumulate(
-@code facets/directions.hpp | void radiation(
-@code surface/radiation.cu | __global__ void detect(
-@code scripts/project.py | def response(
-@code scripts/project.py | def evaluate_many(
-@code scripts/project.py | def fourier(
-@code surface/far.cpp | void evaluate(
-@code scripts/direct_so3.py | def mueller(
+- [`accumulate`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L59) · `facets/directions.hpp`, строка 59
+- [`radiation`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L86) · `facets/directions.hpp`, строка 86
+- [`detect`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/radiation.cu#L26) · `surface/radiation.cu`, строка 26
+- [`response`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/project.py#L92) · `scripts/project.py`, строка 92
+- [`evaluate_many`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/project.py#L181) · `scripts/project.py`, строка 181
+- [`fourier`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/project.py#L134) · `scripts/project.py`, строка 134
+- [`evaluate`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/far.cpp#L12) · `surface/far.cpp`, строка 12
+- [`mueller`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/direct_so3.py#L65) · `scripts/direct_so3.py`, строка 65
 
 При одновременном повороте тела, пучка и плоскости рассеяния компоненты $F$ в сопутствующих базисах сохраняются. После зеркального отражения восстанавливаем правую тройку сменой знака перпендикулярной оси. Если дополнительно увеличить все физические длины и длину волны в $s$ раз при постоянных $ka$ и $m$, то
 
@@ -126,7 +125,7 @@ $$
 
 Здесь скобки обозначают равномерное усреднение по ориентациям. У зеркальной пары $M_{14}$ меняет знак. Для одной хиральной формы он может сохраняться после усреднения. В тесте заново читается преобразованная граница OBJ, выполняется одно решение для фиксированного падения и одно через T для каждой из двух дискретизаций треугольника.
 
-@code tests/test_facets.py | def test_oblique_basis_and_mirror_parity(
+- [`test_oblique_basis_and_mirror_parity`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/tests/test_facets.py#L109) · `tests/test_facets.py`, строка 109
 
 Для фиксированного падения направление наблюдения и две касательные оси вращаются как единая тройка. В представлении степени $\ell$ поворот вокруг фиксированной оси имеет собственные множители $e^{i m\theta}$ с $|m|\le\ell$. Поэтому для T до порядка $L$ достаточно $2L+1$ узлов **полной окружности** для восстановления комплексных амплитуд. Произведения амплитуд ограничены частотой $2L$. Для взвешенного среднего по отдельным положениям достаточно $4L+1$ узлов для вещественных матричных элементов. Точность восстановления относится к уже усечённой T. Прямая проверка реализована в режиме `project --direct-angles`.
 
@@ -146,19 +145,19 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-@code scripts/bem_cli.py | def default_euler(
-@code facets/directions.hpp | inline void accumulate(
+- [`default_euler`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L543) · `scripts/bem_cli.py`, строка 543
+- [`accumulate`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L59) · `facets/directions.hpp`, строка 59
 
 Для разложения до $L$ степени полиномов усреднённой матрицы в $\cos\theta$ не превосходят $2L$.
 Сохранённые в `angular.bin` значения на узлах Чебышёва дают эти полиномы при любом угле.
 Вариант Гаусса использует конечную спектральную свёртку. Для общего тела амплитуды
 усредняются через коэффициенты связи в модифицированной реализации MSTM.
 
-@code scripts/direct.py | def fold_d6h(
-@code surface/angular.cpp | void integrate(
-@code vendor/iitm/mstm/so3_average.f90 | subroutine coefficients(
-@code scripts/quadrature.py | def interpolate(
-@code scripts/bem_cli.py | def resample(
+- [`fold_d6h`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/direct.py#L24) · `scripts/direct.py`, строка 24
+- [`integrate`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/angular.cpp#L307) · `surface/angular.cpp`, строка 307
+- [`coefficients`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
+- [`interpolate`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
+- [`resample`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1096) · `scripts/bem_cli.py`, строка 1096
 
 ## Проверка точности
 
@@ -182,11 +181,11 @@ $$
 В $D_{6h}$ оцениваются две фазовые комбинации правых частей каждого блока.
 Число узлов относится к представителям орбит.
 
-@code surface/residual.hpp | struct Residual {
-@code facets/solve.cpp | Verification residual(
-@code facets/solve.cpp | double incoming_device(
-@code facets/device.cu | __global__ void regular_columns(
-@code scripts/ensemble.py | def iter_results(
-@code scripts/bem_cli.py | def per_shape_change(
-@code scripts/bem_cli.py | def compare(
-@code scripts/sphere.py | def mie(
+- [`Residual`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/residual.hpp#L73) · `surface/residual.hpp`, строка 73
+- [`residual`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L232) · `facets/solve.cpp`, строка 232
+- [`incoming_device`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L133) · `facets/solve.cpp`, строка 133
+- [`regular_columns`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L571) · `facets/device.cu`, строка 571
+- [`iter_results`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/ensemble.py#L98) · `scripts/ensemble.py`, строка 98
+- [`per_shape_change`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1165) · `scripts/bem_cli.py`, строка 1165
+- [`compare`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1214) · `scripts/bem_cli.py`, строка 1214
+- [`mie`](https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9
