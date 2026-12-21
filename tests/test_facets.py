@@ -5,6 +5,7 @@ import tempfile
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 from scipy.special import roots_legendre
 
 from scripts import direct, facets, mesh, project
@@ -102,6 +103,51 @@ def test_full_angular_average_chiral_body(tmp_path, settings):
     assert relative(analytic.matrix, direct.matrix) < 1.0e-8
     assert np.max(abs(analytic.matrix[:, 0, 3])) > 1.0e-12
     assert not list(tmp_path.glob("bem-*"))
+
+
+@pytest.mark.parametrize("settings", [dict(degree=2), dict(density=1.5, padding=2.5)])
+def test_oblique_basis_and_mirror_parity(tmp_path, settings):
+    """Transform the actual boundary, re-read OBJ and solve the scattering problem again."""
+    shape = particle(tmp_path, 1.3)
+    common = dict(
+        index=1.48,
+        loss=0.02,
+        theta=[0, 5, 45, 73, 114, 141, 179, 180],
+        bits=64,
+        threads=2,
+        scratch=tmp_path,
+        **settings,
+    )
+    wave = 0.532
+    avg = facets.solve(shape, order=11, wavelength=wave, **common)
+    fixed = facets.solve(shape, task="fixed", incident=(39, 58, 26), wavelength=wave, **common)
+    # A nonzero coupling between I and V is needed to distinguish the mirror image.
+    assert np.max(abs(avg.matrix[:, 0, 3])) > 1e-10
+    frame = Rotation.from_euler("ZYZ", [58, 39, 26], degrees=True).as_matrix()
+    rotation = Rotation.from_euler("ZYZ", [37, 62, 18], degrees=True).as_matrix()
+    for parity in (1, -1):
+        flip = np.diag([1, parity, 1])
+        axes = rotation @ flip
+        path = tmp_path / f"rotated-{parity}.obj"
+        # Translation and file units disappear when centering and setting ka.
+        points = 7 * shape.vertices @ axes.T + [7, 8, 9]
+        mesh.Mesh(points, shape.triangles, {}).write(path)
+        other = mesh.load_mesh(path, 1.3)
+        assert other.report["reoriented_triangles"] == (4 if parity == -1 else 0)
+        # The local transverse triad must remain right-handed after reflection.
+        basis = Rotation.from_matrix(axes @ frame @ flip)
+        phi, beta, roll = basis.as_euler("ZYZ", degrees=True)
+        field = facets.solve(
+            other, task="fixed", incident=(beta, phi % 360, roll % 360), wavelength=2 * wave, **common
+        )
+        mean = facets.solve(other, order=11, wavelength=2 * wave, **common)
+        # Jones amplitudes scale as wavelength and intensities as wavelength squared.
+        j = np.diag([1, parity])
+        stokes = np.diag([1, 1, parity, parity])
+        assert np.linalg.norm(j @ field.jones @ j / 2 - fixed.jones) < 1e-11 * np.linalg.norm(
+            fixed.jones
+        )
+        assert relative(stokes @ mean.matrix @ stokes / 4, avg.matrix) < 1e-11
 
 
 def test_raw_projection_irradiance_and_reciprocity(tmp_path):

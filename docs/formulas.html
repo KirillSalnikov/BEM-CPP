@@ -1,4 +1,4 @@
-<!-- source ef3bc11d563e3d57d50dece537bb149999ab577ec674f08953d60a6f2b767238 | rendered 433d66453e0d3b790bad9e94f4563168e0919699401a46d34f6b61534a9035fa -->
+<!-- source dd49a9e6446cb188d4110e54d638e18327db98b961de770b896aed3d37de16b2 | rendered c8199f2c1bb2a006f306fda4701943721cb94e3a3aaee83ff3653f38a1181ab3 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -429,6 +429,35 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/far.cpp#L12"
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/direct_so3.py#L65"><code>scripts/direct_so3.py</code>,
 строка 65</a></li>
+</ul>
+<p>При одновременном повороте тела, пучка и плоскости рассеяния
+компоненты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math>
+в сопутствующих базисах сохраняются. После зеркального отражения
+восстанавливаем правую тройку сменой знака перпендикулярной оси. Если
+дополнительно увеличить все физические длины и длину волны в
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
+раз при постоянных
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mi>a</mi></mrow><annotation encoding="application/x-tex">ka</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>,
+то</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>F</mi><mo>′</mo></msup><mo>=</mo><mi>s</mi><mi>D</mi><mi>F</mi><mi>D</mi><mo>,</mo><mspace width="2.0em"></mspace><mo stretchy="false" form="prefix">⟨</mo><msup><mi>M</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">⟩</mo><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><mi>S</mi><mo stretchy="false" form="prefix">⟨</mo><mi>M</mi><mo stretchy="false" form="postfix">⟩</mo><mi>S</mi><mo>,</mo><mspace width="2.0em"></mspace><mi>D</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="1.0em"></mspace><mi>S</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+F&#39;=s D F D,\qquad
+\langle M&#39;\rangle=s^2 S \langle M\rangle S,\qquad
+D=\operatorname{diag}(1,-1),\quad S=\operatorname{diag}(1,1,-1,-1).
+</annotation></semantics></math></p>
+<p>Здесь скобки обозначают равномерное усреднение по ориентациям. У
+зеркальной пары
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>14</mn></msub><annotation encoding="application/x-tex">M_{14}</annotation></semantics></math>
+меняет знак. Для одной хиральной формы он может сохраняться после
+усреднения. В тесте заново читается преобразованная граница OBJ,
+выполняется одно решение для фиксированного падения и одно через T для
+каждой из двух дискретизаций треугольника.</p>
+<ul>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/tests/test_facets.py#L109"><code>tests/test_facets.py</code>,
+строка 109</a></li>
 </ul>
 <p>Для фиксированного падения направление наблюдения и две касательные
 оси вращаются как единая тройка. В представлении степени
