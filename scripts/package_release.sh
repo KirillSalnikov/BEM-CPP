@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Source and Linux binary packages are built from the same commit.
 set -euo pipefail
+# The installation smoke test imports modules in the staging tree. Keep
+# the archive independent of the calling user's Python bytecode settings.
+export PYTHONDONTWRITEBYTECODE=1
 cd "$(dirname "$0")/.."
 mode="${1:-source}"
 case "$mode" in
