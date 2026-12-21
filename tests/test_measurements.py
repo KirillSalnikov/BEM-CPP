@@ -122,6 +122,31 @@ def test_greek_platform_timings_cover_the_same_solve():
         assert float(row["max_over_m11"]) < 1.0e-3
 
 
+@pytest.mark.parametrize(
+    "folder,points,field",
+    [("greek", [5.23], "solve_s"), ("benchmarks", [80.0, 100.0], "currents_s")],
+)
+def test_cpu_factorization_reports_use_published_reruns(folder, points, field):
+    case = json.loads((RESULTS / folder / "platforms.json").read_text())
+    fixed = {r["label"]: r for r in case["runs"] if r["device"] == "cpu" and r["task"] == "fixed"}
+    data = rows(folder + "/cpu_factorization.csv")
+    assert len(data) == len(fixed) == 3 * len(points)
+    assert {r["label"] for r in data} == set(fixed)
+    for ka in points:
+        chosen = [r for r in data if float(r["ka"]) == ka]
+        assert {int(r["cycle"]) for r in chosen} == {1, 2, 3}
+        assert all(float(r["max_percent"]) < 0.006 for r in chosen)
+        for r in chosen:
+            trial = fixed[r["label"]]
+            assert int(r["threads"]) == trial["threads"] == 8
+            assert float(r["after_s"]) == pytest.approx(trial["process_s"])
+            assert float(r["new_" + field]) == pytest.approx(trial[field])
+            assert 0.0 < float(r["old_" + field]) <= float(r["before_s"])
+        assert median(float(r["before_s"]) for r in chosen) > median(
+            float(r["after_s"]) for r in chosen
+        )
+
+
 def test_saved_orientation_benchmarks():
     compact = rows("benchmarks/orientations.csv")
     saved = {(float(r["ka"]), r["device"]): r for r in compact}
