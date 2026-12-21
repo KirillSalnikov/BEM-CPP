@@ -307,6 +307,7 @@ def test_paired_greek_same_shape_output_size_and_reported_error():
     assert files
     sizes = set()
     shapes = set()
+    precision = {}
     for path in files:
         with np.load(path) as f:
             a, b = f["bem"], f["iitm"]
@@ -321,6 +322,11 @@ def test_paired_greek_same_shape_output_size_and_reported_error():
         assert cpu_gap == pytest.approx(r["runs"][0]["iitm_cpu_percent"])
         assert cpu_gap < 0.01
         L, nr, nt = r["case"]
+        bits = r.get("bem_bits", 32)
+        assert not r["mixed_lu"] and r["degree"] == 2
+        assert bits == (64 if path.stem.endswith("-fp64") else 32)
+        assert (L, bits) not in precision
+        precision[L, bits] = a, b, r
         sizes.add(L)
         size = 16 * (2 * L * (L + 2)) ** 2
         assert len(r["runs"]) == r["repeat"]
@@ -340,6 +346,15 @@ def test_paired_greek_same_shape_output_size_and_reported_error():
         assert first["element"] == f"M{i + 1}{j + 1}"
         assert first["theta_deg"] == pytest.approx(float(t[k]))
     assert len(shapes) == 1 and {18, 36} <= sizes
+    for L in (18, 36):
+        x, y, fp = precision[L, 32]
+        u, v, dp = precision[L, 64]
+        assert fp["case"] == dp["case"] and fp["repeat"] == dp["repeat"]
+        assert fp["repeat"] == (3 if L == 18 else 1)
+        assert (100 * abs(x - u) / u[:, :1, :1]).max() < 3e-5
+        assert (100 * abs(y - v) / v[:, :1, :1]).max() < 1e-8
+        # Both datasets contain independent executions of IITM at its native FP64.
+        assert fp["ratio"] > 1 and (dp["ratio"] > 1) == (L == 36)
 
 
 def test_greek_iitm_arithmetic_diagnostics():
