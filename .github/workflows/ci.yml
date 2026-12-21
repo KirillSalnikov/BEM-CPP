@@ -78,9 +78,23 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           echo "$CUDA_HOME/bin" >> "$GITHUB_PATH"
           echo "LD_LIBRARY_PATH=$CUDA_HOME/lib64" >> "$GITHUB_ENV"
-      - name: Compile hybrid binaries, check libraries and package
+      - name: Compile hybrid binaries
         run: |
-          make -j2 cuda
+          set -euo pipefail
+          nvcc --version
+          if ! make -j2 cuda 2>&1 | tee "$RUNNER_TEMP/nvcc.log"; then
+            python3 - "$RUNNER_TEMP/nvcc.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          errors = [s for s in lines if re.search(r"error|fatal|undefined reference|cannot find|killed|no such file",s,re.I)]
+          for msg in (errors or lines[-5:])[:8]:
+              print("::error title=CUDA build::" + msg.replace("%","%25")[:600])
+          PY
+            exit 1
+          fi
+      - name: Check hybrid binaries and package
+        run: |
           for bin in build/*_cuda; do
             ldd "$bin"
             if ldd "$bin" | grep -q 'not found'; then exit 1; fi
