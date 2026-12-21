@@ -26,13 +26,21 @@ sudo apt install build-essential gfortran libopenblas-dev pkg-config
 make -j4 cpu
 ```
 
-**CPU + NVIDIA.** Установите драйвер и CUDA Toolkit с nvcc, cuBLAS и cuSOLVER. Вариант для RTX 5080 проверен с CUDA 12.8 и `ARCH=sm_120`. Для локальной сборки архитектуру можно выбрать автоматически.
+**CPU + NVIDIA.** Установите драйвер и CUDA Toolkit с nvcc, cuBLAS и cuSOLVER. Вариант для RTX 5080 проверен с CUDA 12.8 и `ARCH=sm_120`. Для локальной сборки архитектуру можно выбрать автоматически. При установке отдельных пакетов NVIDIA для cuSOLVER нужны также библиотеки cuSPARSE и nvJitLink.
 
 ```bash
 make -j4 cuda ARCH=native
 ```
 
 Готовые пакеты собраны на Ubuntu 24.04 для x86-64-v2. Пакет CUDA использует динамические библиотеки CUDA 12.8. Архитектуры в сборке — sm_75, sm_80, sm_86, sm_89, sm_90 и sm_120. В среде без NVIDIA выберите `--device cpu`. Ключ `-j` у `bem` задаёт число потоков CPU.
+
+Если на машине с драйвером подключён репозиторий NVIDIA для Ubuntu 24.04, для запуска готовой сборки CUDA достаточно установить библиотеки времени выполнения. Их видимость можно проверить через `ldd`.
+
+```bash
+sudo apt install cuda-cudart-12-8 libcublas-12-8 libcusolver-12-8 \
+  libcusparse-12-8 libnvjitlink-12-8
+ldd build/prism_cuda
+```
 
 ## Первые команды
 
