@@ -44,7 +44,7 @@ def test_mapped_cuda_plan_keeps_modes_when_tiled():
     assert panel["resources"]["temporary_t_gib"] == full["resources"]["temporary_t_gib"]
     for changes in (
         dict(device="cpu"),
-        dict(density=None),
+        dict(split_smooth=True),
         dict(gpu_weights=False),
         dict(verify_gpu=True),
         dict(task="fixed", order=None),
@@ -54,6 +54,18 @@ def test_mapped_cuda_plan_keeps_modes_when_tiled():
     ):
         with pytest.raises(ValueError, match="gpu-tile"):
             facets.solve(body, **{**opts, "gpu_tile": 128, **changes})
+
+
+def test_polynomial_cuda_plan_keeps_modes_when_tiled():
+    body = mesh.load_mesh("greek", 5.23)
+    opts = dict(device="cuda", degree=2, order=36, plan=True)
+    full = facets.solve(body, **opts).report
+    panel = facets.solve(body, gpu_tile=256, **opts).report
+    assert full["gpu_weights"] and panel["gpu_weights"] and panel["gpu_waves"]
+    assert panel["points"] == full["points"] == 4812
+    assert panel["gpu_tile"] == 256 and panel["columns"] == full["columns"] == 2736
+    assert panel["resources"]["gpu_array_gib"] < full["resources"]["gpu_array_gib"]
+    assert not facets.solve(body, gpu_weights=False, **opts).report["gpu_weights"]
 
 
 def test_gpu_plan_recognizes_unsupported_long_triangles():

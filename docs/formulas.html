@@ -1,4 +1,4 @@
-<!-- source 19f4413c21dbb05e9fff80a72dacb0d5d67a5e810d9a25a5da74906350af63a5 | rendered e68b31ee93acb55b1939136361b147e0d22c31c6f3729dbc071e06730315098d -->
+<!-- source ef3bc11d563e3d57d50dece537bb149999ab577ec674f08953d60a6f2b767238 | rendered 433d66453e0d3b790bad9e94f4563168e0919699401a46d34f6b61534a9035fa -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -294,8 +294,14 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L54
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/operator.hpp#L149"><code>facets/operator.hpp</code>,
 строка 149</a></li>
 <li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L427"><code>facets/device.cu</code>,
+строка 427</a></li>
+<li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/patches.hpp#L76"><code>facets/patches.hpp</code>,
 строка 76</a></li>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L114"><code>facets/device.cu</code>,
+строка 114</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/weights.hpp#L275"><code>surface/weights.hpp</code>,
 строка 275</a></li>
@@ -321,14 +327,14 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/assembly.hpp
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/probes.hpp#L51"><code>surface/probes.hpp</code>,
 строка 51</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/solver.hpp#L20"><code>surface/solver.hpp</code>,
-строка 20</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/solver.hpp#L25"><code>surface/solver.hpp</code>,
+строка 25</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L272"><code>facets/solve.cpp</code>,
 строка 272</a></li>
 </ul>
-<p>На сетке переменного порядка ключ <code>--gpu-tile</code> разбивает
-множество мод на группы
+<p>На треугольной сетке ключ <code>--gpu-tile</code> разбивает множество
+мод на группы
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>,</mo><mi>J</mi></mrow><annotation encoding="application/x-tex">I,J</annotation></semantics></math>
 шириной не более
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math>.
@@ -348,7 +354,18 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L27
 память библиотек. Полная матрица
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>×</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">q\times q</annotation></semantics></math>
 собирается в ОЗУ.</p>
+<p>При заданном <code>--gpu-arrays-gib</code> выбирается полная схема,
+если для неё достаточно памяти. Иначе для каждой формы подбирается
+ширина
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math>
+из ряда
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2048</mn><mo>,</mo><mn>1024</mn><mo>,</mo><mn>512</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">2048,1024,512,\ldots,1</annotation></semantics></math>.
+Учитываются пик сборки и размер массивов волн. Резерв библиотек CUDA и
+драйвера нужно оставить сверх выбранного бюджета.</p>
 <ul>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/facets.py#L311"><code>scripts/facets.py</code>,
+строка 311</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L162"><code>facets/solve.cpp</code>,
 строка 162</a></li>
@@ -445,6 +462,33 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/direct_so3.p
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
 дополнительное отражение по высоте требует чётного числа положений
 вокруг луча.</p>
+<p>Если нужны только направления
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>0</mn><mo>∘</mo></msup><annotation encoding="application/x-tex">0^\circ</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>180</mn><mo>∘</mo></msup><annotation encoding="application/x-tex">180^\circ</annotation></semantics></math>,
+поворот
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>
+не меняет вектор наблюдения. В Jones-матрице поворачиваются два линейных
+базиса. Поэтому амплитуды содержат частоты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>,</mo><mi>±</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">0,\pm2</annotation></semantics></math>,
+а их попарные произведения в матрице Мюллера содержат только
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>,</mo><mi>±</mi><mn>2</mn><mo>,</mo><mi>±</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">0,\pm2,\pm4</annotation></semantics></math>.
+Ни одна из ненулевых частот не делится на три. Равновесная сумма при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ψ</mi><mo>=</mo><mn>0</mn><mo>,</mo><msup><mn>120</mn><mo>∘</mo></msup><mo>,</mo><msup><mn>240</mn><mo>∘</mo></msup></mrow><annotation encoding="application/x-tex">\psi=0,120^\circ,240^\circ</annotation></semantics></math>
+оставляет ровно нулевую частоту. Для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
+используем шесть узлов для совместимости с отражениями. Эта квадратура
+точна по
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
+Остальные два угла падения требуют уточнения.</p>
+<ul>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L543"><code>scripts/bem_cli.py</code>,
+строка 543</a></li>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L59"><code>facets/directions.hpp</code>,
+строка 59</a></li>
+</ul>
 <p>Для разложения до
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
 степени полиномов усреднённой матрицы в
@@ -469,8 +513,8 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/vendor/iitm/mstm/so3
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/quadrature.py#L9"><code>scripts/quadrature.py</code>,
 строка 9</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1051"><code>scripts/bem_cli.py</code>,
-строка 1051</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1096"><code>scripts/bem_cli.py</code>,
+строка 1096</a></li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -519,17 +563,17 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L23
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L133"><code>facets/solve.cpp</code>,
 строка 133</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L428"><code>facets/device.cu</code>,
-строка 428</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L571"><code>facets/device.cu</code>,
+строка 571</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/ensemble.py#L98"><code>scripts/ensemble.py</code>,
 строка 98</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1120"><code>scripts/bem_cli.py</code>,
-строка 1120</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1165"><code>scripts/bem_cli.py</code>,
+строка 1165</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1169"><code>scripts/bem_cli.py</code>,
-строка 1169</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1214"><code>scripts/bem_cli.py</code>,
+строка 1214</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/sphere.py#L9"><code>scripts/sphere.py</code>,
 строка 9</a></li>

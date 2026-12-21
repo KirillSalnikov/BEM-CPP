@@ -27,10 +27,10 @@ struct Job {
         if(std::filesystem::exists(dir+"/gpu_tile")) {
 #ifdef PRISM_CUDA
             std::ifstream panel(dir+"/gpu_tile");
-            if(!(panel>>tile) || tile<=0 || tile>65535 || !order || degree!=3 ||
+            if(!(panel>>tile) || tile<=0 || tile>65535 || !order ||
                !std::filesystem::exists(dir+"/gpu_weights") ||
                std::filesystem::exists(dir+"/verify_gpu"))
-                throw std::invalid_argument("invalid mapped GPU wave panel");
+                throw std::invalid_argument("invalid GPU wave panel");
 #else
             throw std::invalid_argument("GPU wave panels require CUDA");
 #endif
@@ -289,32 +289,30 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     QuadratureStats stats{};
     double matrix_error=0.,component_error=0.;
     const bool compare=std::filesystem::exists(job.dir+"/verify_gpu");
-    if constexpr(std::is_same_v<Mesh,Products>) {
-        accelerated=std::filesystem::exists(job.dir+"/gpu_weights");
-        if(accelerated) {
-            if(!supported_on_device(geom))
-                throw std::invalid_argument("GPU triangles require <=32 x 128 nodes, try --no-gpu-weights");
-            device.a.reserve(size_t(n)*n);
-            stats=build_on_device(geom,device.a.ptr,job.bits==64);
-            device.peak=std::max(device.peak,stats.temporary_bytes+size_t(n)*n*sizeof(T));
-            if(compare) {
-                // Bounded row groups. Compare every coefficient before factorization.
-                double norm=0.,delta=0.;
-                for(int first=0;first<np;first+=128) {
-                    const int rows=std::min(128,np-first);
-                    auto reference=geom.template build<T>(first,rows);
-                    Matrix<T> section(4*rows,n);
-                    checked(cudaMemcpy2D(section.raw(),sizeof(T)*4*rows,device.a.ptr+4*first,
-                            sizeof(T)*n,sizeof(T)*4*rows,n,cudaMemcpyDeviceToHost),"download operator rows");
-                    for(size_t j=0;j<section.data.size();++j) {
-                        const Z x=reference.data[j],d=Z(section.data[j])-x;
-                        norm+=std::norm(x);delta+=std::norm(d);
-                        component_error=std::max(component_error,std::abs(d)/(1.+std::abs(x)));
-                    }
+    accelerated=std::filesystem::exists(job.dir+"/gpu_weights");
+    if(accelerated) {
+        if(!supported_on_device(geom))
+            throw std::invalid_argument("unsupported GPU triangles, try --no-gpu-weights");
+        device.a.reserve(size_t(n)*n);
+        stats=build_on_device(geom,device.a.ptr,job.bits==64);
+        device.peak=std::max(device.peak,stats.temporary_bytes+size_t(n)*n*sizeof(T));
+        if(compare) {
+            // Bounded row groups. Compare every coefficient before factorization.
+            double norm=0.,delta=0.;
+            for(int first=0;first<np;first+=128) {
+                const int rows=std::min(128,np-first);
+                auto reference=geom.template build<T>(first,rows);
+                Matrix<T> section(4*rows,n);
+                checked(cudaMemcpy2D(section.raw(),sizeof(T)*4*rows,device.a.ptr+4*first,
+                        sizeof(T)*n,sizeof(T)*4*rows,n,cudaMemcpyDeviceToHost),"download operator rows");
+                for(size_t j=0;j<section.data.size();++j) {
+                    const Z x=reference.data[j],d=Z(section.data[j])-x;
+                    norm+=std::norm(x);delta+=std::norm(d);
+                    component_error=std::max(component_error,std::abs(d)/(1.+std::abs(x)));
                 }
-                matrix_error=std::sqrt(delta/norm);
-                if(!std::isfinite(matrix_error)) throw std::runtime_error("nonfinite GPU operator");
             }
+            matrix_error=std::sqrt(delta/norm);
+            if(!std::isfinite(matrix_error)) throw std::runtime_error("nonfinite GPU operator");
         }
     }
 #endif

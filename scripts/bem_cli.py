@@ -127,6 +127,11 @@ def common(p, ensemble=False):
             help="отдельные потоки усреднения одновременно с решением следующей формы, 0 последовательно",
         )
         p.add_argument("--keep-members", action="store_true", help="сохранить среднее для каждой формы")
+        p.add_argument(
+            "--resume",
+            action="store_true",
+            help="продолжить прерванный ансамбль из того же каталога, включает --keep-members",
+        )
     else:
         p.add_argument(
             "--shape",
@@ -262,9 +267,15 @@ def common(p, ensemble=False):
         "--gpu-weights",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="ближняя квадратура CUDA для призмы или треугольников переменного порядка",
+        help="ближняя квадратура CUDA для призмы или треугольной сетки",
     )
-    js.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
+    tiles = js.add_mutually_exclusive_group()
+    tiles.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
+    tiles.add_argument(
+        "--gpu-arrays-gib",
+        type=positive,
+        help="подобрать ширину блока T на треугольниках по бюджету основных массивов GPU, ГиБ",
+    )
     modes = js.add_mutually_exclusive_group()
     modes.add_argument("--block-lu", action="store_true", help="блочная LU-факторизация CUDA")
     modes.add_argument("--schur-stream", action="store_true", help="потоковое исключение Шура на CUDA")
@@ -445,11 +456,14 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.gpu_arrays_gib is not None and not a.generic:
+        raise ValueError("--gpu-arrays-gib применяется на треугольниках, выберите --method facets")
     if a.device != "cuda" and (
         a.paired_assembly
         or a.mixed_assembly
         or a.gpu_weights
-        or a.gpu_tile
+        or a.gpu_tile is not None
+        or a.gpu_arrays_gib is not None
         or a.block_lu
         or a.schur_stream
         or a.lu_scratch
@@ -460,7 +474,8 @@ def validate(a):
         raise ValueError("параметры CUDA требуют --device cuda")
     if not a.harmonic and (
         a.mixed_assembly
-        or a.gpu_tile
+        or a.gpu_tile is not None
+        or a.gpu_arrays_gib is not None
         or a.block_lu
         or a.schur_stream
         or a.lu_scratch
@@ -514,7 +529,9 @@ def validate(a):
         )
     if a.out is None:
         a.out = Path("runs") / f"{Path(a.shape).stem}_ka{a.ka:g}_{a.task}"
-    if not a.plan:
+    if a.action == "ensemble" and a.resume:
+        a.keep_members = True
+    elif not a.plan:
         empty(a.out)
 
 
@@ -527,7 +544,14 @@ def default_euler(a, outer):
     if a.euler is not None or a.task != "numeric-average":
         return a.euler
     ell = math.ceil(outer + 2 * outer ** (1 / 3) + 1)
-    return (4 * ell // (1 if a.generic else 6) + 1, 2 * ell + 1, 2 * ell + 4)
+    rolls = 2 * ell + 4
+    if np.all((a.theta == 0.0) | (a.theta == 180.0)):
+        # At either pole the detector direction is independent of roll.
+        # Jones is bilinear in two rotating bases, so Mueller only contains
+        # harmonics 0, ±2, ±4. Three equally spaced rolls cancel both pairs.
+        # Keep the D6h roll grid even to allow reflection of the incident ray.
+        rolls = 3 if a.generic else 6
+    return (4 * ell // (1 if a.generic else 6) + 1, 2 * ell + 1, rolls)
 
 
 def direct_angles(a, outer):
@@ -616,6 +640,7 @@ def general_inputs(a):
         check=check,
         gpu_weights=a.gpu_weights,
         gpu_tile=a.gpu_tile,
+        gpu_arrays_gib=a.gpu_arrays_gib,
         theta=direct_angles(a, m.report["radius_k"]),
         incident=a.beam,
         euler=default_euler(a, m.report["radius_k"]),
@@ -651,6 +676,7 @@ def general(a):
 
 def ensemble_average(a):
     from contextlib import closing
+    from itertools import chain
     from . import ensemble
 
     start = time.monotonic()
@@ -678,14 +704,23 @@ def ensemble_average(a):
         r.update(resources=ensemble.plan(cases, **control))
         return facets.Result(r, a.theta)
     build_general(a)
+    if a.keep_members:
+        from .ensemble_checkpoint import Checkpoint
+
+        checkpoint = Checkpoint(a, cases, VERSION)
+        done = checkpoint.done
+        previous = checkpoint.completed()
+        r.update(reused_members=done, calculated_members=len(cases) - done)
+    else:
+        done, previous = 0, ()
     rows = []
     total = np.zeros((len(a.theta), 4, 4))
-    with closing(ensemble.iter_results(cases, **control, scratch=a.scratch)) as results:
-        for i, result in results:
+    with closing(ensemble.iter_results(cases[done:], **control, scratch=a.scratch)) as results:
+        for i, result in chain(previous, results):
             rec = result.report
             rec.update(shape=a.shapes[i], version=VERSION)
-            if a.keep_members:
-                facets.save(result, a.out / "members" / f"{i:05d}", csv=False)
+            if a.keep_members and i >= done:
+                checkpoint.commit(i, result)
             row = {
                 k: rec[k]
                 for k in (
@@ -704,7 +739,8 @@ def ensemble_average(a):
             row["sha256"] = rec["mesh"].get("sha256")
             rows.append(row)
             total += result.matrix
-            print(f"{i + 1}/{len(cases)}  {row['shape']}  {row['wall_s']:.3f} с", file=sys.stderr)
+            timing = "проверено" if i < done else f"{row['wall_s']:.3f} с"
+            print(f"{i + 1}/{len(cases)}  {row['shape']}  {timing}", file=sys.stderr)
     r.update(
         particles=rows,
         wall_s=time.monotonic() - start,
@@ -942,6 +978,15 @@ def save_and_print(result, out, verbose=False):
 def solve(a, argv):
     start = time.monotonic()
     validate(a)
+    if a.action == "ensemble" and a.keep_members and not a.plan:
+        from .ensemble_checkpoint import locked
+
+        with locked(a.out, a.resume):
+            return run_prepared(a, argv, start)
+    return run_prepared(a, argv, start)
+
+
+def run_prepared(a, argv, start):
     if a.action == "ensemble":
         result = ensemble_average(a)
     elif a.generic:

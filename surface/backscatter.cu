@@ -6,15 +6,11 @@
 #include <iostream>
 #ifdef PRISM_CUDA
 #include "direct_weights.hpp"
-#else
-extern "C" {
-void cgetrf_(int*,int*,void*,int*,int*,int*);
-void cgetrs_(const char*,int*,int*,const void*,int*,const int*,void*,int*,int*);
-}
 #endif
 
 namespace prism::back {
 using F=ComplexPair<float>;
+static_assert(sizeof(F)==sizeof(C));
 using Pair=ComplexPair<double>;
 struct Direction {V d,e,f; double weight;};
 struct Jones {Pair a[4];};
@@ -296,7 +292,7 @@ void run(int argc,char** argv) {
                 for(int j=0;j<size;++j)
                     for(int i=0;i<mesh.n;++i) excite(v,s,h,mirror,j,i,inc.data());
                 std::vector<F> cur(inc);
-                cgetrs_("N",&n,&cols,sys.a.raw(),&n,pivots.data(),cur.data(),&n,&info);
+                cgetrs_("N",&n,&cols,sys.a.raw(),&n,pivots.data(),cur.data(),&n,&info,1);
                 if(info) throw std::runtime_error("getrs backscatter failed");
                 #pragma omp parallel for schedule(static)
                 for(int j=0;j<size;++j) {

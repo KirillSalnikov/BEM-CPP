@@ -51,9 +51,20 @@ def reduce_greek(bem_roots, iitm, out):
     for path in sorted(iitm.glob("k*_L*r*t*.npz")):
         with np.load(path) as data:
             r = json.loads(str(data["report"]))
+            if (r.get("cpu_max_percent") or 0.0) > 0.01:
+                raise ValueError(f"{path}: inconsistent with the CPU run on the same grid")
+            if r.get("emulate55") and r.get("cpu_max_percent") is None:
+                raise ValueError(f"{path}: check the emulated product against CPU first")
             result = register(path.stem, data)
         x = r["ka"]
-        key = (r["order"], r["nr"], r["nt"], r.get("device", "cpu"), bool(r.get("emulate55")))
+        key = (
+            r["order"],
+            r["nr"],
+            r["nt"],
+            r.get("device", "cpu") == "cpu",
+            not r.get("emulate55"),
+            not r.get("mixed_lu"),
+        )
         if key in references[x]:
             raise ValueError(f"duplicate IITM case {x} {key}")
         references[x][key] = result, r, path.stem
@@ -69,6 +80,8 @@ def reduce_greek(bem_roots, iitm, out):
                 label=label,
                 device=r.get("device", "cpu"),
                 emulate55=bool(r.get("emulate55")),
+                mixed_lu=bool(r.get("mixed_lu")),
+                cpu_max_percent=r.get("cpu_max_percent"),
                 **{k: r[k] for k in ("order", "nr", "nt", "threads", "elapsed_s", "ldr", "m11_back")},
             )
             if r.get("elapsed_estimated_after_resume"):

@@ -1,5 +1,5 @@
-// GPU assembly for variable-order, planar triangles. The host chooses the
-// identical split points and Gauss panels as Product::near_weights. All
+// GPU assembly for planar triangles. The host chooses the
+// same near pairs and projections as the CPU implementation. All
 // kernel differences, integrations and transfers use FP64 on the device.
 #include "device.hpp"
 #include "../surface/cuda.hpp"
@@ -413,7 +413,150 @@ QuadratureStats build(const Products& g,ComplexPair<T>* a) {
     info.prepare=seconds()-start-info.far-info.integrate;
     return info;
 }
+// Constant, linear and quadratic interpolation on unsplit triangles.
+// Use the same host closest point and near/far decision as Geometry::rows.
+// Each block owns all 12 tangential coefficients for every interpolation
+// node of one (target point, source triangle) pair. No atomic updates.
+struct Fan {
+    V foot;
+    double bc[3];
+    int node,patch;
+};
+
+template<class T>
+__global__ void fan_integral(const Fan* pairs,const Point* sites,const Triangle* faces,
+                             const Node* rule,int q,Medium mat,ComplexPair<T>* matrix,int n) {
+    const int tid=threadIdx.x;
+    const auto& item=pairs[blockIdx.x];
+    const auto& source=faces[item.patch];
+    const auto& target=sites[item.node];
+    const bool self=item.node>=source.first && item.node<source.first+source.count;
+    const Orientation axes(target.f,source.frame);
+    const V delta=target.r-item.foot;
+    const double gap=self?0.:sqrt(delta.norm2());
+    __shared__ Complex field[lanes][13];
+    __shared__ double basis[lanes][7];
+    Complex sum[2]={};
+    for(int i=0;i<3;++i) {
+        const int j=(i+1)%3,k=(i+2)%3;
+        const double jac=source.jac*item.bc[k];
+        if(!(jac>source.jac*1.e-14))continue;
+        const V a=source.p[i]-item.foot,e=source.p[j]-source.p[i];
+        const double inv=1./e.norm2();
+        const double center=-e.dot(a)*inv;
+        const double span=sqrt((gap*gap+(a+e*center).norm2())*inv);
+        const double lo=asinh(-center/span);
+        const double half=.5*(asinh((1.-center)/span)-lo);
+        for(int start=0;start<q*q;start+=lanes) {
+            const int count=min(lanes,q*q-start);
+            if(tid<count) {
+                const auto edge=rule[(start+tid)/q],radial=rule[(start+tid)%q];
+                const double arg=lo+half*(1.+edge.t);
+                const double u=center+span*sinh(arg);
+                const double w=.5*jac*edge.w*half*span*cosh(arg);
+                const V v=a+e*u;
+                const double h=sqrt(v.norm2());
+                const bool graded=!self && h>2*gap && gap>0.;
+                const double rate=graded?asinh(h/gap):1.,r=.5*(1.+radial.t)*rate;
+                const double z=graded?(gap/h)*sinh(r):r;
+                const double area=w*radial.w*z*(graded?(gap/h)*rate*cosh(r):1.);
+                double bc[3],card[6];
+                for(int l=0;l<3;++l)bc[l]=(1.-z)*item.bc[l];
+                bc[i]+=z*(1.-u);bc[j]+=z*u;
+                source.cardinal(bc,card);
+                for(int l=0;l<source.count;++l)basis[tid][l]=card[l];
+                Complex values[12];
+                kernel(values,mat,axes,source.frame.local(delta-v*z),area,self);
+                #pragma unroll
+                for(int l=0;l<12;++l)field[tid][l]=values[l];
+            }
+            __syncthreads();
+            #pragma unroll
+            for(int m=0;m<2;++m) {
+                const int idx=tid+m*lanes,l=idx/12,f=idx%12;
+                if(l<source.count)
+                    for(int t=0;t<count;++t)sum[m]=sum[m]+field[t][f]*basis[t][l];
+            }
+            __syncthreads();
+        }
+    }
+    #pragma unroll
+    for(int m=0;m<2;++m) {
+        const int idx=tid+m*lanes,l=idx/12;
+        if(l<source.count)put(matrix,n,item.node,source.first+l,idx%12,sum[m],mat.eps);
+    }
+}
+
+template<class T>
+QuadratureStats build(const Geometry& g,ComplexPair<T>* a) {
+    static_assert(std::is_trivially_copyable_v<Triangle>);
+    if(!supported_on_device(g))throw std::invalid_argument("unsupported GPU triangle geometry");
+    const double start=seconds();
+    const auto& m=g.material;
+    const Medium mat{{m.m.real(),m.m.imag()},{m.eps.real(),m.eps.imag()},m.scale};
+    const int np=int(g.points.size());
+    const auto& q=gauss(g.quadrature);
+    QuadratureStats info{};
+    DeviceBuffer<Point> points;
+    DeviceBuffer<Triangle> triangles;
+    DeviceBuffer<Node> rule;
+    DeviceBuffer<Fan> work;
+    upload(points,g.points);
+    distant<<<dim3((np+127)/128,np),128>>>(points.ptr,np,mat,a);
+    checked(cudaGetLastError(),"triangle distant pairs");
+    checked(cudaDeviceSynchronize(),"triangle point assembly");
+    info.far=seconds()-start;
+    upload(triangles,g.triangles);
+    std::vector<Node> nodes;
+    for(int j=0;j<q.n;++j)nodes.push_back({q.x[j],q.w[j]});
+    upload(rule,nodes);
+    const int batch=std::max(1,262144/np);
+    for(int first=0;first<int(g.triangles.size());first+=batch) {
+        const int last=std::min(first+batch,int(g.triangles.size()));
+        std::vector<std::vector<Fan>> near(last-first);
+        #pragma omp parallel for schedule(dynamic)
+        for(int p=first;p<last;++p) {
+            const auto& source=g.triangles[p];
+            for(int i=0;i<np;++i) {
+                const auto x=g.points[i].r;
+                Fan item{};
+                item.foot=source.closest(x,item.bc);
+                if((i>=source.first && i<source.first+source.count) ||
+                   (x-item.foot).norm2()<sq(source.diameter*g.reach)) {
+                    item.node=i;item.patch=p;
+                    near[p-first].push_back(item);
+                }
+            }
+        }
+        std::vector<Fan> pairs;
+        size_t count=0;
+        for(const auto& group:near)count+=group.size();
+        pairs.reserve(count);
+        for(const auto& group:near)pairs.insert(pairs.end(),group.begin(),group.end());
+        for(const auto& p:pairs) {
+            const double jac=g.triangles[p.patch].jac;
+            for(double f:p.bc)if(jac*f>jac*1.e-14)info.strips+=q.n;
+        }
+        info.pairs+=count;info.batches++;
+        const double before=seconds();
+        upload(work,pairs);
+        fan_integral<<<count,lanes>>>(work.ptr,points.ptr,triangles.ptr,rule.ptr,q.n,mat,a,np*4);
+        checked(cudaGetLastError(),"triangle fan quadrature");
+        checked(cudaDeviceSynchronize(),"triangle fan assembly");
+        info.integrate+=seconds()-before;
+    }
+    info.samples=info.strips*q.n;
+    info.temporary_bytes=points.capacity*sizeof(Point)+triangles.capacity*sizeof(Triangle)
+                        +rule.capacity*sizeof(Node)+work.capacity*sizeof(Fan);
+    info.prepare=seconds()-start-info.far-info.integrate;
+    return info;
+}
 } // namespace mapped
+
+QuadratureStats build_on_device(const Geometry& g,void* a,bool fp64) {
+    if(fp64)return mapped::build(g,static_cast<ComplexPair<double>*>(a));
+    return mapped::build(g,static_cast<ComplexPair<float>*>(a));
+}
 
 QuadratureStats build_on_device(const Products& g,void* a,bool fp64) {
     static_assert(sizeof(ComplexPair<double>)==sizeof(Z));

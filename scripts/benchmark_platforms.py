@@ -1,4 +1,4 @@
-"""Repeat matched prism calculations on a CPU and the same CPU plus CUDA.
+"""Repeat matched calculations on a CPU and the same CPU plus CUDA.
 
 Run the public v2 CLI from an already built source tree. CUDA uses the
 default paired assembly and near quadrature. Both dense solves use FP32.
@@ -22,16 +22,22 @@ from .prism import ROOT, write_json
 from .benchmark_direct import SETTINGS
 
 
-def launch(output, ka, task, device, cycle, threads, gpu_weights=True):
-    label = f"k{ka}_{task}_{device}_{threads}_{cycle}"
+def launch(output, ka, task, device, cycle, threads, gpu_weights=True, shape="sciice-column"):
+    label = f"k{ka:g}_{task}_{device}_{threads}_{cycle}"
     path = output / label
     out = path
     common = ["--ka", str(ka), "-j", str(threads), "--device", device, "--out", str(out)]
+    common.extend(["--shape", shape])
+    if shape == "greek":
+        common.extend(["--degree", "2", "--index", "1.6+0.002i", "--wavelength", "1.064"])
     if device == "cuda":
-        common.append("--paired-assembly")
+        if shape != "greek":
+            common.append("--paired-assembly")
         common.append("--gpu-weights" if gpu_weights else "--no-gpu-weights")
     if task == "t":
-        opts = ["--task", "analytic-average", "--engine", "gauss"]
+        opts = ["--task", "analytic-average"]
+        if shape != "greek":
+            opts.extend(["--engine", "gauss"])
     elif task == "fixed":
         opts = ["--task", "fixed", "--incident", "52", "35", "--roll", "22"]
     else:
@@ -54,19 +60,19 @@ def launch(output, ka, task, device, cycle, threads, gpu_weights=True):
         OMP_NUM_THREADS="1",
         OMP_WAIT_POLICY="PASSIVE",
     )
-    cmd = ["/usr/bin/time", "-o", str(path.with_suffix(".rss")), "-f", "%M"] + args
+    cmd = ["/usr/bin/time", "-o", str(path.with_name(path.name + ".rss")), "-f", "%M"] + args
     print(label, flush=True)
-    with path.with_suffix(".log").open("w") as log:
+    with path.with_name(path.name + ".log").open("w") as log:
         begin = time.perf_counter()
         subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, env=env)
         process_s = time.perf_counter() - begin
-    rss = int(path.with_suffix(".rss").read_text().strip()) * 1024
+    rss = int(path.with_name(path.name + ".rss").read_text().strip()) * 1024
     meta = json.loads((out / "summary.json").read_text())
     if task == "back":
         values = np.array([[meta[t] for t in ("M11", "M22", "M44")]])
     else:
         values = np.loadtxt(out / "mueller.csv", delimiter=",", skiprows=1)[:, 1:]
-    aux = json.loads((path / "surface.json").read_text()) if task == "t" else meta
+    aux = json.loads((path / "surface.json").read_text()) if task == "t" and shape != "greek" else meta
     if not np.isfinite(values).all() or np.any(values[:, 0] <= 0):
         raise ValueError(f"{label} bad output")
     if any(path.glob("s?p?.bin*")) or (path / "tmatrix.bin").exists():
@@ -94,6 +100,11 @@ def launch(output, ka, task, device, cycle, threads, gpu_weights=True):
         "rays",
         "factor_s",
         "average_s",
+        "so3_s",
+        "gpu_waves",
+        "residual_max",
+        "degree",
+        "near_samples",
     )
     record = dict(
         label=label,
@@ -148,15 +159,21 @@ def save(output, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--ka", nargs="+", type=int, default=[80, 100])
-    parser.add_argument(
-        "--task", nargs="+", choices=("fixed", "t", "back"), default=["fixed", "t", "back"]
-    )
+    parser.add_argument("--shape", choices=("sciice-column", "greek"), default="sciice-column")
+    parser.add_argument("--ka", nargs="+", type=float)
+    parser.add_argument("--task", nargs="+", choices=("fixed", "t", "back"))
     parser.add_argument("--device", nargs="+", choices=("cpu", "cuda"), default=["cpu", "cuda"])
     parser.add_argument("--threads", "-j", type=int, nargs="+", default=[8])
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--cpu-weights", action="store_true")
     args = parser.parse_args()
+    greek = args.shape == "greek"
+    if args.ka is None:
+        args.ka = [5.23] if greek else [80, 100]
+    if args.task is None:
+        args.task = ["fixed", "t"] if greek else ["fixed", "t", "back"]
+    if greek and "back" in args.task:
+        parser.error("back requires a regular prism")
     if args.repeat < 1 or min(args.threads) < 1 or len(set(args.threads)) != len(args.threads):
         parser.error("use positive distinct thread counts and positive repeat count")
     if "back" in args.task and set(args.ka) - SETTINGS.keys():
@@ -166,6 +183,8 @@ def main():
     for device in args.device:
         for task in args.task:
             base = {"fixed": "fixed", "t": "prism", "back": "backscatter"}[task]
+            if greek:
+                base = "facets"
             exe = ROOT / "build" / (base + ("_cuda" if device == "cuda" else ""))
             if not exe.is_file():
                 parser.error(f"build {exe.name} before measuring")
@@ -173,6 +192,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     report = dict(
         interface="bem solve",
+        shape=args.shape,
         version=(ROOT / "VERSION").read_text().strip(),
         architecture=platform.machine(),
         kernel=platform.release(),
@@ -186,7 +206,9 @@ def main():
             options = [(d, n) for d in args.device for n in args.threads]
             for cycle in range(1, args.repeat + 1):
                 for device, count in options if cycle % 2 else options[::-1]:
-                    row, vals = launch(out, ka, task, device, cycle, count, not args.cpu_weights)
+                    row, vals = launch(
+                        out, ka, task, device, cycle, count, not args.cpu_weights, args.shape
+                    )
                     if ref is None:
                         ref = vals
                         first = row["label"]

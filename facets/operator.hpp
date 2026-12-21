@@ -69,7 +69,7 @@ struct Triangle {
         } else throw std::invalid_argument("supported triangle degrees are 0, 1, 2");
         count=int(points.size())-first;
     }
-    void cardinal(const double *s,double* c) const {
+    PRISM_HD void cardinal(const double *s,double* c) const {
         if(degree==0) { c[0]=1.;return; }
         if(degree==1) {
             for(int i=0;i<3;++i)c[i]=2.*s[i]-1./3.;

@@ -172,6 +172,42 @@ def test_device_mapped_operator(tmp_path, bits, loss):
             )
 
 
+@pytest.mark.parametrize("degree,q", [(0, 7), (1, 8), (2, 13)])
+@pytest.mark.parametrize("bits,loss", [(32, 0.0), (64, 0.002)])
+def test_polynomial_quadrature_on_gpu(tmp_path, degree, q, bits, loss):
+    from scripts import facets, mesh
+
+    kw = dict(
+        index=1.6,
+        loss=loss,
+        bits=bits,
+        degree=degree,
+        quad=q,
+        reach=1.1,
+        order=5,
+        check=16,
+        theta=[0.0, 55.0, 140.0, 176.0, 180.0],
+        scratch=tmp_path,
+    )
+    with facets.Session(device="cuda", threads=2) as session:
+        for name, x in [("sphere", 0.8), ("prism", 3.2)]:
+            body = mesh.load_mesh(name, x)
+            gpu = session.solve(body, verify_gpu=True, **kw)
+            tiled = session.solve(body, gpu_tile=17, **kw)
+            host = session.solve(body, gpu_weights=False, **kw)
+            r = gpu.report
+            assert r["gpu_weights"] and r["gpu_waves"] and not host.report["gpu_weights"]
+            assert r["near_samples"] == q * r["near_strips"] > r["near_pairs"] > 0
+            assert r["near_pairs"] < r["points"] * len(body.triangles)
+            assert r["operator_relative_error"] < (3e-12 if bits == 64 else 2e-7)
+            assert r["operator_max_component"] < (1e-10 if bits == 64 else 4e-7)
+            assert r["waves_relative_error"] < (2e-12 if bits == 64 else 2e-7)
+            for test in (gpu, tiled):
+                assert test.report["residual_max"] < (2e-12 if bits == 64 else 1e-5)
+                diff = np.max(abs(test.matrix - host.matrix) / host.matrix[:, :1, :1])
+                assert diff < (1e-10 if bits == 64 else 3e-5)
+
+
 def test_overlap_orientation_average_on_gpu(tmp_path):
     from scripts import facets, mesh, ensemble
 
@@ -198,6 +234,24 @@ def test_overlap_orientation_average_on_gpu(tmp_path):
         assert result.report["gpu_waves"] and result.report["overlapped"]
         err = abs(result.matrix - ref.matrix) / ref.matrix[:, :1, :1]
         assert err.max() < 5.0e-5
+    assert not list(tmp_path.iterdir())
+
+
+def test_automatic_panel_budget(tmp_path):
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 2.4, ref=2)
+    opts = dict(order=32, theta=[0.0, 51.3, 92.5, 180.0], scratch=tmp_path)
+    with facets.Session(device="cuda", threads=2) as session:
+        full = session.solve(body, **opts)
+        limited = session.solve(body, **opts, gpu_arrays_gib=0.7)
+    r = limited.report
+    assert full.report["gpu_tile"] is None and full.report["resources"]["gpu_array_gib"] > 0.7
+    assert r["gpu_tile"] == 1024 and r["order"] == full.report["order"]
+    assert r["gpu_array_bytes"] / 2**30 <= r["resources"]["gpu_array_gib"] <= 0.7
+    gap = np.max(abs(full.matrix - limited.matrix) / full.matrix[:, :1, :1])
+    print("automatic GPU panel", r["gpu_tile"], "relative angular difference", gap)
+    assert gap < 2e-5 and r["residual_max"] < 2e-5
     assert not list(tmp_path.iterdir())
 
 

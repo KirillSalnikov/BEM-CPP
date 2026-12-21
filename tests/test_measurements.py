@@ -102,6 +102,26 @@ def test_public_platform_timings_are_medians_of_matched_calls():
             assert line.replace(".", ",") in guide
 
 
+def test_greek_platform_timings_cover_the_same_solve():
+    record = json.loads((RESULTS / "greek/platforms.json").read_text())
+    table = rows("greek/platforms.csv")
+    assert record["shape"] == "greek" and len(record["runs"]) == 12 and len(table) == 4
+    for row in table:
+        task, device = row["task"], row["device"]
+        series = [r for r in record["runs"] if r["task"] == task and r["device"] == device]
+        assert {r["cycle"] for r in series} == {1, 2, 3}
+        for r in series:
+            assert r["ka"] == 5.23 and r["bits"] == 32 and r["angles"] == 1801
+            assert r["points"] == 4812 and r["threads"] == 8 and r["degree"] == 2
+            assert r["reference"] == f"k5.23_{task}_cpu_8_1"
+            assert r["gpu_weights"] == (device == "cuda")
+            assert r["gpu_waves"] == (device == "cuda" and task == "t")
+            assert r["residual_max"] < 1.0e-5
+        assert float(row["process_s"]) == pytest.approx(median(r["process_s"] for r in series))
+        assert float(row["max_over_m11"]) == pytest.approx(max(r["max_over_m11"] for r in series))
+        assert float(row["max_over_m11"]) < 1.0e-3
+
+
 def test_saved_orientation_benchmarks():
     compact = rows("benchmarks/orientations.csv")
     saved = {(float(r["ka"]), r["device"]): r for r in compact}
@@ -221,3 +241,98 @@ def test_greek_direct_and_t_paths_cover_same_mesh_and_angles():
         )
         assert r["fixed"]["complex_norm_ratio"] < 1e-4
         assert r["finer"]["vs_expanded"]["percent"] < 0.01
+
+
+def test_angular_extrema_use_the_local_intensity():
+    for x in (80, 100):
+        root = RESULTS / "benchmarks"
+        bench = json.loads((root / f"batch_cuda{x}.json").read_text())
+        r = json.loads((root / f"precision_cuda{x}.json").read_text())
+        for name in ("ka", "order", "mmax", "beams", "device"):
+            assert r[name] == bench[name]
+        calls = r["calls"]
+        assert calls["shared"]["points"] == calls["fp64"]["points"] == calls["build"]["points"]
+        assert calls["fine"]["points"] > calls["standard"]["points"] > calls["shared"]["points"]
+        assert calls["shared"]["bits"] == 32 and calls["fp64"]["bits"] == 64
+        assert {k for k in r["errors"]} == {
+            "shared_vs_fp64",
+            "project_vs_fp64",
+            "project_vs_shared",
+            "shared_vs_fine",
+            "standard_vs_fine",
+        }
+        for comparisons in r["errors"].values():
+            assert len(comparisons) == len(r["beams"]) == 16
+            for error in comparisons:
+                assert error["m11_peak"] >= error["m11"] > 0
+                assert error["percent"] == pytest.approx(100 * error["absolute"] / error["m11"])
+                assert error["median_percent"] <= error["p99_percent"] <= error["percent"]
+                assert error["percent_of_peak"] <= error["percent"]
+        worst = set()
+        for trial in bench["runs"]:
+            for row in trial["errors"].values():
+                worst.add(max(range(len(row)), key=lambda i: row[i]["percent"]))
+        assert {d["beam"] for d in r["selected_vs_single"]} == worst
+
+
+def test_paired_greek_same_shape_output_size_and_reported_error():
+    from scripts.compare_greek_iitm import check_cpu
+
+    files = sorted((RESULTS / "greek").glob("greek-pair-*.npz"))
+    assert files
+    sizes = set()
+    shapes = set()
+    for path in files:
+        with np.load(path) as f:
+            a, b = f["bem"], f["iitm"]
+            r = json.loads(str(f["report"]))
+            t = f["theta_deg"]
+        np.testing.assert_allclose(t, np.arange(1801) / 10, atol=5e-14, rtol=0)
+        assert a.shape == b.shape == (1801, 4, 4)
+        assert np.isfinite(a).all() and np.isfinite(b).all() and np.all(b[:, 0, 0] > 0)
+        assert r["ka"] == 5.23 and r["device"] == "cuda" and r["threads"] == 8
+        assert r["cpu_control"] == "verified" and not r["emulate55"]
+        cpu_gap = check_cpu(5.23, r["case"], t, b)
+        assert cpu_gap == pytest.approx(r["runs"][0]["iitm_cpu_percent"])
+        assert cpu_gap < 0.01
+        L, nr, nt = r["case"]
+        sizes.add(L)
+        size = 16 * (2 * L * (L + 2)) ** 2
+        assert len(r["runs"]) == r["repeat"]
+        for i, sample in enumerate(r["runs"]):
+            assert sample["first"] == ("BEM" if i % 2 == 0 else "IITM")
+            shapes.add(sample["shape_sha256"])
+            assert sample["bem_bytes"] == size <= sample["iitm_bytes"] <= size + 4096
+            assert sample["points"] == 4812
+            assert sample["gpu_weights"] and sample["iitm_cpu_percent"] < 0.01
+        for key in ("bem_s", "iitm_s"):
+            assert r[key] == pytest.approx(median(sample[key] for sample in r["runs"]))
+        assert r["ratio"] == pytest.approx(r["iitm_s"] / r["bem_s"])
+        peak = 100 * abs(a - b) / b[:, :1, :1]
+        k, i, j = map(int, np.unravel_index(peak.argmax(), peak.shape))
+        first = r["runs"][0]
+        assert peak[k, i, j] == pytest.approx(first["max_percent"])
+        assert first["element"] == f"M{i + 1}{j + 1}"
+        assert first["theta_deg"] == pytest.approx(float(t[k]))
+    assert len(shapes) == 1 and {18, 36} <= sizes
+
+
+def test_greek_iitm_arithmetic_diagnostics():
+    with np.load(RESULTS / "greek/arithmetic.npz") as f:
+        rows_c = rows("greek/arithmetic.csv")
+        for row in rows_c:
+            a, b = f[row["label"]], f[row["cpu"]]
+            assert a.shape == b.shape == (187, 4, 4)
+            d = 100 * np.abs(a - b) / b[:, :1, :1]
+            h, i, j = np.unravel_index(d.argmax(), d.shape)
+            assert d.max() == pytest.approx(float(row["max_percent"]), rel=1e-10, abs=1e-17)
+            assert row["element"] == f"M{i + 1}{j + 1}"
+            assert f["theta_deg"][h] == float(row["theta_deg"])
+        coarse = [r for r in rows_c if r["cpu"] == "k5.23_L36r10t64"]
+        assert len({(r["emulate55"], r["mixed_lu"]) for r in coarse}) == 4
+        for r in coarse:
+            discrepancy = float(r["max_percent"])
+            if r["emulate55"] == "True":
+                assert discrepancy > 100.0
+            else:
+                assert discrepancy < 1.0e-7

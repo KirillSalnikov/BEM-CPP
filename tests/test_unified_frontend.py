@@ -38,6 +38,26 @@ def test_gpu_tile_general_plan(capsys):
     fail("plan", "--shape", "prism", "--method", "facets", *opts, "--no-gpu-weights")
 
 
+def test_automatic_gpu_arrays_per_particle(capsys):
+    args = ("--ka", 5.23, "--device", "cuda", "--L", 36, "--degree", 2)
+    call("ensemble", "--plan", "--shapes", "greek", "sphere", *args, "--gpu-arrays-gib", 3.1)
+    r = json.loads(capsys.readouterr().out)["resources"]
+    assert r["gpu_array_gib"] <= 3.1
+    a, b = r["cases"]
+    assert a["gpu_tile"] == 512 and b["gpu_tile"] is None
+    assert a["order"] == b["order"] == 36
+    assert a["points"] == 4812 and b["points"] == 480
+    call("plan", "--shape", "greek", *args, "--gpu-tile", 512)
+    manual = json.loads(capsys.readouterr().out)
+    for k in ("gpu_array_gib", "matrix_gib", "temporary_t_gib"):
+        assert manual["resources"][k] == a["resources"][k]
+    fail("plan", "--shape", "greek", *args, "--gpu-arrays-gib", 2.8)
+    fail("plan", "--shape", "sphere", "--ka", 1, "--gpu-arrays-gib", 2)
+    fail("plan", "--ka", 1, "--device", "cuda", "--gpu-arrays-gib", 2)
+    fail("plan", "--shape", "sphere", *args, "--gpu-arrays-gib", 1, "--no-gpu-weights")
+    fail("plan", "--shape", "sphere", *args, "--gpu-arrays-gib", 1, "--gpu-tile", 128)
+
+
 def test_launch_from_outside_checkout(tmp_path):
     exe = ROOT / "bem"
     assert (
@@ -204,6 +224,22 @@ def test_polynomial_reuse_no_t(extra, tmp_path):
     b = bem_cli.load_angles(p / "direct")[1]
     assert np.max(abs(a - b) / b[:, :1, :1]) < 2.0e-11
     fail("compare", p / "new", p / "base")
+
+
+@pytest.mark.parametrize("generic", [True, False])
+def test_polar_scattering_needs_only_three_rolls(tmp_path, generic):
+    a, b = tmp_path / "short", tmp_path / "full"
+    cmd = ["solve", "--task", "numeric-average", "--ka", 1.1, "--fp64", "-j", 2]
+    if generic:
+        cmd += ["--method", "facets", "--degree", 1, "--index", "1.5+0.01i"]
+    call(*cmd, "--angles", 0, 180, "-o", a)
+    np_, nb, ng = read(a)["euler"]
+    assert ng == (3 if generic else 6)
+    call(*cmd, "--angles", 0, 90, 180, "--euler", np_, nb, 16, "-o", b)
+    assert read(b)["euler"][2] == 16
+    x = bem_cli.load_angles(a)[1]
+    y = bem_cli.load_angles(b)[1][[0, 2]]
+    assert np.max(abs(x - y) / y[:, :1, :1]) < 2.0e-12
 
 
 def test_numeric_interpolation_and_orbit(tmp_path):

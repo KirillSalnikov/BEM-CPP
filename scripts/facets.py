@@ -282,7 +282,7 @@ def estimate(
     n = 4 * points
     matrix = (n * n + (2 if L else 1) * n * q + (q * q if L else 0)) * (bits // 4)
     work = 16 * (256 * n + 4 * n + nt * (threads + 1) * 8)
-    # Mapped CUDA assembly goes straight to the resident LU buffer.
+    # CUDA assembly goes straight to the resident LU buffer.
     # For harmonic solves without a full host audit we synthesize both
     # rectangular operands on the device from the same O(points*L) seeds.
     host = matrix if not mapped_cuda else matrix - n * n * (bits // 4) + (384 << 20)
@@ -306,6 +306,43 @@ def estimate(
         so3_arrays_gib=so3 / GIB,
         temporary_t_gib=(16 * q * q / GIB if L else 0),
     )
+
+
+def _device_arrays(resources, points, L, bits, check, gpu_weights, width, budget):
+    """Choose storage without changing the surface or the set of T modes.
+
+    Library workspace, the driver and other clients are outside this model.
+    The assembly and wave stages are successive, so take their maximum.
+    """
+    n = 4 * points
+    size = bits // 4
+    assembly = n * n * size / GIB + (0.25 if gpu_weights else 0.0)
+    full = max(assembly, resources["matrix_gib"])
+    if gpu_weights and L:
+        q = 2 * L * (L + 2)
+        pairs = (L + 1) * (L + 2) // 2
+        seeds = (72 + 48 * (L + 1) + 8 * pairs) * points + 16 * (q + pairs)
+        if check >= 0:
+            full = max(full, ((n * n + 2 * n * q) * size + seeds) / GIB)
+
+        def panel(w):
+            # One LU, two n-by-w wave panels and q-by-w output.
+            # The full T is assembled on the host.
+            arrays = n * n + (2 * n + q) * w
+            extra = 4 * (n + 1) + (32 * (n + w) if check > 0 else 0)
+            return max(assembly, (arrays * size + seeds + extra) / GIB)
+
+        if width is not None:
+            return width, panel(width)
+        if budget is not None and full > budget:
+            for w in (2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1):
+                if w < q and panel(w) <= budget:
+                    return w, panel(w)
+            raise MemoryError(
+                f"--gpu-arrays-gib {budget:g} too small for {points} nodes, L={L}. "
+                f"Need at least {min(full, panel(1)):.6f} GiB for main arrays, plus CUDA workspace."
+            )
+    return None, full
 
 
 def patch_layout(corners, density, padding, edge, split_smooth=False):
@@ -361,6 +398,7 @@ def solve(
     split_smooth=False,
     gpu_weights=None,
     gpu_tile=None,
+    gpu_arrays_gib=None,
     verify_gpu=False,
     save_t=None,
     scratch=None,
@@ -413,11 +451,10 @@ def solve(
         q = 2 * len(rays)
     faces = len(mesh.triangles)
     corners = mesh.corners
-    mapped_ok = False
     if density is not None:
         corners, npnt, layout, dims = patch_layout(corners, density, padding, edge, split_smooth)
         nu, nv, length = dims
-        mapped_ok = (
+        gpu_ok = (
             device == "cuda"
             and not split_smooth
             and npnt <= 65535
@@ -428,6 +465,22 @@ def solve(
         degree = 3
     else:
         npnt = faces * (degree + 1) * (degree + 2) // 2
+        gpu_ok = device == "cuda" and npnt <= 65535
+    if gpu_arrays_gib is not None:
+        if (
+            not math.isfinite(gpu_arrays_gib)
+            or gpu_arrays_gib <= 0
+            or gpu_tile is not None
+            or device != "cuda"
+            or not harmonic
+            or gpu_weights is False
+            or verify_gpu
+        ):
+            raise ValueError(
+                "--gpu-arrays-gib needs a positive budget, GPU quadrature and a harmonic CUDA "
+                "solve without --gpu-tile or verify_gpu"
+            )
+        gpu_weights = True
     if verify_gpu:
         gpu_weights = True
     if gpu_tile is not None:
@@ -437,22 +490,21 @@ def solve(
             or not 1 <= gpu_tile <= 65535
             or device != "cuda"
             or not harmonic
-            or density is None
             or split_smooth
             or gpu_weights is False
             or verify_gpu
         ):
             raise ValueError(
-                "--gpu-tile needs a width in 1..65535, CUDA, mapped GPU quadrature "
+                "--gpu-tile needs a width in 1..65535, CUDA, GPU quadrature "
                 "and a harmonic solve without verify_gpu"
             )
         gpu_weights = True
         gpu_tile = min(gpu_tile, q)
     if gpu_weights is None:
-        gpu_weights = mapped_ok and npnt >= 256
-    if gpu_weights and not mapped_ok:
+        gpu_weights = gpu_ok and npnt >= 256
+    if gpu_weights and not gpu_ok:
         raise ValueError(
-            "mapped GPU quadrature requires CUDA, --density, no split, <=65535 sites, "
+            "GPU quadrature requires CUDA and <=65535 sites. With --density use no split, "
             "triangle orders <=32 by 128 and max(1,|m|) k D <=128. "
             "Subdivide the mesh or disable --gpu-weights and --gpu-tile."
         )
@@ -468,30 +520,13 @@ def solve(
         gpu_weights,
         verify_gpu,
     )
-    gpu_waves = bool(gpu_weights and L and (check >= 0 or gpu_tile))
     if device == "cuda":
-        resources["gpu_array_gib"] = max(
-            resources["matrix_gib"],
-            (4 * npnt) ** 2 * (bits // 4) / GIB + (0.25 if gpu_weights else 0.0),
+        gpu_tile, resources["gpu_array_gib"] = _device_arrays(
+            resources, npnt, L, bits, check, gpu_weights, gpu_tile, gpu_arrays_gib
         )
-        if gpu_waves:
-            pairs = (L + 1) * (L + 2) // 2
-            seeds = (72 + 48 * (L + 1) + 8 * pairs) * npnt + 16 * (q + pairs)
-            size = bits // 4
-            n = 4 * npnt
-            if gpu_tile:
-                # The LU, two n-by-width wave panels and q-by-width output
-                # panel coexist. The full T is assembled on the host.
-                arrays = n * n + (2 * n + q) * gpu_tile
-                extra = 4 * (n + 1) + (32 * (n + gpu_tile) if check > 0 else 0)
-                resources["gpu_array_gib"] = max(
-                    n * n * size / GIB + 0.25, (arrays * size + seeds + extra) / GIB
-                )
-            else:
-                arrays = n * n + 2 * n * q
-                resources["gpu_array_gib"] = max(
-                    resources["gpu_array_gib"], (arrays * size + seeds) / GIB
-                )
+        if gpu_arrays_gib is not None:
+            resources["gpu_array_budget_gib"] = gpu_arrays_gib
+    gpu_waves = bool(gpu_weights and L and (check >= 0 or gpu_tile))
     if members is not None:
         extra = 64 * len(theta) * len(rays) / GIB
         resources["approx_ram_gib"] += 1.1 * extra

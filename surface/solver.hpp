@@ -13,6 +13,11 @@ inline double seconds() {
 extern "C" {
 void cgesv_(int*,int*,C*,int*,int*,C*,int*,int*);
 void zgesv_(int*,int*,Z*,int*,int*,Z*,int*,int*);
+void cgetrf_(int*,int*,C*,int*,int*,int*);
+void zgetrf_(int*,int*,Z*,int*,int*,int*);
+// The FP32 right-hand side can also be the packed backscatter current.
+void cgetrs_(const char*,int*,int*,const C*,int*,const int*,void*,int*,int*,size_t);
+void zgetrs_(const char*,int*,int*,const Z*,int*,const int*,Z*,int*,int*,size_t);
 void cgemm_(const char*,const char*,int*,int*,int*,const C*,const C*,int*,const C*,int*,const C*,C*,int*);
 void zgemm_(const char*,const char*,int*,int*,int*,const Z*,const Z*,int*,const Z*,int*,const Z*,Z*,int*);
 }
@@ -20,6 +25,22 @@ template<class T>
 inline void solve(Matrix<T> &a,Matrix<T>& b) {
     std::vector<int> ip(a.nr);
     int info=0;
+    // One plane wave gives 2 columns (4 for a two-dimensional irrep).
+    // OpenBLAS can serialize GESV for such a narrow RHS even when the
+    // square LU is large. Expose that factorization independently.
+    if(b.nc<=4) {
+        if constexpr(std::is_same_v<T,C>)
+            cgetrf_(&a.nr,&a.nr,a.raw(),&a.nr,ip.data(),&info);
+        else
+            zgetrf_(&a.nr,&a.nr,a.raw(),&a.nr,ip.data(),&info);
+        if(info!=0) throw std::runtime_error("GETRF failed, info="+std::to_string(info));
+        if constexpr(std::is_same_v<T,C>)
+            cgetrs_("N",&a.nr,&b.nc,a.raw(),&a.nr,ip.data(),b.raw(),&b.nr,&info,1);
+        else
+            zgetrs_("N",&a.nr,&b.nc,a.raw(),&a.nr,ip.data(),b.raw(),&b.nr,&info,1);
+        if(info!=0) throw std::runtime_error("GETRS failed, info="+std::to_string(info));
+        return;
+    }
     auto f = [] {
         if constexpr(std::is_same_v<T,C>) return cgesv_;
         else return zgesv_;
