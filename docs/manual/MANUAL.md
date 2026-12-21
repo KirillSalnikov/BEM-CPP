@@ -2,21 +2,33 @@
 
 BEM-CPP 2.0 вычисляет рассеяние плоской электромагнитной волны на одной однородной диэлектрической частице. Для начала возьмём правильный шестигранный столбик и усредним результат по всем ориентациям. Для небольшого примера хватит CPU.
 
-## Сборка из исходников
+## Как установить
 
-В Linux или WSL2 нужны Python 3.10 или новее, компиляторы C++17 и Fortran с OpenMP и библиотека BLAS/LAPACK с 32-битными индексами. В Ubuntu 24.04 выполните из корня проекта следующие команды.
+Для Ubuntu 24.04 на x86-64, в том числе в WSL2, скачайте [пакет CPU](https://github.com/KirillSalnikov/BEM-CPP/releases/download/v2.0.0/BEM-CPP-2.0.0-linux-x86_64-cpu.tar.gz) или [пакет CPU + NVIDIA](https://github.com/KirillSalnikov/BEM-CPP/releases/download/v2.0.0/BEM-CPP-2.0.0-linux-x86_64-cuda.tar.gz). Оба содержат исходники и программы для CPU. Распакуйте один архив и откройте каталог `BEM-CPP-2.0.0`. Установите библиотеки и настройте окружение Python версии 3.10 или новее.
 
 ```bash
-sudo apt install build-essential gfortran libopenblas-dev \
-  pkg-config python3-venv
+sudo apt install python3-venv libopenblas0 libgfortran5 libgomp1
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -r requirements.txt
+```
+
+Для [сборки из исходников](https://github.com/KirillSalnikov/BEM-CPP/releases/tag/v2.0.0) дополнительно нужны компиляторы C++17 и Fortran с OpenMP и библиотека BLAS/LAPACK с 32-битными индексами. Если вы выбрали готовый пакет, пропустите этот шаг.
+
+```bash
+sudo apt install build-essential gfortran libopenblas-dev pkg-config
 make -j4 cpu
+```
+
+## Запуск
+
+Проверьте установку небольшим расчётом на четырёх потоках CPU.
+
+```bash
 ./bem solve --ka 2 -j 4 -o runs/first
 ```
 
-Для сборки CPU + NVIDIA дополнительно нужны CUDA Toolkit с nvcc, cuBLAS и cuSOLVER и совместимый драйвер. Для готовой сборки нужны библиотеки CUDA 12.8, включая cuSPARSE и nvJitLink. Для RTX 5080 подходит `sm_120`. На другой карте задайте свою архитектуру или используйте `ARCH=native`. У готовых пакетов из [выпуска 2.0](https://github.com/KirillSalnikov/BEM-CPP/releases/tag/v2.0.0) шаг компиляции можно пропустить.
+Для NVIDIA установите драйвер и [библиотеки CUDA 12.8](../../README.md#начало-работы), включая cuBLAS, cuSOLVER, cuSPARSE и nvJitLink. Первая строка ниже нужна только для сборки из исходников с CUDA Toolkit и nvcc. Для RTX 5080 подходит `sm_120`. Для другой карты задайте её архитектуру или используйте `ARCH=native`.
 
 ```bash
 make -j4 cuda ARCH=sm_120
