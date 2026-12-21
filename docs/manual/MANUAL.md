@@ -16,7 +16,7 @@ make -j4 cpu
 ./bem solve --ka 2 -j 4 -o runs/first
 ```
 
-Для сборки CPU + NVIDIA дополнительно нужны CUDA Toolkit с nvcc, cuBLAS и cuSOLVER и совместимый драйвер. Для RTX 5080 проверена CUDA 12.8 с cuSPARSE и nvJitLink. На другой карте задайте свою архитектуру или используйте `ARCH=native`. У готовых пакетов из [выпуска 2.0](https://github.com/KirillSalnikov/BEM-CPP/releases/tag/v2.0.0) шаг компиляции можно пропустить.
+Для сборки CPU + NVIDIA дополнительно нужны CUDA Toolkit с nvcc, cuBLAS и cuSOLVER и совместимый драйвер. Для готовой сборки нужны библиотеки CUDA 12.8, включая cuSPARSE и nvJitLink. Для RTX 5080 подходит `sm_120`. На другой карте задайте свою архитектуру или используйте `ARCH=native`. У готовых пакетов из [выпуска 2.0](https://github.com/KirillSalnikov/BEM-CPP/releases/tag/v2.0.0) шаг компиляции можно пропустить.
 
 ```bash
 make -j4 cuda ARCH=sm_120
