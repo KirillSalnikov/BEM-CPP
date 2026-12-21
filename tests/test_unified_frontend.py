@@ -314,6 +314,98 @@ def test_ensemble_overlapping_cpu(tmp_path, capsys, so3):
     assert abs(avg["ldr"] - ldr) < 1.0e-12
 
 
+def test_compare_weak_angles_and_intensity_peak(tmp_path, capsys):
+    from scripts.validate_beams import metrics
+
+    ref = np.zeros((3, 4, 4))
+    ref[:, 0, 0] = [1000, 10, 0.01]
+    trial = ref.copy()
+    trial[2, 1, 0] = -0.0003
+    trial[0, 3, 2] = 0.1
+    for name, m in (("x", trial), ("r", ref)):
+        d = tmp_path / name
+        d.mkdir()
+        np.savez(
+            d / "mueller.npz",
+            theta_deg=[0, 80, 149.4],
+            mueller_um2_per_sr=m,
+            jones_um=np.ones((3, 2, 2), complex),
+        )
+    a, b = tmp_path / "x", tmp_path / "r"
+    call("compare", a, b)
+    result = json.loads(capsys.readouterr().out)
+    check = metrics(a, b)
+    assert result["element"] == check["element"] == "M21"
+    assert result["theta_deg"] == check["theta_deg"] == 149.4
+    assert result["max_percent"] == check["percent"] == pytest.approx(3.0)
+    assert result["percent_of_peak"] == check["percent_of_peak"] == pytest.approx(0.01)
+    assert result["reference_m11_at_max"] == check["m11"] == 0.01
+    assert result["reference_m11_peak"] == check["m11_peak"] == 1000.0
+    fail("compare", a, b, "--per-shape")
+
+
+def test_ensemble_before_shape_cancellation(tmp_path, capsys):
+    a, b = tmp_path / "coarse", tmp_path / "fine"
+    common = [
+        "ensemble",
+        "--shapes",
+        "sphere",
+        "prism",
+        "--ka",
+        0.9,
+        "--ref",
+        0,
+        "--angles",
+        0,
+        60,
+        180,
+        "-j",
+        1,
+        "--keep-members",
+        "--fp64",
+    ]
+    for folder, degree in ((a, 0), (b, 1)):
+        call(*common, "--degree", degree, "-o", folder)
+    capsys.readouterr()
+    call("compare", a, b, "--per-shape")
+    result = json.loads(capsys.readouterr().out)
+
+    def fields(folder):
+        return np.stack([bem_cli.load_angles(folder / "members" / f"{i:05d}")[1] for i in range(2)])
+
+    x, y = fields(a), fields(b)
+    normal = y.mean(0)[:, :1, :1]
+    bound = 100 * np.mean(abs(x - y), axis=0) / normal
+    direct = 100 * abs(x.mean(0) - y.mean(0)) / normal
+    assert result["members"] == 2 and result["absolute_before_mean"]
+    assert result["max_percent"] == pytest.approx(bound.max())
+    assert result["direct_mean_percent"] == pytest.approx(direct.max())
+    np.testing.assert_allclose(result["per_element_percent"], bound.max(axis=0))
+    # Equal, opposite changes must survive even when the ensemble mean stays unchanged.
+    h = bem_cli.load_angles(b)[0]
+    for i, sign in enumerate((1, -1)):
+        m = y[i].copy()
+        m[1, 2, 3] += sign * 0.02 * normal[1, 0, 0]
+        np.savez(b / "members" / f"{i:05d}" / "mueller.npz", theta_deg=h, mueller_um2_per_sr=m)
+    for i, m in enumerate(y):
+        np.savez(a / "members" / f"{i:05d}" / "mueller.npz", theta_deg=h, mueller_um2_per_sr=m)
+    np.savez(a / "mueller.npz", theta_deg=h, mueller_um2_per_sr=y.mean(0))
+    call("compare", a, b, "--per-shape")
+    change = json.loads(capsys.readouterr().out)
+    assert change["max_percent"] == pytest.approx(2)
+    assert change["direct_mean_percent"] == 0
+    assert change["element"] == "M34" and change["theta_deg"] == 60
+    # Reject an incomplete or incompatible set instead of silently averaging it.
+    metadata = read(a)
+    for key, value in (("loss", 0.01), ("members", 1)):
+        (a / "summary.json").write_text(json.dumps({**metadata, key: value}))
+        fail("compare", a, b, "--per-shape")
+    (a / "summary.json").write_text(json.dumps(metadata))
+    member = a / "members" / "00000"
+    (member / "summary.json").write_text(json.dumps({**read(member), "shape": "other"}))
+    fail("compare", a, b, "--per-shape")
+
+
 def test_ensemble_empty_scatter_and_limit(tmp_path):
     out = tmp_path / "ens"
     cmd = [

@@ -1,0 +1,488 @@
+[
+  {
+    "ka": 1.1,
+    "angles": 187,
+    "fixed": {
+      "stage": "fixed",
+      "process_s": 4.976836249988992,
+      "wall_s": 4.898267475015018,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "orientations": 1,
+      "rays": 1,
+      "rolls": 1,
+      "theta_count": 187,
+      "assembly_s": 2.978052727004979,
+      "solve_s": 1.406764177023433,
+      "projection_s": 0.02295041701290756,
+      "m11_back": 0.002251764407708862,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_projected": {
+        "percent": 0.0013111938950827351,
+        "element": "M22",
+        "theta_deg": 116.0
+      },
+      "complex_norm_ratio": 5.4456535444288835e-06
+    },
+    "projected": {
+      "stage": "projected",
+      "process_s": 0.23188376502366737,
+      "wall_s": 0.06868986994959414,
+      "device": "cpu",
+      "threads": 8,
+      "order": 8,
+      "orientations": 1,
+      "batches": 1,
+      "theta_count": 187,
+      "radiation_samples": 17,
+      "radiation_s": 0.05415299499873072,
+      "projection_s": 0.011741620022803545,
+      "m11_back": 0.0022517885579252366
+    },
+    "analytic": {
+      "stage": "analytic",
+      "process_s": 18.29450492601609,
+      "wall_s": 18.169320078974124,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 8,
+      "theta_count": 187,
+      "assembly_s": 14.18454942398239,
+      "solve_s": 1.732265200989787,
+      "so3_s": 0.03597147698746994,
+      "projection_s": 0.0128355750348419,
+      "m11_back": 0.0026472282674963013,
+      "ldr": 0.004292595713747201,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_expanded": {
+        "percent": 4.7694998109793655e-06,
+        "element": "M23",
+        "theta_deg": 180.0
+      }
+    },
+    "expanded": {
+      "stage": "expanded",
+      "process_s": 2.881741719029378,
+      "wall_s": 2.75578134204261,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 12,
+      "theta_count": 187,
+      "assembly_s": 0.8961714149918407,
+      "solve_s": 1.359667177021038,
+      "so3_s": 0.0335460520000197,
+      "projection_s": 0.00903293798910454,
+      "m11_back": 0.002647228387031217,
+      "ldr": 0.0042925969438783315,
+      "gpu_weights": false,
+      "bits": 32
+    },
+    "numeric": {
+      "stage": "numeric",
+      "process_s": 2.9919011979945935,
+      "wall_s": 2.9038028009817936,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "euler": [
+        21,
+        11,
+        14
+      ],
+      "orientations": 3234,
+      "rays": 231,
+      "rolls": 14,
+      "theta_count": 187,
+      "radiation_samples": 187,
+      "assembly_s": 1.032300237973686,
+      "solve_s": 1.189385181001853,
+      "projection_s": 0.1489357569953427,
+      "m11_back": 0.0026472279847974244,
+      "ldr": 0.004292597907092703,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_finer": {
+        "percent": 2.233003728224236e-06,
+        "element": "M21",
+        "theta_deg": 176.5
+      },
+      "vs_analytic": {
+        "percent": 2.131535782246851e-05,
+        "element": "M33",
+        "theta_deg": 100.0
+      },
+      "vs_expanded": {
+        "percent": 2.2925219512965962e-05,
+        "element": "M33",
+        "theta_deg": 100.0
+      }
+    },
+    "finer": {
+      "stage": "finer",
+      "process_s": 4.128879133029841,
+      "wall_s": 4.044534393004142,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "euler": [
+        37,
+        19,
+        22
+      ],
+      "orientations": 15466,
+      "rays": 703,
+      "rolls": 22,
+      "theta_count": 187,
+      "radiation_samples": 187,
+      "assembly_s": 0.892343397019431,
+      "solve_s": 1.658220197015908,
+      "projection_s": 0.5434820129885338,
+      "m11_back": 0.0026472279807728295,
+      "ldr": 0.00429259767817187,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_analytic": {
+        "percent": 2.1108233643199946e-05,
+        "element": "M33",
+        "theta_deg": 100.0
+      },
+      "vs_expanded": {
+        "percent": 2.2718095332869276e-05,
+        "element": "M33",
+        "theta_deg": 100.0
+      }
+    }
+  },
+  {
+    "ka": 3.03,
+    "angles": 187,
+    "fixed": {
+      "stage": "fixed",
+      "process_s": 2.5383867049822584,
+      "wall_s": 2.463838481984567,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "orientations": 1,
+      "rays": 1,
+      "rolls": 1,
+      "theta_count": 187,
+      "assembly_s": 0.8933111199876294,
+      "solve_s": 1.119788682030048,
+      "projection_s": 0.01011591398855671,
+      "m11_back": 0.0506362277935229,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_projected": {
+        "percent": 0.0007239207369039443,
+        "element": "M11",
+        "theta_deg": 100.0
+      },
+      "complex_norm_ratio": 5.264770266165355e-07
+    },
+    "projected": {
+      "stage": "projected",
+      "process_s": 0.22948710998753086,
+      "wall_s": 0.05454921501222998,
+      "device": "cpu",
+      "threads": 8,
+      "order": 12,
+      "orientations": 1,
+      "batches": 1,
+      "theta_count": 187,
+      "radiation_samples": 25,
+      "radiation_s": 0.04978223599027842,
+      "projection_s": 0.0030039389966987073,
+      "m11_back": 0.05063626804861365
+    },
+    "analytic": {
+      "stage": "analytic",
+      "process_s": 2.7203517960151657,
+      "wall_s": 2.6443824960151687,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 12,
+      "theta_count": 187,
+      "assembly_s": 0.9561545979813673,
+      "solve_s": 1.170704693009611,
+      "so3_s": 0.040751507971435785,
+      "projection_s": 0.01087743096286431,
+      "m11_back": 0.05447141713406081,
+      "ldr": 0.09279701100500225,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_expanded": {
+        "percent": 3.3676977662078296e-05,
+        "element": "M21",
+        "theta_deg": 100.0
+      }
+    },
+    "expanded": {
+      "stage": "expanded",
+      "process_s": 2.7784051559865475,
+      "wall_s": 2.70390421198681,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 16,
+      "theta_count": 187,
+      "assembly_s": 0.9205319070024416,
+      "solve_s": 1.214054095966276,
+      "so3_s": 0.03867110999999568,
+      "projection_s": 0.03804827498970553,
+      "m11_back": 0.054471402490127864,
+      "ldr": 0.09279698315754704,
+      "gpu_weights": false,
+      "bits": 32
+    },
+    "numeric": {
+      "stage": "numeric",
+      "process_s": 3.5117463110364042,
+      "wall_s": 3.430887950991746,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "euler": [
+        37,
+        19,
+        22
+      ],
+      "orientations": 15466,
+      "rays": 703,
+      "rolls": 22,
+      "theta_count": 187,
+      "radiation_samples": 187,
+      "assembly_s": 0.8914336780435406,
+      "solve_s": 1.378605826001149,
+      "projection_s": 0.5650524799712002,
+      "m11_back": 0.05447139309979321,
+      "ldr": 0.09279702159242745,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_finer": {
+        "percent": 1.0819494321344859e-06,
+        "element": "M21",
+        "theta_deg": 163.0
+      },
+      "vs_analytic": {
+        "percent": 4.4271125847091784e-05,
+        "element": "M11",
+        "theta_deg": 178.5
+      },
+      "vs_expanded": {
+        "percent": 4.347142667586518e-05,
+        "element": "M43",
+        "theta_deg": 140.0
+      }
+    },
+    "finer": {
+      "stage": "finer",
+      "process_s": 5.558914712979458,
+      "wall_s": 5.478042453003582,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "euler": [
+        53,
+        27,
+        30
+      ],
+      "orientations": 42930,
+      "rays": 1431,
+      "rolls": 30,
+      "theta_count": 187,
+      "radiation_samples": 187,
+      "assembly_s": 0.9301806599833071,
+      "solve_s": 1.686934250988998,
+      "projection_s": 1.478769515000749,
+      "m11_back": 0.05447139295752187,
+      "ldr": 0.09279702084394635,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_analytic": {
+        "percent": 4.438389933004696e-05,
+        "element": "M11",
+        "theta_deg": 180.0
+      },
+      "vs_expanded": {
+        "percent": 4.337664045816801e-05,
+        "element": "M43",
+        "theta_deg": 140.0
+      }
+    }
+  },
+  {
+    "ka": 5.23,
+    "angles": 187,
+    "fixed": {
+      "stage": "fixed",
+      "process_s": 18.12008311302634,
+      "wall_s": 17.853723659995012,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "orientations": 1,
+      "rays": 1,
+      "rolls": 1,
+      "theta_count": 187,
+      "assembly_s": 14.20973922399571,
+      "solve_s": 1.756322561996058,
+      "projection_s": 0.05075151700293645,
+      "m11_back": 0.38852819723571386,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_projected": {
+        "percent": 0.000931201569803596,
+        "element": "M12",
+        "theta_deg": 128.0
+      },
+      "complex_norm_ratio": 4.992133924975196e-07
+    },
+    "projected": {
+      "stage": "projected",
+      "process_s": 0.33244393102359027,
+      "wall_s": 0.08027986501110718,
+      "device": "cpu",
+      "threads": 8,
+      "order": 16,
+      "orientations": 1,
+      "batches": 1,
+      "theta_count": 187,
+      "radiation_samples": 33,
+      "radiation_s": 0.06996856798650697,
+      "projection_s": 0.007310187036637217,
+      "m11_back": 0.3885279432276657
+    },
+    "analytic": {
+      "stage": "analytic",
+      "process_s": 6.088867490005214,
+      "wall_s": 5.842245007981546,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 16,
+      "theta_count": 187,
+      "assembly_s": 0.885533359949477,
+      "solve_s": 1.605653588019777,
+      "so3_s": 0.13519702898338437,
+      "projection_s": 0.4403215739876032,
+      "m11_back": 0.5844104359169983,
+      "ldr": 0.4546587072408359,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_expanded": {
+        "percent": 1.8712149900906652e-05,
+        "element": "M43",
+        "theta_deg": 29.0
+      }
+    },
+    "expanded": {
+      "stage": "expanded",
+      "process_s": 4.512951219978277,
+      "wall_s": 4.432886050955858,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 20,
+      "theta_count": 187,
+      "assembly_s": 0.9121034110430628,
+      "solve_s": 1.653310326044448,
+      "so3_s": 0.08366980403661728,
+      "projection_s": 0.04706151998834684,
+      "m11_back": 0.5844105396530195,
+      "ldr": 0.4546586937429921,
+      "gpu_weights": false,
+      "bits": 32
+    },
+    "numeric": {
+      "stage": "numeric",
+      "process_s": 5.748736532987095,
+      "wall_s": 5.665196003974415,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "euler": [
+        53,
+        27,
+        30
+      ],
+      "orientations": 42930,
+      "rays": 1431,
+      "rolls": 30,
+      "theta_count": 187,
+      "radiation_samples": 187,
+      "assembly_s": 0.9375560659682378,
+      "solve_s": 2.036689758009743,
+      "projection_s": 1.511160733003635,
+      "m11_back": 0.5844104244159195,
+      "ldr": 0.4546586886323063,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_finer": {
+        "percent": 8.766876845919738e-07,
+        "element": "M22",
+        "theta_deg": 76.0
+      },
+      "vs_analytic": {
+        "percent": 1.4315746095123042e-05,
+        "element": "M11",
+        "theta_deg": 112.0
+      },
+      "vs_expanded": {
+        "percent": 1.9725757946906716e-05,
+        "element": "M11",
+        "theta_deg": 178.0
+      }
+    },
+    "finer": {
+      "stage": "finer",
+      "process_s": 8.832753841008525,
+      "wall_s": 8.748568915994838,
+      "device": "cuda",
+      "points": 4812,
+      "threads": 8,
+      "order": 0,
+      "euler": [
+        69,
+        35,
+        38
+      ],
+      "orientations": 91770,
+      "rays": 2415,
+      "rolls": 38,
+      "theta_count": 187,
+      "radiation_samples": 187,
+      "assembly_s": 0.9467592489672825,
+      "solve_s": 2.290639913000632,
+      "projection_s": 3.090489519003313,
+      "m11_back": 0.5844104243710403,
+      "ldr": 0.4546586888565268,
+      "gpu_weights": false,
+      "bits": 32,
+      "vs_analytic": {
+        "percent": 1.48362755318854e-05,
+        "element": "M11",
+        "theta_deg": 112.0
+      },
+      "vs_expanded": {
+        "percent": 1.980111357878196e-05,
+        "element": "M11",
+        "theta_deg": 179.5
+      }
+    }
+  }
+]

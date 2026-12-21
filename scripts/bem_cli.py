@@ -356,6 +356,11 @@ def parser():
     comp = sub.add_parser("compare", help="сравнить два результата по всем 16 элементам")
     comp.add_argument("calculation", type=Path)
     comp.add_argument("reference", type=Path)
+    comp.add_argument(
+        "--per-shape",
+        action="store_true",
+        help="для ensemble --keep-members взять модуль разности до усреднения по формам",
+    )
     series = sub.add_parser("series", help="свести результаты из подкаталогов в CSV")
     series.add_argument("root", type=Path)
     return p
@@ -1112,6 +1117,55 @@ def load_angles(path):
     return t, m
 
 
+def per_shape_change(folders, theta, means):
+    """Average absolute changes before shape cancellation, in constant memory."""
+    meta = [read(folder / "summary.json") for folder in folders]
+    physics = ("ka", "index", "loss", "wavelength_um")
+    for folder, info in zip(folders, meta):
+        if (
+            info.get("method") != "ensemble"
+            or info.get("averaging") != "equal weights"
+            or not (folder / "members").is_dir()
+        ):
+            raise ValueError("--per-shape требует два расчёта ensemble --keep-members")
+        if not info.get("members") or len(info.get("particles", [])) != info["members"]:
+            raise ValueError("неполный список частиц")
+    n = meta[0]["members"]
+    if n != meta[1]["members"] or any(
+        not math.isclose(meta[0][key], meta[1][key], rel_tol=1e-13) for key in physics
+    ):
+        raise ValueError("различаются размер, материал, длина волны или число частиц")
+    total = np.zeros_like(means[0], dtype=float)
+    sums = [np.zeros_like(total), np.zeros_like(total)]
+    for i in range(n):
+        samples = []
+        identities = []
+        for folder, info, acc in zip(folders, meta, sums):
+            root = folder / "members" / f"{i:05d}"
+            member = read(root / "summary.json")
+            row = info["particles"][i]
+            if (
+                member["mesh"]["sha256"] != row["sha256"]
+                or member["shape"] != row["shape"]
+                or any(member[k] != info[k] for k in physics)
+            ):
+                raise ValueError(f"не совпадают параметры участника {i} в {folder}")
+            identities.append(row["sha256"] or row["shape"])
+            angles, m = load_angles(root)
+            if not np.array_equal(theta, angles):
+                raise ValueError(f"различаются углы частицы {i}")
+            samples.append(m)
+            acc += m
+        if identities[0] != identities[1]:
+            raise ValueError(f"различаются формы под номером {i}, проверьте порядок")
+        total += abs(samples[0] - samples[1])
+    for folder, acc, mean in zip(folders, sums, means):
+        tolerance = np.abs(mean[:, :1, :1]) * 1.0e-12
+        if np.any(abs(acc / n - mean) > tolerance):
+            raise ValueError(f"результаты по частицам не воспроизводят среднее в {folder}")
+    return total / n, n
+
+
 def compare(a):
     t, m = load_angles(a.calculation)
     h, r = load_angles(a.reference)
@@ -1119,15 +1173,28 @@ def compare(a):
         raise ValueError("нужны совпадающие углы рассеяния")
     if np.min(r[:, 0, 0]) <= 0:
         raise ValueError("нужен положительный M11 эталона")
-    d = 100 * abs(m - r) / r[:, :1, :1]
+    delta = abs(m - r)
+    d = 100 * delta / r[:, :1, :1]
+    extra = {}
+    if a.per_shape:
+        try:
+            delta, n = per_shape_change([a.calculation, a.reference], t, [m, r])
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"неполные данные ансамбля в summary.json ({exc})") from exc
+        extra.update(members=n, direct_mean_percent=float(d.max()), absolute_before_mean=True)
+        d = 100 * delta / r[:, :1, :1]
     l, i, j = map(int, np.unravel_index(d.argmax(), d.shape))
     show(
         dict(
             max_percent=float(d.max()),
+            reference_m11_at_max=float(r[l, 0, 0]),
+            reference_m11_peak=float(r[:, 0, 0].max()),
+            percent_of_peak=float(100 * delta.max() / r[:, 0, 0].max()),
             element=f"M{i + 1}{j + 1}",
             theta_deg=float(t[l]),
             m11_max_percent=float(d[:, 0, 0].max()),
             per_element_percent=d.max(axis=0).tolist(),
+            **extra,
         )
     )
 

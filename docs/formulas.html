@@ -1,4 +1,4 @@
-<!-- source d63e2511206faa24cc1f1103ffb98a343bf1f56fa8c9b05fa6a4075045aa41a3 | rendered edee4ca265544cb0584ad9d29dd2c04fcec62b64f5229d4dfc4d9fe7975d4082 -->
+<!-- source 19f4413c21dbb05e9fff80a72dacb0d5d67a5e810d9a25a5da74906350af63a5 | rendered e68b31ee93acb55b1939136361b147e0d22c31c6f3729dbc071e06730315098d -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -469,8 +469,8 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/vendor/iitm/mstm/so3
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/quadrature.py#L9"><code>scripts/quadrature.py</code>,
 строка 9</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1046"><code>scripts/bem_cli.py</code>,
-строка 1046</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1051"><code>scripts/bem_cli.py</code>,
+строка 1051</a></li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -484,6 +484,23 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>M</mi><mn>11</mn></msub><mo>−</mo><msub><mi>M</mi><mn>22</mn></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>M</mi><mn>11</mn></msub><mo>+</mo><msub><mi>M</mi><mn>22</mn></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{LDR}=(M_{11}-M_{22})/(M_{11}+M_{22})</annotation></semantics></math>
 при
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>180</mn><mo>∘</mo></msup><annotation encoding="application/x-tex">180^\circ</annotation></semantics></math>.</p>
+<p>Для ансамбля частиц с одинаковыми весами обозначим через
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>C</mi><mi>p</mi></msup><annotation encoding="application/x-tex">C^p</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>F</mi><mi>p</mi></msup><annotation encoding="application/x-tex">F^p</annotation></semantics></math>
+матрицы одной формы на первой и второй сетке, уже усреднённые по
+ориентациям. Тогда в режиме <code>compare --per-shape</code></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>δ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">s</mi></mrow></msub><mo>=</mo><mn>100</mn><munder><mi mathvariant="normal">max</mi><mrow><mi>i</mi><mi>j</mi><mo>,</mo><mi>θ</mi></mrow></munder><mfrac><mrow><munder><mo>∑</mo><mi>p</mi></munder><mo stretchy="false" form="prefix">|</mo><msubsup><mi>C</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>p</mi></msubsup><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msubsup><mi>F</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>p</mi></msubsup><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">|</mo></mrow><mrow><munder><mo>∑</mo><mi>p</mi></munder><msubsup><mi>F</mi><mn>11</mn><mi>p</mi></msubsup><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\delta_{\mathrm{shapes}}=100\max_{ij,\theta}
+\frac{\sum_p |C^p_{ij}(\theta)-F^p_{ij}(\theta)|}
+{\sum_p F^p_{11}(\theta)}.
+</annotation></semantics></math></p>
+<p>Все слагаемые относятся к одному углу и одному элементу. По
+неравенству треугольника разность уже усреднённых матриц в этой
+нормировке не превышает
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>δ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">s</mi></mrow></msub><annotation encoding="application/x-tex">\delta_{\mathrm{shapes}}</annotation></semantics></math>.
+Это проверка двух последовательных расчётов. Систематическая ошибка,
+общая для обеих сеток, может остаться незамеченной.</p>
 <p>Невязка решённой линейной системы и изменение при сгущении сетки
 оценивают разные источники ошибок. Общий решатель в режиме
 <code>--check all</code> повторно собирает в FP64 все строки и правые
@@ -508,8 +525,11 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L42
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/ensemble.py#L98"><code>scripts/ensemble.py</code>,
 строка 98</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1115"><code>scripts/bem_cli.py</code>,
-строка 1115</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1120"><code>scripts/bem_cli.py</code>,
+строка 1120</a></li>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1169"><code>scripts/bem_cli.py</code>,
+строка 1169</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/sphere.py#L9"><code>scripts/sphere.py</code>,
 строка 9</a></li>

@@ -1,0 +1,1739 @@
+{
+  "ka": 2.0,
+  "order": 16,
+  "mmax": 16,
+  "device": "cuda",
+  "threads": 8,
+  "affinity": [
+    1,
+    3,
+    5,
+    7,
+    9,
+    11,
+    13,
+    15
+  ],
+  "angles": 1801,
+  "repeat": 3,
+  "version": "2.0.0",
+  "beams": [
+    [
+      149.44440828916677,
+      0.0,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      149.44440828916677,
+      14.999999999999998,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      149.44440828916677,
+      29.999999999999996,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      149.44440828916677,
+      45.0,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      109.87571914744092,
+      0.0,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      109.87571914744092,
+      14.999999999999998,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      109.87571914744092,
+      29.999999999999996,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      109.87571914744092,
+      45.0,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      70.1242808525591,
+      0.0,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      70.1242808525591,
+      14.999999999999998,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      70.1242808525591,
+      29.999999999999996,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      70.1242808525591,
+      45.0,
+      0.0,
+      0.08151814435781828
+    ],
+    [
+      30.55559171083323,
+      0.0,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      30.55559171083323,
+      14.999999999999998,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      30.55559171083323,
+      29.999999999999996,
+      0.0,
+      0.043481855642181724
+    ],
+    [
+      30.55559171083323,
+      45.0,
+      0.0,
+      0.043481855642181724
+    ]
+  ],
+  "medians": {
+    "independent_s": 6.9596417131251656,
+    "shared_s": 0.7478597180452198,
+    "build_s": 0.6027441089972854,
+    "project_s": 0.3881609279778786,
+    "total_t_s": 0.9880686110700481
+  },
+  "peaks": {
+    "shared": {
+      "percent": 0.0015346926642829674,
+      "relative_jones_norm": 4.6178339848106203e-07
+    },
+    "project": {
+      "percent": 0.0020308545609227326,
+      "relative_jones_norm": 5.560874993407349e-07
+    }
+  },
+  "runs": [
+    {
+      "repeat": 1,
+      "calls": {
+        "view00": {
+          "stage": "view00",
+          "process_s": 2.446127327042632,
+          "wall_s": 2.1611915140529163,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 1.159138137998525,
+          "radiation_s": 0.005580038996412906,
+          "m11_back": 0.0009621543941244854,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view01": {
+          "stage": "view01",
+          "process_s": 0.7629009879892692,
+          "wall_s": 0.6721063909935765,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.5357257860014215,
+          "radiation_s": 0.0034183599636889994,
+          "m11_back": 0.0009622354530988552,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view02": {
+          "stage": "view02",
+          "process_s": 0.705627042974811,
+          "wall_s": 0.6175178660196252,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.4844442179892212,
+          "radiation_s": 0.0029006760451011915,
+          "m11_back": 0.000962317053966554,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view03": {
+          "stage": "view03",
+          "process_s": 0.5030897159595042,
+          "wall_s": 0.41171627497533336,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.280778914981056,
+          "radiation_s": 0.003127691976260394,
+          "m11_back": 0.0009622360964093356,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view04": {
+          "stage": "view04",
+          "process_s": 0.4413658260018565,
+          "wall_s": 0.35386877501150593,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.223258061974775,
+          "radiation_s": 0.0029988689930179058,
+          "m11_back": 0.00013034964755338766,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view05": {
+          "stage": "view05",
+          "process_s": 0.4542932439944707,
+          "wall_s": 0.3649836810072884,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2249787430046126,
+          "radiation_s": 0.0030565699562430937,
+          "m11_back": 0.00013119250918410392,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view06": {
+          "stage": "view06",
+          "process_s": 0.43660598702263087,
+          "wall_s": 0.3485348019748926,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2197345410240814,
+          "radiation_s": 0.0030505799804813882,
+          "m11_back": 0.00013211930876622807,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view07": {
+          "stage": "view07",
+          "process_s": 0.45405590801965445,
+          "wall_s": 0.3634922860073857,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2322238979977556,
+          "radiation_s": 0.0031277419766410908,
+          "m11_back": 0.00013119268154997805,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view08": {
+          "stage": "view08",
+          "process_s": 0.43220248603029177,
+          "wall_s": 0.3431704990216531,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2131632710224949,
+          "radiation_s": 0.0028448249795473834,
+          "m11_back": 0.00013034964755338755,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view09": {
+          "stage": "view09",
+          "process_s": 0.42363644001306966,
+          "wall_s": 0.33300961600616574,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2044200400123373,
+          "radiation_s": 0.0030882309656589946,
+          "m11_back": 0.00013119250918410392,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view10": {
+          "stage": "view10",
+          "process_s": 0.4532165100099519,
+          "wall_s": 0.36349933699239045,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2285434539662674,
+          "radiation_s": 0.0038102780235931,
+          "m11_back": 0.000132119308766228,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view11": {
+          "stage": "view11",
+          "process_s": 0.4349245590274222,
+          "wall_s": 0.34578001900808886,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2152724899933673,
+          "radiation_s": 0.0030554000404664217,
+          "m11_back": 0.00013119268154997805,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view12": {
+          "stage": "view12",
+          "process_s": 0.4367198609979823,
+          "wall_s": 0.3483075369731523,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2187226779642515,
+          "radiation_s": 0.003497480007354198,
+          "m11_back": 0.0009621543941244851,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view13": {
+          "stage": "view13",
+          "process_s": 0.4411752530140802,
+          "wall_s": 0.35354939702665433,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2174803499947302,
+          "radiation_s": 0.002957777993287891,
+          "m11_back": 0.000962235453098855,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view14": {
+          "stage": "view14",
+          "process_s": 0.4419773399713449,
+          "wall_s": 0.3533923240029253,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2247770169633441,
+          "radiation_s": 0.003035789995919913,
+          "m11_back": 0.0009623170539665537,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view15": {
+          "stage": "view15",
+          "process_s": 0.44903688301565126,
+          "wall_s": 0.36017629998968914,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.225748308992479,
+          "radiation_s": 0.003510111011564704,
+          "m11_back": 0.0009622360964093357,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "shared": {
+          "stage": "shared",
+          "process_s": 0.8780272449948825,
+          "wall_s": 0.7927268050261773,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 16,
+          "rays": 16,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.5288280170061626,
+          "radiation_s": 0.008835822984110564,
+          "m11_back": 0.00042028862158512815,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "build": {
+          "stage": "build",
+          "process_s": 0.6059764430392534,
+          "wall_s": 0.5357483269763179,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "order": 16,
+          "max_m": 16,
+          "assembly_s": 0.001327760983258486,
+          "solve_s": 0.199884335976094,
+          "so3_s": 0.0,
+          "projection_s": 0.005470749165397137,
+          "ldr": null,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "project": {
+          "stage": "project",
+          "process_s": 0.3820921680307947,
+          "wall_s": 0.22378059598850086,
+          "device": "cpu",
+          "threads": 8,
+          "order": 16,
+          "orientations": 16,
+          "batches": 1,
+          "theta_count": 1801,
+          "radiation_samples": 33,
+          "radiation_s": 0.0857317341142334,
+          "projection_s": 0.022483906999696046,
+          "m11_back": 0.0004202884801785541
+        }
+      },
+      "errors": {
+        "shared": [
+          {
+            "percent": 0.001329019291969488,
+            "element": "M34",
+            "theta_deg": 134.5,
+            "relative_jones_norm": 2.1639606823137677e-07
+          },
+          {
+            "percent": 0.0010113753655168283,
+            "element": "M44",
+            "theta_deg": 136.8,
+            "relative_jones_norm": 1.8883657160666534e-07
+          },
+          {
+            "percent": 0.0005591516500872035,
+            "element": "M32",
+            "theta_deg": 135.9,
+            "relative_jones_norm": 1.3312405599339527e-07
+          },
+          {
+            "percent": 0.0005810059641391847,
+            "element": "M31",
+            "theta_deg": 135.9,
+            "relative_jones_norm": 1.8463626615762425e-07
+          },
+          {
+            "percent": 0.0006063878095776777,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.315525898658526e-07
+          },
+          {
+            "percent": 0.00046620387022058645,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 3.65905820723294e-07
+          },
+          {
+            "percent": 0.00015321700900209186,
+            "element": "M33",
+            "theta_deg": 145.5,
+            "relative_jones_norm": 2.504285713141173e-07
+          },
+          {
+            "percent": 0.00038881418890760096,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 2.9180299994359193e-07
+          },
+          {
+            "percent": 0.0015346926642829674,
+            "element": "M11",
+            "theta_deg": 143.6,
+            "relative_jones_norm": 4.6178339848106203e-07
+          },
+          {
+            "percent": 0.0012013895712253081,
+            "element": "M21",
+            "theta_deg": 144.70000000000002,
+            "relative_jones_norm": 4.1460056288117705e-07
+          },
+          {
+            "percent": 0.00033118830659573253,
+            "element": "M42",
+            "theta_deg": 145.70000000000002,
+            "relative_jones_norm": 2.596511765879849e-07
+          },
+          {
+            "percent": 0.0007445314666273355,
+            "element": "M12",
+            "theta_deg": 143.4,
+            "relative_jones_norm": 4.009683973824297e-07
+          },
+          {
+            "percent": 0.0001283938263748624,
+            "element": "M34",
+            "theta_deg": 83.4,
+            "relative_jones_norm": 2.1620716150783016e-07
+          },
+          {
+            "percent": 0.00021438446827998675,
+            "element": "M34",
+            "theta_deg": 83.60000000000001,
+            "relative_jones_norm": 2.454575748006636e-07
+          },
+          {
+            "percent": 0.000221664322602391,
+            "element": "M34",
+            "theta_deg": 81.80000000000001,
+            "relative_jones_norm": 1.6730816280179743e-07
+          },
+          {
+            "percent": 0.00016391248767561034,
+            "element": "M21",
+            "theta_deg": 87.10000000000001,
+            "relative_jones_norm": 1.9871364129272245e-07
+          }
+        ],
+        "project": [
+          {
+            "percent": 0.0013559922946855972,
+            "element": "M11",
+            "theta_deg": 136.3,
+            "relative_jones_norm": 2.698034086157034e-07
+          },
+          {
+            "percent": 0.0007268347933679811,
+            "element": "M43",
+            "theta_deg": 135.5,
+            "relative_jones_norm": 2.2193478065040863e-07
+          },
+          {
+            "percent": 0.001327382401346194,
+            "element": "M11",
+            "theta_deg": 136.8,
+            "relative_jones_norm": 1.9968795769962694e-07
+          },
+          {
+            "percent": 0.000770088282905011,
+            "element": "M11",
+            "theta_deg": 137.1,
+            "relative_jones_norm": 2.4032435755889134e-07
+          },
+          {
+            "percent": 0.0006920828184425857,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.524751575161574e-07
+          },
+          {
+            "percent": 0.0005699693930070586,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.075759428298853e-07
+          },
+          {
+            "percent": 0.00016745548682668343,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 2.745515926610847e-07
+          },
+          {
+            "percent": 0.0005125085895959866,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 3.2897631145546437e-07
+          },
+          {
+            "percent": 0.0020308545609227326,
+            "element": "M11",
+            "theta_deg": 144.0,
+            "relative_jones_norm": 5.560874993407349e-07
+          },
+          {
+            "percent": 0.0016258962310206643,
+            "element": "M34",
+            "theta_deg": 152.70000000000002,
+            "relative_jones_norm": 5.108418381786048e-07
+          },
+          {
+            "percent": 0.0009849775486113392,
+            "element": "M11",
+            "theta_deg": 143.70000000000002,
+            "relative_jones_norm": 3.703928022850294e-07
+          },
+          {
+            "percent": 0.0014430248881544044,
+            "element": "M43",
+            "theta_deg": 152.0,
+            "relative_jones_norm": 5.115959848936478e-07
+          },
+          {
+            "percent": 0.0003025097274113376,
+            "element": "M34",
+            "theta_deg": 79.4,
+            "relative_jones_norm": 3.112099871363075e-07
+          },
+          {
+            "percent": 0.00035057995789701345,
+            "element": "M43",
+            "theta_deg": 80.2,
+            "relative_jones_norm": 3.3809355628156393e-07
+          },
+          {
+            "percent": 0.0004076607380213364,
+            "element": "M34",
+            "theta_deg": 79.9,
+            "relative_jones_norm": 3.2005224623898347e-07
+          },
+          {
+            "percent": 0.00033621969149403734,
+            "element": "M43",
+            "theta_deg": 79.10000000000001,
+            "relative_jones_norm": 3.18407296022446e-07
+          }
+        ]
+      },
+      "mean_error": {
+        "percent": 4.345931874357835e-05,
+        "element": "M44",
+        "theta_deg": 180.0
+      },
+      "independent_s": 9.716955371084623,
+      "shared_s": 0.8780272449948825,
+      "build_s": 0.6059764430392534,
+      "project_s": 0.3820921680307947,
+      "total_t_s": 0.9880686110700481
+    },
+    {
+      "repeat": 2,
+      "calls": {
+        "build": {
+          "stage": "build",
+          "process_s": 0.4718030599760823,
+          "wall_s": 0.39678804500726983,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "order": 16,
+          "max_m": 16,
+          "assembly_s": 0.002033546101301908,
+          "solve_s": 0.07258618983905762,
+          "so3_s": 0.0,
+          "projection_s": 0.006855667976196855,
+          "ldr": null,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "project": {
+          "stage": "project",
+          "process_s": 0.39214809896657243,
+          "wall_s": 0.23518224898725748,
+          "device": "cpu",
+          "threads": 8,
+          "order": 16,
+          "orientations": 16,
+          "batches": 1,
+          "theta_count": 1801,
+          "radiation_samples": 33,
+          "radiation_s": 0.1126089160097763,
+          "projection_s": 0.010579814028460532,
+          "m11_back": 0.0004202884801785541
+        },
+        "shared": {
+          "stage": "shared",
+          "process_s": 0.6274099799920805,
+          "wall_s": 0.5431286710081622,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 16,
+          "rays": 16,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2866207920014858,
+          "radiation_s": 0.007449280994478558,
+          "m11_back": 0.00042028862158512815,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view00": {
+          "stage": "view00",
+          "process_s": 0.4451657379977405,
+          "wall_s": 0.3555022270302288,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2251639980240725,
+          "radiation_s": 0.003597062954213498,
+          "m11_back": 0.0009621543941244854,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view01": {
+          "stage": "view01",
+          "process_s": 0.42041472904384136,
+          "wall_s": 0.3324222260271199,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2035493110306561,
+          "radiation_s": 0.002981307974550901,
+          "m11_back": 0.0009622354530988552,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view02": {
+          "stage": "view02",
+          "process_s": 0.431983205024153,
+          "wall_s": 0.34280041401507333,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2120924670016393,
+          "radiation_s": 0.0030368900042958835,
+          "m11_back": 0.000962317053966554,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view03": {
+          "stage": "view03",
+          "process_s": 0.47385571897029877,
+          "wall_s": 0.38520878000417724,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2530233690049499,
+          "radiation_s": 0.0038485179538838565,
+          "m11_back": 0.0009622360964093356,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view04": {
+          "stage": "view04",
+          "process_s": 0.42238737404113635,
+          "wall_s": 0.3342247279942967,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2058704440132715,
+          "radiation_s": 0.0030845410074106794,
+          "m11_back": 0.00013034964755338766,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view05": {
+          "stage": "view05",
+          "process_s": 0.44827741995686665,
+          "wall_s": 0.36034902901155874,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2313080790336244,
+          "radiation_s": 0.003752556978724897,
+          "m11_back": 0.00013119250918410392,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view06": {
+          "stage": "view06",
+          "process_s": 0.4223110229941085,
+          "wall_s": 0.33380250696791336,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2061424400308169,
+          "radiation_s": 0.0028769560158252994,
+          "m11_back": 0.00013211930876622807,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view07": {
+          "stage": "view07",
+          "process_s": 0.42127787903882563,
+          "wall_s": 0.33253120799781755,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2035335899563506,
+          "radiation_s": 0.002964437997434316,
+          "m11_back": 0.00013119268154997805,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view08": {
+          "stage": "view08",
+          "process_s": 0.4411912570358254,
+          "wall_s": 0.35139502194942906,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2181545969797298,
+          "radiation_s": 0.0032406450482085902,
+          "m11_back": 0.00013034964755338755,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view09": {
+          "stage": "view09",
+          "process_s": 0.4368386570131406,
+          "wall_s": 0.3464306390378624,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2095229370170273,
+          "radiation_s": 0.0029244580073282123,
+          "m11_back": 0.00013119250918410392,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view10": {
+          "stage": "view10",
+          "process_s": 0.4398364360095002,
+          "wall_s": 0.3498538060230203,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2187391510233283,
+          "radiation_s": 0.003097111009992687,
+          "m11_back": 0.000132119308766228,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view11": {
+          "stage": "view11",
+          "process_s": 0.4248733810381964,
+          "wall_s": 0.3359254559618421,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2063369959942065,
+          "radiation_s": 0.0030429890030063966,
+          "m11_back": 0.00013119268154997805,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view12": {
+          "stage": "view12",
+          "process_s": 0.44037715799640864,
+          "wall_s": 0.35188993299379945,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2244370519765653,
+          "radiation_s": 0.002986959007102996,
+          "m11_back": 0.0009621543941244851,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view13": {
+          "stage": "view13",
+          "process_s": 0.4251006479607895,
+          "wall_s": 0.33609138103201985,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2071106949588284,
+          "radiation_s": 0.003477210004348308,
+          "m11_back": 0.000962235453098855,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view14": {
+          "stage": "view14",
+          "process_s": 0.43569614400621504,
+          "wall_s": 0.34585099801188335,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2152570430189371,
+          "radiation_s": 0.003601342963520382,
+          "m11_back": 0.0009623170539665537,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view15": {
+          "stage": "view15",
+          "process_s": 0.430054944998119,
+          "wall_s": 0.337075965013355,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2029215089860372,
+          "radiation_s": 0.0029846890247426927,
+          "m11_back": 0.0009622360964093357,
+          "gpu_weights": false,
+          "bits": 32
+        }
+      },
+      "errors": {
+        "shared": [
+          {
+            "percent": 0.001329019291969488,
+            "element": "M34",
+            "theta_deg": 134.5,
+            "relative_jones_norm": 2.1639606823137677e-07
+          },
+          {
+            "percent": 0.0010113753655168283,
+            "element": "M44",
+            "theta_deg": 136.8,
+            "relative_jones_norm": 1.8883657160666534e-07
+          },
+          {
+            "percent": 0.0005591516500872035,
+            "element": "M32",
+            "theta_deg": 135.9,
+            "relative_jones_norm": 1.3312405599339527e-07
+          },
+          {
+            "percent": 0.0005810059641391847,
+            "element": "M31",
+            "theta_deg": 135.9,
+            "relative_jones_norm": 1.8463626615762425e-07
+          },
+          {
+            "percent": 0.0006063878095776777,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.315525898658526e-07
+          },
+          {
+            "percent": 0.00046620387022058645,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 3.65905820723294e-07
+          },
+          {
+            "percent": 0.00015321700900209186,
+            "element": "M33",
+            "theta_deg": 145.5,
+            "relative_jones_norm": 2.504285713141173e-07
+          },
+          {
+            "percent": 0.00038881418890760096,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 2.9180299994359193e-07
+          },
+          {
+            "percent": 0.0015346926642829674,
+            "element": "M11",
+            "theta_deg": 143.6,
+            "relative_jones_norm": 4.6178339848106203e-07
+          },
+          {
+            "percent": 0.0012013895712253081,
+            "element": "M21",
+            "theta_deg": 144.70000000000002,
+            "relative_jones_norm": 4.1460056288117705e-07
+          },
+          {
+            "percent": 0.00033118830659573253,
+            "element": "M42",
+            "theta_deg": 145.70000000000002,
+            "relative_jones_norm": 2.596511765879849e-07
+          },
+          {
+            "percent": 0.0007445314666273355,
+            "element": "M12",
+            "theta_deg": 143.4,
+            "relative_jones_norm": 4.009683973824297e-07
+          },
+          {
+            "percent": 0.0001283938263748624,
+            "element": "M34",
+            "theta_deg": 83.4,
+            "relative_jones_norm": 2.1620716150783016e-07
+          },
+          {
+            "percent": 0.00021438446827998675,
+            "element": "M34",
+            "theta_deg": 83.60000000000001,
+            "relative_jones_norm": 2.454575748006636e-07
+          },
+          {
+            "percent": 0.000221664322602391,
+            "element": "M34",
+            "theta_deg": 81.80000000000001,
+            "relative_jones_norm": 1.6730816280179743e-07
+          },
+          {
+            "percent": 0.00016391248767561034,
+            "element": "M21",
+            "theta_deg": 87.10000000000001,
+            "relative_jones_norm": 1.9871364129272245e-07
+          }
+        ],
+        "project": [
+          {
+            "percent": 0.0013559922946855972,
+            "element": "M11",
+            "theta_deg": 136.3,
+            "relative_jones_norm": 2.698034086157034e-07
+          },
+          {
+            "percent": 0.0007268347933679811,
+            "element": "M43",
+            "theta_deg": 135.5,
+            "relative_jones_norm": 2.2193478065040863e-07
+          },
+          {
+            "percent": 0.001327382401346194,
+            "element": "M11",
+            "theta_deg": 136.8,
+            "relative_jones_norm": 1.9968795769962694e-07
+          },
+          {
+            "percent": 0.000770088282905011,
+            "element": "M11",
+            "theta_deg": 137.1,
+            "relative_jones_norm": 2.4032435755889134e-07
+          },
+          {
+            "percent": 0.0006920828184425857,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.524751575161574e-07
+          },
+          {
+            "percent": 0.0005699693930070586,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.075759428298853e-07
+          },
+          {
+            "percent": 0.00016745548682668343,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 2.745515926610847e-07
+          },
+          {
+            "percent": 0.0005125085895959866,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 3.2897631145546437e-07
+          },
+          {
+            "percent": 0.0020308545609227326,
+            "element": "M11",
+            "theta_deg": 144.0,
+            "relative_jones_norm": 5.560874993407349e-07
+          },
+          {
+            "percent": 0.0016258962310206643,
+            "element": "M34",
+            "theta_deg": 152.70000000000002,
+            "relative_jones_norm": 5.108418381786048e-07
+          },
+          {
+            "percent": 0.0009849775486113392,
+            "element": "M11",
+            "theta_deg": 143.70000000000002,
+            "relative_jones_norm": 3.703928022850294e-07
+          },
+          {
+            "percent": 0.0014430248881544044,
+            "element": "M43",
+            "theta_deg": 152.0,
+            "relative_jones_norm": 5.115959848936478e-07
+          },
+          {
+            "percent": 0.0003025097274113376,
+            "element": "M34",
+            "theta_deg": 79.4,
+            "relative_jones_norm": 3.112099871363075e-07
+          },
+          {
+            "percent": 0.00035057995789701345,
+            "element": "M43",
+            "theta_deg": 80.2,
+            "relative_jones_norm": 3.3809355628156393e-07
+          },
+          {
+            "percent": 0.0004076607380213364,
+            "element": "M34",
+            "theta_deg": 79.9,
+            "relative_jones_norm": 3.2005224623898347e-07
+          },
+          {
+            "percent": 0.00033621969149403734,
+            "element": "M43",
+            "theta_deg": 79.10000000000001,
+            "relative_jones_norm": 3.18407296022446e-07
+          }
+        ]
+      },
+      "mean_error": {
+        "percent": 4.345931874357835e-05,
+        "element": "M44",
+        "theta_deg": 180.0
+      },
+      "independent_s": 6.9596417131251656,
+      "shared_s": 0.6274099799920805,
+      "build_s": 0.4718030599760823,
+      "project_s": 0.39214809896657243,
+      "total_t_s": 0.8639511589426547
+    },
+    {
+      "repeat": 3,
+      "calls": {
+        "view00": {
+          "stage": "view00",
+          "process_s": 0.43190183700062335,
+          "wall_s": 0.3437860189587809,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2132175859878771,
+          "radiation_s": 0.003158152976538986,
+          "m11_back": 0.0009621543941244854,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view01": {
+          "stage": "view01",
+          "process_s": 0.4467252890462987,
+          "wall_s": 0.3562923480058089,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2136134349857457,
+          "radiation_s": 0.003922520030755494,
+          "m11_back": 0.0009622354530988552,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view02": {
+          "stage": "view02",
+          "process_s": 0.42958357295719907,
+          "wall_s": 0.3401603460079059,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2014514849870466,
+          "radiation_s": 0.0028750359779222967,
+          "m11_back": 0.000962317053966554,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view03": {
+          "stage": "view03",
+          "process_s": 0.4411193300038576,
+          "wall_s": 0.35300932300742716,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2237349179922603,
+          "radiation_s": 0.0031685230205766857,
+          "m11_back": 0.0009622360964093356,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view04": {
+          "stage": "view04",
+          "process_s": 0.4384552789852023,
+          "wall_s": 0.35057033598423004,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2190222989884205,
+          "radiation_s": 0.003021369979251204,
+          "m11_back": 0.00013034964755338766,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view05": {
+          "stage": "view05",
+          "process_s": 0.41202614997746423,
+          "wall_s": 0.32455724803730845,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.1931993140024133,
+          "radiation_s": 0.003157322993501993,
+          "m11_back": 0.00013119250918410392,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view06": {
+          "stage": "view06",
+          "process_s": 0.4449561880319379,
+          "wall_s": 0.35636333998991176,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2254002059926279,
+          "radiation_s": 0.003402578004170209,
+          "m11_back": 0.00013211930876622807,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view07": {
+          "stage": "view07",
+          "process_s": 0.422112270956859,
+          "wall_s": 0.3334030809928663,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2050638890359551,
+          "radiation_s": 0.002868185983970706,
+          "m11_back": 0.00013119268154997805,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view08": {
+          "stage": "view08",
+          "process_s": 0.441001107043121,
+          "wall_s": 0.35129405301995575,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2124541280209087,
+          "radiation_s": 0.0029838989721610865,
+          "m11_back": 0.00013034964755338755,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view09": {
+          "stage": "view09",
+          "process_s": 0.424470296013169,
+          "wall_s": 0.3360124520258978,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2052837240044028,
+          "radiation_s": 0.0028843159670940977,
+          "m11_back": 0.00013119250918410392,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view10": {
+          "stage": "view10",
+          "process_s": 0.4447938740486279,
+          "wall_s": 0.356337598990649,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2274881639750674,
+          "radiation_s": 0.0029984890134073794,
+          "m11_back": 0.000132119308766228,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view11": {
+          "stage": "view11",
+          "process_s": 0.42048395494930446,
+          "wall_s": 0.3316725809709169,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2031766749569215,
+          "radiation_s": 0.0030187500524334054,
+          "m11_back": 0.00013119268154997805,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view12": {
+          "stage": "view12",
+          "process_s": 0.43880852696020156,
+          "wall_s": 0.35064895800314844,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.214278630039189,
+          "radiation_s": 0.0031457119621337015,
+          "m11_back": 0.0009621543941244851,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view13": {
+          "stage": "view13",
+          "process_s": 0.4360928329988383,
+          "wall_s": 0.34615773597033694,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2164007879910059,
+          "radiation_s": 0.0030599010060541887,
+          "m11_back": 0.000962235453098855,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view14": {
+          "stage": "view14",
+          "process_s": 0.44044377299724147,
+          "wall_s": 0.35186255601001903,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.2204983420087956,
+          "radiation_s": 0.00308228097856042,
+          "m11_back": 0.0009623170539665537,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "view15": {
+          "stage": "view15",
+          "process_s": 0.4145494379918091,
+          "wall_s": 0.32426949101500213,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 1,
+          "rays": 1,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.1975383550161496,
+          "radiation_s": 0.0029245769837870916,
+          "m11_back": 0.0009622360964093357,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "shared": {
+          "stage": "shared",
+          "process_s": 0.7478597180452198,
+          "wall_s": 0.6625732179963961,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "orientations": 16,
+          "rays": 16,
+          "rolls": 1,
+          "theta_count": 1801,
+          "currents_s": 0.4000225299969316,
+          "radiation_s": 0.008901522960513775,
+          "m11_back": 0.00042028862158512815,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "build": {
+          "stage": "build",
+          "process_s": 0.6027441089972854,
+          "wall_s": 0.5317628949997015,
+          "device": "cuda",
+          "points": 648,
+          "threads": 8,
+          "order": 16,
+          "max_m": 16,
+          "assembly_s": 0.001261562050785869,
+          "solve_s": 0.2017761450842954,
+          "so3_s": 0.0,
+          "projection_s": 0.004860895976889879,
+          "ldr": null,
+          "gpu_weights": false,
+          "bits": 32
+        },
+        "project": {
+          "stage": "project",
+          "process_s": 0.3881609279778786,
+          "wall_s": 0.22807468398241326,
+          "device": "cpu",
+          "threads": 8,
+          "order": 16,
+          "orientations": 16,
+          "batches": 1,
+          "theta_count": 1801,
+          "radiation_samples": 33,
+          "radiation_s": 0.09393357211956754,
+          "projection_s": 0.018553462985437363,
+          "m11_back": 0.0004202884801785541
+        }
+      },
+      "errors": {
+        "shared": [
+          {
+            "percent": 0.001329019291969488,
+            "element": "M34",
+            "theta_deg": 134.5,
+            "relative_jones_norm": 2.1639606823137677e-07
+          },
+          {
+            "percent": 0.0010113753655168283,
+            "element": "M44",
+            "theta_deg": 136.8,
+            "relative_jones_norm": 1.8883657160666534e-07
+          },
+          {
+            "percent": 0.0005591516500872035,
+            "element": "M32",
+            "theta_deg": 135.9,
+            "relative_jones_norm": 1.3312405599339527e-07
+          },
+          {
+            "percent": 0.0005810059641391847,
+            "element": "M31",
+            "theta_deg": 135.9,
+            "relative_jones_norm": 1.8463626615762425e-07
+          },
+          {
+            "percent": 0.0006063878095776777,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.315525898658526e-07
+          },
+          {
+            "percent": 0.00046620387022058645,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 3.65905820723294e-07
+          },
+          {
+            "percent": 0.00015321700900209186,
+            "element": "M33",
+            "theta_deg": 145.5,
+            "relative_jones_norm": 2.504285713141173e-07
+          },
+          {
+            "percent": 0.00038881418890760096,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 2.9180299994359193e-07
+          },
+          {
+            "percent": 0.0015346926642829674,
+            "element": "M11",
+            "theta_deg": 143.6,
+            "relative_jones_norm": 4.6178339848106203e-07
+          },
+          {
+            "percent": 0.0012013895712253081,
+            "element": "M21",
+            "theta_deg": 144.70000000000002,
+            "relative_jones_norm": 4.1460056288117705e-07
+          },
+          {
+            "percent": 0.00033118830659573253,
+            "element": "M42",
+            "theta_deg": 145.70000000000002,
+            "relative_jones_norm": 2.596511765879849e-07
+          },
+          {
+            "percent": 0.0007445314666273355,
+            "element": "M12",
+            "theta_deg": 143.4,
+            "relative_jones_norm": 4.009683973824297e-07
+          },
+          {
+            "percent": 0.0001283938263748624,
+            "element": "M34",
+            "theta_deg": 83.4,
+            "relative_jones_norm": 2.1620716150783016e-07
+          },
+          {
+            "percent": 0.00021438446827998675,
+            "element": "M34",
+            "theta_deg": 83.60000000000001,
+            "relative_jones_norm": 2.454575748006636e-07
+          },
+          {
+            "percent": 0.000221664322602391,
+            "element": "M34",
+            "theta_deg": 81.80000000000001,
+            "relative_jones_norm": 1.6730816280179743e-07
+          },
+          {
+            "percent": 0.00016391248767561034,
+            "element": "M21",
+            "theta_deg": 87.10000000000001,
+            "relative_jones_norm": 1.9871364129272245e-07
+          }
+        ],
+        "project": [
+          {
+            "percent": 0.0013559922946855972,
+            "element": "M11",
+            "theta_deg": 136.3,
+            "relative_jones_norm": 2.698034086157034e-07
+          },
+          {
+            "percent": 0.0007268347933679811,
+            "element": "M43",
+            "theta_deg": 135.5,
+            "relative_jones_norm": 2.2193478065040863e-07
+          },
+          {
+            "percent": 0.001327382401346194,
+            "element": "M11",
+            "theta_deg": 136.8,
+            "relative_jones_norm": 1.9968795769962694e-07
+          },
+          {
+            "percent": 0.000770088282905011,
+            "element": "M11",
+            "theta_deg": 137.1,
+            "relative_jones_norm": 2.4032435755889134e-07
+          },
+          {
+            "percent": 0.0006920828184425857,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.524751575161574e-07
+          },
+          {
+            "percent": 0.0005699693930070586,
+            "element": "M34",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 4.075759428298853e-07
+          },
+          {
+            "percent": 0.00016745548682668343,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 2.745515926610847e-07
+          },
+          {
+            "percent": 0.0005125085895959866,
+            "element": "M43",
+            "theta_deg": 180.0,
+            "relative_jones_norm": 3.2897631145546437e-07
+          },
+          {
+            "percent": 0.0020308545609227326,
+            "element": "M11",
+            "theta_deg": 144.0,
+            "relative_jones_norm": 5.560874993407349e-07
+          },
+          {
+            "percent": 0.0016258962310206643,
+            "element": "M34",
+            "theta_deg": 152.70000000000002,
+            "relative_jones_norm": 5.108418381786048e-07
+          },
+          {
+            "percent": 0.0009849775486113392,
+            "element": "M11",
+            "theta_deg": 143.70000000000002,
+            "relative_jones_norm": 3.703928022850294e-07
+          },
+          {
+            "percent": 0.0014430248881544044,
+            "element": "M43",
+            "theta_deg": 152.0,
+            "relative_jones_norm": 5.115959848936478e-07
+          },
+          {
+            "percent": 0.0003025097274113376,
+            "element": "M34",
+            "theta_deg": 79.4,
+            "relative_jones_norm": 3.112099871363075e-07
+          },
+          {
+            "percent": 0.00035057995789701345,
+            "element": "M43",
+            "theta_deg": 80.2,
+            "relative_jones_norm": 3.3809355628156393e-07
+          },
+          {
+            "percent": 0.0004076607380213364,
+            "element": "M34",
+            "theta_deg": 79.9,
+            "relative_jones_norm": 3.2005224623898347e-07
+          },
+          {
+            "percent": 0.00033621969149403734,
+            "element": "M43",
+            "theta_deg": 79.10000000000001,
+            "relative_jones_norm": 3.18407296022446e-07
+          }
+        ]
+      },
+      "mean_error": {
+        "percent": 4.345931874357835e-05,
+        "element": "M44",
+        "theta_deg": 180.0
+      },
+      "independent_s": 6.927523719961755,
+      "shared_s": 0.7478597180452198,
+      "build_s": 0.6027441089972854,
+      "project_s": 0.3881609279778786,
+      "total_t_s": 0.990905036975164
+    }
+  ]
+}

@@ -153,3 +153,71 @@ def test_saved_orientation_benchmarks():
                 assert not r["folded"]
                 assert r["radiation_samples"] == record["angles"]
                 assert r["orientations"] == r["quadrature_orientations"]
+
+
+def test_measured_orientation_lists_use_identical_incident_frames():
+    from scripts.benchmark_orientations import orientations
+    from scripts.report_beams import row
+
+    data = rows("benchmarks/beams.csv")
+    published = {(float(r["ka"]), r["device"]): r for r in data}
+    files = sorted((RESULTS / "benchmarks").glob("batch_*.json"))
+    assert len(files) == len(data) == len(published) == 6
+    guide = (RESULTS.parent / "docs/manual/MANUAL.md").read_text()
+    for path in files:
+        r = json.loads(path.read_text())
+        record = published[r["ka"], r["device"]]
+        assert {k: str(v) for k, v in row(r).items()} == record
+        shown = f"{r['ka']:g}" + ("*" if r["repeat"] == 1 else "")
+        device = "CPU" if r["device"] == "cpu" else "CPU + GPU"
+        keys = ("independent_s", "shared_s", "total_t_s", "project_s")
+        values = " | ".join(f"{r['medians'][k]:.2f}" for k in keys)
+        assert f"| {shown} | {device} | {values} |".replace(".", ",") in guide
+        np.testing.assert_allclose(r["beams"], orientations((4, 4, 1)), atol=1e-14)
+        assert len(r["runs"]) == r["repeat"]
+        for run in r["runs"]:
+            c = run["calls"]
+            assert len(c) == 19
+            assert c["shared"]["orientations"] == c["project"]["orientations"] == 16
+            assert c["build"]["max_m"] == r["mmax"]
+            assert c["build"]["order"] == r["order"]
+            assert c["project"]["device"] == "cpu"
+            assert run["total_t_s"] == pytest.approx(
+                c["build"]["process_s"] + c["project"]["process_s"]
+            )
+            singles = sum(c[f"view{i:02d}"]["process_s"] for i in range(16))
+            assert run["independent_s"] == pytest.approx(singles)
+            for key, call in c.items():
+                if key != "build":
+                    assert call["theta_count"] == 1801
+                if key != "project":
+                    assert call["points"] == c["build"]["points"]
+                    assert call["device"] == r["device"]
+            for key in ("shared", "project"):
+                assert len(run["errors"][key]) == 16
+        for key, t in r["medians"].items():
+            assert t == pytest.approx(median(run[key] for run in r["runs"]))
+        for key in ("shared", "project"):
+            for name in ("percent", "relative_jones_norm"):
+                peak = max(e[name] for run in r["runs"] for e in run["errors"][key])
+                assert r["peaks"][key][name] == pytest.approx(peak)
+
+
+def test_greek_direct_and_t_paths_cover_same_mesh_and_angles():
+    records = json.loads((RESULTS / "greek/orientation_paths.json").read_text())
+    assert [r["ka"] for r in records] == [1.1, 3.03, 5.23]
+    for r in records:
+        for label in ("fixed", "projected", "analytic", "expanded", "numeric", "finer"):
+            assert r[label]["theta_count"] == r["angles"] == 187
+            if label != "projected":
+                assert r[label]["points"] == 4812
+        for label in ("numeric", "finer"):
+            grid = r[label]
+            assert grid["orientations"] == np.prod(grid["euler"])
+            assert grid["radiation_samples"] == 187
+        assert r["expanded"]["order"] == r["analytic"]["order"] + 4
+        np.testing.assert_array_equal(
+            np.subtract(r["finer"]["euler"], r["numeric"]["euler"]), [16, 8, 8]
+        )
+        assert r["fixed"]["complex_norm_ratio"] < 1e-4
+        assert r["finer"]["vs_expanded"]["percent"] < 0.01
