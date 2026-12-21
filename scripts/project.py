@@ -184,16 +184,9 @@ def evaluate_many(source, incidences, theta, threads=1, *, direct=False, members
     source = Path(source)
     meta = metadata(source)
     theta = facets.angles_array(theta)
-    table = np.asarray(incidences, dtype=float)
-    if table.ndim != 2 or len(table) < 1 or table.shape[1] not in (3, 4) or not 1 <= batch <= 16:
-        raise ValueError("в каждой строке задайте углы бета, фи, поворот и при необходимости вес")
-    if not np.isfinite(table).all() or np.any((table[:, 0] < 0) | (table[:, 0] > 180)):
-        raise ValueError("задайте конечные параметры и полярный угол от 0 до 180°")
-    weights = table[:, 3] if table.shape[1] == 4 else np.ones(len(table))
-    if np.min(weights) < 0.0 or np.max(weights) <= 0.0:
-        raise ValueError("веса ориентаций должны быть неотрицательными, хотя бы один положительным")
-    weights = weights / weights.max()
-    weights /= weights.sum()
+    table, weights = facets.beams(incidences)
+    if not 1 <= batch <= 16:
+        raise ValueError("batch must be in 1..16")
     # For a weighted set we can accumulate Mueller elements on a
     # 4L+1 point lattice, then interpolate the sum only once.
     aggregate = len(table) > 1 and members is None

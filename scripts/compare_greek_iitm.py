@@ -1,4 +1,4 @@
-"""Reproduce the external Greek OBJ comparison. Use a separate CPU IITM checkout."""
+"""Reproduce the external Greek OBJ comparison using a separate IITM checkout."""
 
 import argparse
 import json
@@ -17,10 +17,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iitm", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--scratch", type=Path, help="directory for transient IITM output")
+    parser.add_argument("--emulate55", type=Path, help="optional CUDA 13 libcuBLAS used by IITM")
     parser.add_argument("--ka", type=float, nargs="+", default=[1.1, 3.03, 5.23])
     parser.add_argument("--case", type=int, nargs=3, action="append", metavar=("L", "NR", "NT"))
     parser.add_argument("-j", "--threads", type=int, default=2)
     args = parser.parse_args()
+    if args.emulate55 and (args.device != "cuda" or not args.emulate55.is_file()):
+        parser.error("--emulate55 needs --device cuda and a readable libcublas.so.13")
+    env = environment(args.threads)
+    for key in list(env):
+        if key.startswith(("IITM_", "CUBLAS_EMULAT", "CUBLAS_FIXEDPOINT_")):
+            del env[key]
+    if args.device == "cuda":
+        env.update(
+            IITM_MESH_GPU_ASSEMBLY="1",
+            IITM_MESH_BATCH_LAYERS="1",
+            IITM_MESH_SINGLE_LU="1",
+            IITM_CUDA_IRS="1",
+        )
+    if args.emulate55:
+        env.update(
+            IITM_CUBLAS13_PATH=str(args.emulate55.resolve()),
+            CUBLAS_EMULATE_DOUBLE_PRECISION="1",
+            CUBLAS_EMULATION_STRATEGY="eager",
+            CUBLAS_FIXEDPOINT_EMULATION_MANTISSA_BIT_COUNT="55",
+        )
     args.out.mkdir(parents=True, exist_ok=True)
     with np.load(ADDA) as d:
         theta = d["theta_deg"]
@@ -29,12 +52,16 @@ def main():
     exe = args.iitm.resolve() / "iitm"
     for order, nr, nt in args.case or [(12, 96, 128), (18, 136, 182), (24, 190, 256)]:
         for x in args.ka:
+            if x not in sizes:
+                parser.error("expected a ka from the three Greek reference cases")
             ref = reference[int(np.flatnonzero(sizes == x)[0])]
             tag = f"k{x:g}_L{order}r{nr}t{nt}"
+            if args.device == "cuda":
+                tag += "_em55" if args.emulate55 else "_cuda"
             if (args.out / (tag + ".npz")).is_file():
                 continue
             print(tag, flush=True)
-            with tempfile.TemporaryDirectory(prefix="bem-check-iitm-") as directory:
+            with tempfile.TemporaryDirectory(prefix="bem-check-iitm-", dir=args.scratch) as directory:
                 temp = Path(directory)
                 mesh = load_mesh("greek", 1.0)
                 mesh.write(temp / "body.obj")
@@ -56,16 +83,18 @@ def main():
                     nr,
                     nt,
                     "-d",
-                    "cpu",
+                    args.device,
                     "-j",
                     args.threads,
                     "-o",
                     run,
                 ]
+                if args.device == "cuda":
+                    cmd.extend(["--checkpoint-every", nr, "--chunk", nr])
                 start = time.monotonic()
                 proc = subprocess.run(
                     list(map(str, cmd)),
-                    env=environment(args.threads),
+                    env=env,
                     text=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -85,6 +114,8 @@ def main():
                     nr=nr,
                     nt=nt,
                     threads=args.threads,
+                    device=args.device,
+                    emulate55=bool(args.emulate55),
                     elapsed_s=elapsed,
                     vs_adda_percent=float(d.max()),
                     m11_back=float(matrix[-1, 0, 0]),

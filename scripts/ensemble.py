@@ -44,6 +44,7 @@ def plan(cases, *, device="cpu", threads=1, angular_threads=0, memory_gib=None):
                 points=r["points"],
                 order=r["order"],
                 gpu_weights=r["gpu_weights"],
+                gpu_tile=r.get("gpu_tile"),
                 resources=mem,
                 supported=r["angular_order_supported"],
                 host_budget_gib=r["host_budget_gib"],

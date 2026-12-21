@@ -427,6 +427,20 @@ template<class T> struct CudaSolver {
         peak=std::max(peak,geometry_bytes()+sizeof(T)*(a.capacity+b.capacity+workspace.capacity+obs.capacity+t.capacity+companion.capacity)
                       +sizeof(int)*(piv.capacity+info.capacity));
     }
+    // Contract one incoming and one outgoing wave panel. Both operands
+    // contain n rows, the adjoint is applied by cuBLAS exactly once.
+    void contract_panel(int n,int ni,int nj,int offset,int ld) {
+        if(n<=0 || ni<=0 || nj<=0 || offset<0 || ld<ni || offset>ld-ni ||
+           obs.capacity<size_t(n)*ni || b.capacity<size_t(n)*nj || t.capacity<size_t(ld)*nj)
+            throw std::invalid_argument("invalid wave panel");
+        const G one{1,0},zero{0,0};
+        if constexpr(single)
+            checked(cublasCgemm(ctx.blas,CUBLAS_OP_C,CUBLAS_OP_N,ni,nj,n,
+                    &one,raw(obs),n,raw(b),n,&zero,raw(t)+offset,ld),"panel GEMM");
+        else
+            checked(cublasZgemm(ctx.blas,CUBLAS_OP_C,CUBLAS_OP_N,ni,nj,n,
+                    &one,raw(obs),n,raw(b),n,&zero,raw(t)+offset,ld),"double panel GEMM");
+    }
     // Slice only the targets. The global indices and all sources remain
     // unchanged. No individual row is split between launches.
     void assemble_tiled(const Near& tables,int s,int h,int mirror,bool mixed) {
@@ -503,7 +517,6 @@ template<class T> struct CudaSolver {
                          left?reinterpret_cast<Element*>(obs.ptr):nullptr);
             checked(cudaGetLastError(),"generate wave panel");
         };
-        const G one{1,0},zero{0,0};
         double tri=0.;
         auto solve_panel=[&](int count) {
             checked(cudaDeviceSynchronize(),"prepare wave panel");
@@ -520,12 +533,7 @@ template<class T> struct CudaSolver {
             for(int i=0;i<q;i+=span) {
                 const int ni=std::min(span,q-i);
                 if(!whole) generate(i,ni,false,true);
-                if constexpr(single)
-                    checked(cublasCgemm(ctx.blas,CUBLAS_OP_C,CUBLAS_OP_N,ni,nj,n,
-                            &one,raw(obs),n,raw(b),n,&zero,raw(t)+i,q),"panel GEMM");
-                else
-                    checked(cublasZgemm(ctx.blas,CUBLAS_OP_C,CUBLAS_OP_N,ni,nj,n,
-                            &one,raw(obs),n,raw(b),n,&zero,raw(t)+i,q),"double panel GEMM");
+                contract_panel(n,ni,nj,i,q);
             }
             t.get(result.col(j),size_t(q)*nj);
         }

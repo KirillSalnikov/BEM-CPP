@@ -27,7 +27,7 @@ METHODS = """Уравнение Мюллера для электрическог
   facets   одна замкнутая граница, OBJ, STL, MBS DAT, гречанка или сфера
   auto     выбор по форме и материалу
 
-  fixed             одно падение, две поляризации, матрицы Джонса и Мюллера
+  fixed             одно падение или список --incident-file, две поляризации
   numeric-average   квадратура по ориентациям при прямом падении плоских волн
   analytic-average  однородное среднее SO(3) через T-матрицу
   tmatrix           сохранить только T-матрицу и диагностику
@@ -159,6 +159,9 @@ def common(p, ensemble=False):
         p.set_defaults(save_t=False)
     else:
         p.add_argument("--save-t", action="store_true", help="оставить T-матрицу после усреднения")
+        p.add_argument(
+            "--keep-members", action="store_true", help="сохранить поля каждой строки --incident-file"
+        )
     p.add_argument(
         "--plan", "--dry-run", dest="plan", action="store_true", help="показать план без расчёта"
     )
@@ -178,6 +181,12 @@ def common(p, ensemble=False):
     angle_args(p)
     orient = p.add_argument_group("Плоские волны")
     select = orient.add_mutually_exclusive_group()
+    if ensemble:
+        p.set_defaults(incident_file=None)
+    else:
+        select.add_argument(
+            "--incident-file", type=Path, help="для fixed, строки β φ ψ [вес] в градусах"
+        )
     select.add_argument(
         "--incident",
         type=float,
@@ -288,7 +297,6 @@ def common(p, ensemble=False):
             "batch",
             "low_memory",
             "mixed_assembly",
-            "gpu_tile",
             "block_lu",
             "schur_stream",
             "lu_scratch",
@@ -382,10 +390,14 @@ def validate(a):
         raise ValueError("--save-t требует analytic-average или tmatrix")
     if a.task in ("tmatrix", "backscatter") and a.theta is not THETA:
         raise ValueError("список углов не применяется для этой задачи")
-    if a.task != "fixed" and any(v is not None for v in (a.incident, a.roll, a.orientation)):
-        raise ValueError("--incident, --orientation и --roll задают задачу fixed")
-    if a.roll is not None and a.orientation is not None:
-        raise ValueError("--orientation уже задаёт все три поворота")
+    if a.task != "fixed" and any(
+        v is not None for v in (a.incident, a.roll, a.orientation, a.incident_file)
+    ):
+        raise ValueError("параметры падения требуют --task fixed")
+    if a.roll is not None and (a.orientation is not None or a.incident_file is not None):
+        raise ValueError("поворот уже задан в --orientation или --incident-file")
+    if a.action != "ensemble" and a.keep_members and a.incident_file is None:
+        raise ValueError("--keep-members применим вместе с --incident-file")
     if a.task != "numeric-average" and (a.euler is not None or a.direct_angles):
         raise ValueError("--euler задаёт сетку для numeric-average")
     if a.full_orbit and (a.generic or a.task != "numeric-average"):
@@ -411,7 +423,6 @@ def validate(a):
             a.low_memory,
             a.mixed_assembly,
             a.paired_assembly,
-            a.gpu_tile,
             a.block_lu,
             a.schur_stream,
             a.lu_scratch,
@@ -467,6 +478,8 @@ def validate(a):
         if a.orientation
         else (*(a.incident or [0.0, 0.0]), a.roll or 0.0)
     )
+    if a.incident_file is not None:
+        a.beam = np.loadtxt(a.incident_file, ndmin=2)
     if a.paired_assembly is None:
         a.paired_assembly = (
             a.device == "cuda"
@@ -597,6 +610,7 @@ def general_inputs(a):
         bits=a.bits,
         check=check,
         gpu_weights=a.gpu_weights,
+        gpu_tile=a.gpu_tile,
         theta=direct_angles(a, m.report["radius_k"]),
         incident=a.beam,
         euler=default_euler(a, m.report["radius_k"]),
@@ -619,6 +633,7 @@ def general(a):
         task=a.task,
         threads=a.threads,
         device=a.device,
+        members=a.out / "members" if a.keep_members else None,
         save_t=a.out / "tmatrix.bin" if keep else None,
         scratch=a.scratch,
         memory_gib=a.memory_gib,
@@ -675,6 +690,7 @@ def ensemble_average(a):
                     "wall_s",
                     "residual_max",
                     "gpu_weights",
+                    "gpu_tile",
                     "csca",
                     "cext",
                 )
@@ -823,6 +839,7 @@ def incident(a):
         theta=direct_angles(a, outer),
         incident=a.beam,
         euler=default_euler(a, outer),
+        members=a.out / "members" if a.keep_members else None,
         preset=a.preset,
         settings=grid,
         paired=a.paired_assembly,

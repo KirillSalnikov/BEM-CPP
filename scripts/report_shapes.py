@@ -53,7 +53,9 @@ def reduce_greek(bem_roots, iitm, out):
             r = json.loads(str(data["report"]))
             result = register(path.stem, data)
         x = r["ka"]
-        key = (r["order"], r["nr"], r["nt"])
+        key = (r["order"], r["nr"], r["nt"], r.get("device", "cpu"), bool(r.get("emulate55")))
+        if key in references[x]:
+            raise ValueError(f"duplicate IITM case {x} {key}")
         references[x][key] = result, r, path.stem
     itable = []
     best = {}
@@ -65,6 +67,8 @@ def reduce_greek(bem_roots, iitm, out):
             row = dict(
                 ka=x,
                 label=label,
+                device=r.get("device", "cpu"),
+                emulate55=bool(r.get("emulate55")),
                 **{k: r[k] for k in ("order", "nr", "nt", "threads", "elapsed_s", "ldr", "m11_back")},
             )
             if r.get("elapsed_estimated_after_resume"):

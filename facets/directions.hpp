@@ -1,5 +1,6 @@
 #pragma once
 #include "../surface/solver.hpp"
+#include <sstream>
 
 namespace prism::directions {
 struct Incidence {
@@ -10,13 +11,24 @@ struct Grid {
     std::vector<Incidence> rays;
     std::vector<double> angles;
     std::vector<double> rolls;
+    bool members=false, explicit_beams=false;
     explicit Grid(const std::string& path) {
         std::ifstream input(path);
         input.exceptions(std::ios::failbit|std::ios::badbit);
+        std::string line;
+        std::getline(input,line);
+        std::istringstream sizes(line);
         int n,nt,ng;
-        input>>n>>nt>>ng;
-        if(n<1||nt<1||ng<1||n>250000||nt>100000||ng>100000)
+        if(!(sizes>>n>>nt>>ng)||n<1||nt<1||ng<1||n>250000||nt>100000||ng>100000)
             throw std::invalid_argument("invalid direction grid");
+        sizes>>std::ws;
+        if(!sizes.eof()) {
+            // Optional fourth field identifies an explicit list of incident
+            // frames. Only such lists may request all complex amplitudes.
+            if(!(sizes>>members) || ng!=1)
+                throw std::invalid_argument("explicit beams require one roll per incident ray");
+            explicit_beams=true;
+        }
         rays.resize(n);angles.resize(nt);rolls.resize(ng);
         double total=0.;
         for(auto& ray:rays) {
@@ -27,13 +39,14 @@ struct Grid {
             ray.a=v.cross(ray.d)*std::cos(psi)+v*std::sin(psi);
             ray.b=ray.d.cross(ray.a);
             total+=ray.weight;
-            if(!(ray.weight>0.))throw std::invalid_argument("nonpositive incident weight");
+            if(!(ray.weight>=0.))throw std::invalid_argument("negative incident weight");
         }
         if(std::abs(total-1.)>2.e-10) throw std::invalid_argument("misnormalized incident weights");
         for(double& x:angles)input>>x;
         for(double& x:rolls)input>>x;
     }
     bool single() const { return rays.size()==1 && rolls.size()==1; }
+    size_t amplitudes() const { return single()||members ? rays.size()*angles.size() : 0; }
 };
 
 using Jones=std::array<Z,4>;
@@ -76,7 +89,7 @@ void radiation(const Grid& grid,const std::vector<Point>& points,const Matrix<T>
     const int ng=int(grid.rolls.size());
     if(current.nr!=4*np||current.nc!=2*nr) throw std::invalid_argument("invalid trace dimensions");
     std::vector<Mueller> table(nt);
-    std::vector<Jones> amplitude(grid.single()?nt:0);
+    std::vector<Jones> amplitude(grid.amplitudes());
     const double scale=wave/(8*pi*pi);
     const int threads=omp_get_max_threads();
     std::vector<std::vector<Mueller>> partial(threads,std::vector<Mueller>(nt));
@@ -112,12 +125,12 @@ void radiation(const Grid& grid,const std::vector<Point>& points,const Matrix<T>
                     rotated[i+1]=scale*(c*result[i+1]-s*result[i]);
                 }
                 accumulate(dst[h],rotated,ray.weight/ng);
-                if(grid.single()) amplitude[h]=rotated;
+                if(!amplitude.empty()) amplitude[size_t(u)*nt+h]=rotated;
             }
         }
     }
     for(const auto& part:partial)for(int h=0;h<nt;++h)for(int j=0;j<16;++j)table[h][j]+=part[h][j];
     dump(directory+"/mean.bin",table.data(),nt);
-    if(grid.single()) dump(directory+"/jones.bin",amplitude.data(),nt);
+    if(!amplitude.empty()) dump(directory+"/jones.bin",amplitude.data(),amplitude.size());
 }
 } // namespace prism::directions

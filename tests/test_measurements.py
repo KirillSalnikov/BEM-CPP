@@ -1,0 +1,155 @@
+"""Verify the shipped measurements without recalculating the large T matrices."""
+
+import csv
+import json
+from pathlib import Path
+from statistics import median
+
+import numpy as np
+import pytest
+
+from scripts.report_orientations import row as orientation_row
+
+
+RESULTS = Path(__file__).resolve().parents[1] / "results"
+
+
+def rows(relative):
+    with (RESULTS / relative).open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream))
+
+
+def test_prism_discrepancies_follow_saved_angular_tables():
+    with np.load(RESULTS / "surface/curves.npz") as f:
+        probes = rows("surface/effects.csv")
+        assert {int(r["ka"]) for r in probes} == {80, 100}
+        for row in probes:
+            a, b = f[row["trial"]], f[row["reference"]]
+            assert a.shape == b.shape == (1801, 6)
+            assert np.all(b[:, 0] > 0)
+            error = abs(a - b) / b[:, :1]
+            pos, k = np.unravel_index(error.argmax(), error.shape)
+            assert f["elements"][k] == row["component"]
+            assert f["theta_deg"][pos] == pytest.approx(float(row["theta_deg"]))
+            assert error[pos, k] == pytest.approx(float(row["max_over_m11"]), rel=1e-10)
+    for row in rows("surface/scaling.csv"):
+        n = int(row["points"])
+        assert int(row["unknowns"]) == 4 * n
+        assert int(row["largest_block"]) * 12 == 4 * n
+    for row in rows("surface/timings.csv"):
+        expected = float(row["iitm_wall_s"]) / float(row["surface_wall_s"])
+        assert float(row["speedup"]) == pytest.approx(expected)
+
+
+def test_greek_tables_cover_all_entries_and_have_common_angles():
+    with np.load(RESULTS / "greek/adda.npz") as reference, np.load(RESULTS / "greek/curves.npz") as f:
+        theta = f["theta_deg"]
+        np.testing.assert_array_equal(theta, reference["theta_deg"])
+        assert (
+            theta.shape == (187,) and theta[0] == 0 and theta[-1] == 180 and np.all(np.diff(theta) > 0)
+        )
+        adda = dict(zip(reference["ka"], reference["mueller_um2_per_sr"]))
+        numbers = rows("greek/comparison.csv")
+        other = rows("greek/iitm.csv")
+        assert {float(r["ka"]) for r in numbers} == {1.1, 3.03, 5.23} == set(adda)
+        by_label = {r["label"]: r for r in other}
+        for row in numbers + other:
+            y = f[row["label"]]
+            x = float(row["ka"])
+            assert y.shape == (len(theta), 4, 4) and (y[:, 0, 0] > 0).all() and np.isfinite(y).all()
+            assert float(row["m11_back"]) == pytest.approx(y[-1, 0, 0])
+            bases = {"adda": adda[x]}
+            if "iitm_reference" in row:
+                key = row["iitm_reference"]
+                assert float(by_label[key]["ka"]) == x
+                bases["iitm"] = f[key]
+            for label, base in bases.items():
+                abs_percent = 100 * abs(y - base) / base[:, :1, :1]
+                pos, i, j = np.unravel_index(abs_percent.argmax(), abs_percent.shape)
+                assert float(row[label + "_max_percent"]) == pytest.approx(abs_percent.max())
+                assert row[label + "_element"] == f"M{i + 1}{j + 1}"
+                assert float(row[label + "_angle_deg"]) == pytest.approx(theta[pos])
+                assert float(row[label + "_m11_back_percent"]) == pytest.approx(
+                    100 * (y[-1, 0, 0] / base[-1, 0, 0] - 1)
+                )
+
+
+def test_public_platform_timings_are_medians_of_matched_calls():
+    record = json.loads((RESULTS / "benchmarks/platforms.json").read_text())
+    table = rows("benchmarks/platforms.csv")
+    assert len(record["runs"]) == 36 and len(table) == 12
+    by_id = {r["label"]: r for r in record["runs"]}
+    assert len(by_id) == len(record["runs"])
+    guide = (RESULTS.parent / "docs/manual/MANUAL.md").read_text()
+    for row in table:
+        ka, task, device = int(row["ka"]), row["task"], row["device"]
+        series = [by_id[f"k{ka}_{task}_{device}_8_{c}"] for c in (1, 2, 3)]
+        assert all(r["reference"] == f"k{ka}_{task}_cpu_8_1" for r in series)
+        assert all(r["angles"] == (1 if task == "back" else 1801) for r in series)
+        for key in ("process_s", "wall_s"):
+            assert float(row[key]) == pytest.approx(median(r[key] for r in series))
+        peak = max(r["max_over_m11"] for r in series)
+        assert float(row["max_over_m11"]) == pytest.approx(peak)
+        assert peak < 0.001  # At most 0.1% of the CPU intensity for this dataset.
+        if device == "cpu":
+            gpu = next(
+                r for r in table if r["device"] == "cuda" and int(r["ka"]) == ka and r["task"] == task
+            )
+            host_s, gpu_s = float(row["process_s"]), float(gpu["process_s"])
+            name = {"fixed": "Одна ориентация", "t": "Среднее через T", "back": "Только назад"}[task]
+            angles = "1" if task == "back" else "1 801"
+            line = f"| {ka} | {name} | {angles} | {host_s:.2f} | {gpu_s:.2f} | {host_s / gpu_s:.2f} |"
+            assert line.replace(".", ",") in guide
+
+
+def test_saved_orientation_benchmarks():
+    compact = rows("benchmarks/orientations.csv")
+    saved = {(float(r["ka"]), r["device"]): r for r in compact}
+    files = sorted((RESULTS / "benchmarks").glob("orientation_*.json"))
+    assert len(files) == len(saved) == len(compact)
+    assert {(x, d) for x in (2, 8) for d in ("cuda", "cpu")} <= saved.keys()
+    guide = (RESULTS.parent / "docs/manual/MANUAL.md").read_text()
+    for path in files:
+        record = json.loads(path.read_text())
+        actual = orientation_row(record)
+        published = saved[record["ka"], record["device"]]
+        assert {k: "" if v is None else str(v) for k, v in actual.items()} == published
+        count = actual["independent_break_even"]
+        build, fixed, reuse = actual["save_and_average_s"], actual["fixed_s"], actual["reuse_s"]
+        if count:
+            assert build + count * reuse < count * fixed
+            assert build + (count - 1) * reuse >= (count - 1) * fixed
+        else:
+            assert reuse >= fixed
+        assert record["angles"] == 1801
+        stats = record["summary"]
+        shown = f"{record['ka']:g}" + ("*" if record["repeat"] == 1 else "")
+        device = "CPU" if record["device"] == "cpu" else "CPU + GPU"
+        line = (
+            f"| {shown} | {device} | "
+            + " | ".join(
+                f"{stats[key]['process_s']:.3f}"
+                for key in ("fixed", "numeric", "stream", "analytic", "reuse")
+            )
+            + " |"
+        )
+        assert line.replace(".", ",") in guide
+        assert {"fixed", "reuse", "numeric", "stream", "analytic"} <= stats.keys()
+        for stage, summary in stats.items():
+            runs = [r for r in record["runs"] if r["stage"] == stage]
+            assert len(runs) == (1 if stage == "full" else record["repeat"])
+            for key in ("process_s", "wall_s"):
+                assert summary[key] == pytest.approx(median(r[key] for r in runs))
+            for key in ("vs_interpolated", "vs_t", "vs_direct"):
+                if key in runs[0]:
+                    assert summary[key] == pytest.approx(max(r[key]["percent"] for r in runs))
+        for r in record["runs"]:
+            if r["stage"] == "numeric":
+                assert r["quadrature_orientations"] == int(np.prod(record["euler"]))
+                assert r["orientations"] == r["rays"] * r["rolls"]
+                assert r["theta_count"] == record["angles"]
+                assert r["radiation_samples"] <= r["theta_count"]
+            if r["stage"] == "full":
+                assert not r["folded"]
+                assert r["radiation_samples"] == record["angles"]
+                assert r["orientations"] == r["quadrature_orientations"]

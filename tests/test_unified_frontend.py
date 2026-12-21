@@ -27,6 +27,17 @@ def read(out):
     return json.loads((out / "summary.json").read_text())
 
 
+def test_gpu_tile_general_plan(capsys):
+    opts = ("--ka", 18, "--device", "cuda", "--density", 0.78, "--gpu-tile", 128)
+    call("plan", "--shape", "prism", "--method", "facets", *opts)
+    r = json.loads(capsys.readouterr().out)
+    assert r["gpu_tile"] == 128 and r["gpu_waves"]
+    call("ensemble", "--plan", "--shapes", ROOT / "examples/greek.obj", *opts)
+    r = json.loads(capsys.readouterr().out)
+    assert r["resources"]["cases"][0]["gpu_tile"] == 128
+    fail("plan", "--shape", "prism", "--method", "facets", *opts, "--no-gpu-weights")
+
+
 def test_launch_from_outside_checkout(tmp_path):
     exe = ROOT / "bem"
     assert (
@@ -378,3 +389,95 @@ def test_project_batch_and_exact_fourier(tmp_path, shape):
     for line in ("0 0 0 -1\n", "20 3\n", "0 0 0 0\n", "0 nan 0 1\n", "200 0 0\n"):
         table.write_text(line)
         fail("project", folder, "--incident-file", table, "-o", tmp_path / "bad")
+
+
+@pytest.mark.parametrize("shape", ["sciice-column", "sphere"])
+@pytest.mark.parametrize("matched", [False, True])
+def test_direct_batch_reuses_lu_and_preserves_every_complex_field(shape, matched, tmp_path, capsys):
+    beams = np.array([[0, 0, 20, 2], [52, 35, 22, 3], [90, 135, 0, 0], [180, 70, 25, 11]])
+    table = tmp_path / "input.txt"
+    np.savetxt(table, beams)
+    dst = tmp_path / "batch"
+    indexes = ["--index", 1] if matched else []
+    common = [
+        "--shape",
+        shape,
+        "--ka",
+        1.25,
+        "--task",
+        "fixed",
+        "--fp64",
+        "--angles",
+        0,
+        1.2,
+        73,
+        110,
+        179,
+        180,
+        "-j",
+        2,
+        *indexes,
+    ]
+    if shape == "sphere":
+        common.extend(["--ref", 0, "--degree", 1])
+        if not matched:
+            common.extend(["--index", "1.5+0.01i"])
+    code = [*common, "--incident-file", table, "--keep-members", "-o", dst]
+    call("plan", *code)
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["task"] == "weighted-average" and plan["rays"] == len(beams)
+    assert plan["resources"]["temporary_jones_gib"] == 4 * 6 * 64 / 2**30
+    assert not dst.exists()
+    call("solve", *code)
+    report = read(dst)
+    assert (
+        "ldr" not in report
+        and report["keep_members"]
+        and report["weights"] == pytest.approx(beams[:, 3] / 16)
+    )
+    assert report["incidents_deg"] == beams[:, :3].tolist()
+    with np.load(dst / "mueller.npz") as mean:
+        assert "jones_um" not in mean
+        m = mean["mueller_um2_per_sr"]
+        expected = np.zeros_like(m)
+    for i, (beta, phi, psi, weight) in enumerate(beams):
+        single = tmp_path / f"one{i}"
+        call("solve", *common, "--incident", beta, phi, "--roll", psi, "-o", single)
+        member = dst / "members" / f"{i:05d}"
+        assert read(member)["weight"] == pytest.approx(weight / 16)
+        with np.load(single / "mueller.npz") as ref, np.load(member / "mueller.npz") as part:
+            expected += weight / 16 * ref["mueller_um2_per_sr"]
+            for key in ("mueller_um2_per_sr", "jones_um"):
+                np.testing.assert_allclose(part[key], ref[key], atol=1e-14, rtol=1e-11)
+    np.testing.assert_allclose(m, expected, atol=1.0e-14, rtol=1.0e-11)
+    other = tmp_path / "aggregate"
+    call("solve", *common, "--incident-file", table, "-o", other)
+    assert not (other / "members").exists() and not list(other.rglob("*.bin"))
+    with np.load(other / "mueller.npz") as aggr:
+        np.testing.assert_allclose(aggr["mueller_um2_per_sr"], m, atol=1e-14, rtol=1e-11)
+    one = tmp_path / "one_line"
+    np.savetxt(table, beams[:1, :3])
+    call("solve", *common, "--incident-file", table, "--keep-members", "-o", one)
+    assert read(one)["task"] == "fixed"
+    with np.load(one / "mueller.npz") as p, np.load(one / "members" / "00000" / "mueller.npz") as q:
+        np.testing.assert_array_equal(p["jones_um"], q["jones_um"])
+
+
+def test_wrong_batch_flags_are_rejected(tmp_path):
+    table = tmp_path / "input.txt"
+    common = ["plan", "--ka", 1.5, "--task", "fixed", "--incident-file", table]
+    np.savetxt(table, [[25, 10, 12]])
+    fail(*common, "--incident", 25, 35)
+    fail(*common, "--roll", 25)
+    fail("plan", "--ka", 1.5, "--keep-members")
+    fail("plan", "--ka", 1.5, "--incident-file", table)
+    for item in (
+        [0, 40],
+        [0, 20, 45, 0],
+        [0, 20, 45, -1],
+        [190, 2, 3],
+        [23, np.inf, 1],
+        [25, 0, 50, np.nan],
+    ):
+        np.savetxt(table, [item])
+        fail(*common)

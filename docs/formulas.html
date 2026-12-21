@@ -1,4 +1,4 @@
-<!-- source c2c92a654ab4b678873e2a3391890390445aae0fc2e167d3393904772c2011c3 | rendered 01240f66eb6605c87ea900377ba5d32e16598e06e15fbc4ec5d1926d7050fdd6 -->
+<!-- source d63e2511206faa24cc1f1103ffb98a343bf1f56fa8c9b05fa6a4075045aa41a3 | rendered edee4ca265544cb0584ad9d29dd2c04fcec62b64f5229d4dfc4d9fe7975d4082 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -276,8 +276,8 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/operator.hpp#
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/operator.hpp#L192"><code>facets/operator.hpp</code>,
 строка 192</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L43"><code>facets/solve.cpp</code>,
-строка 43</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L54"><code>facets/solve.cpp</code>,
+строка 54</a></li>
 </ul>
 </section>
 <section id="квадратура-и-симметрия" class="level2">
@@ -324,8 +324,37 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/probes.hpp#L
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/solver.hpp#L20"><code>surface/solver.hpp</code>,
 строка 20</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L204"><code>facets/solve.cpp</code>,
-строка 204</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L272"><code>facets/solve.cpp</code>,
+строка 272</a></li>
+</ul>
+<p>На сетке переменного порядка ключ <code>--gpu-tile</code> разбивает
+множество мод на группы
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>,</mo><mi>J</mi></mrow><annotation encoding="application/x-tex">I,J</annotation></semantics></math>
+шириной не более
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math>.
+Для каждой группы входов решаем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><msub><mi>X</mi><mi>J</mi></msub><mo>=</mo><msub><mi>B</mi><mi>J</mi></msub></mrow><annotation encoding="application/x-tex">A X_J=B_J</annotation></semantics></math>,
+затем вычисляем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi>I</mi><mi>J</mi></mrow></msub><mo>=</mo><msub><mi>P</mi><mi>I</mi></msub><msub><mi>X</mi><mi>J</mi></msub></mrow><annotation encoding="application/x-tex">T_{IJ}=P_I X_J</annotation></semantics></math>
+по всем группам выходов, в том числе при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>≠</mo><mi>J</mi></mrow><annotation encoding="application/x-tex">I\ne J</annotation></semantics></math>.
+При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+строках системы и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>2</mn><mi>L</mi><mo stretchy="false" form="prefix">(</mo><mi>L</mi><mo>+</mo><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">q=2L(L+2)</annotation></semantics></math>
+модах основные массивы требуют
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>n</mi><mo>+</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo><mi>w</mi></mrow><annotation encoding="application/x-tex">n^2+(2n+q)w</annotation></semantics></math>
+комплексных элементов GPU. Дополнительно нужны таблицы волн и рабочая
+память библиотек. Полная матрица
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>×</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">q\times q</annotation></semantics></math>
+собирается в ОЗУ.</p>
+<ul>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L162"><code>facets/solve.cpp</code>,
+строка 162</a></li>
+<li><a
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/cuda.hpp#L432"><code>surface/cuda.hpp</code>,
+строка 432</a></li>
 </ul>
 </section>
 <section id="от-токов-к-наблюдаемым-величинам" class="level2">
@@ -360,11 +389,11 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 </annotation></semantics></math></p>
 <ul>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L46"><code>facets/directions.hpp</code>,
-строка 46</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L59"><code>facets/directions.hpp</code>,
+строка 59</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L73"><code>facets/directions.hpp</code>,
-строка 73</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/directions.hpp#L86"><code>facets/directions.hpp</code>,
+строка 86</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/radiation.cu#L26"><code>surface/radiation.cu</code>,
 строка 26</a></li>
@@ -440,8 +469,8 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/vendor/iitm/mstm/so3
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/quadrature.py#L9"><code>scripts/quadrature.py</code>,
 строка 9</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1029"><code>scripts/bem_cli.py</code>,
-строка 1029</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1046"><code>scripts/bem_cli.py</code>,
+строка 1046</a></li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -467,20 +496,20 @@ href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/surface/residual.hpp#L73"><code>surface/residual.hpp</code>,
 строка 73</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L164"><code>facets/solve.cpp</code>,
-строка 164</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L232"><code>facets/solve.cpp</code>,
+строка 232</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L98"><code>facets/solve.cpp</code>,
-строка 98</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/solve.cpp#L133"><code>facets/solve.cpp</code>,
+строка 133</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/facets/device.cu#L428"><code>facets/device.cu</code>,
 строка 428</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/ensemble.py#L97"><code>scripts/ensemble.py</code>,
-строка 97</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/ensemble.py#L98"><code>scripts/ensemble.py</code>,
+строка 98</a></li>
 <li><a
-href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1098"><code>scripts/bem_cli.py</code>,
-строка 1098</a></li>
+href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/bem_cli.py#L1115"><code>scripts/bem_cli.py</code>,
+строка 1115</a></li>
 <li><a
 href="https://github.com/KirillSalnikov/BEM-CPP/blob/v2.0.0/scripts/sphere.py#L9"><code>scripts/sphere.py</code>,
 строка 9</a></li>

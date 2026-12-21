@@ -50,6 +50,7 @@ def column(
     theta=THETA,
     incident=(0, 0, 0),
     euler=None,
+    members=None,
     preset="fast",
     settings=None,
     paired=False,
@@ -67,6 +68,8 @@ def column(
     if settings:
         args.update(settings)
     rays, rolls = facets.grid(incident, euler)
+    if members is not None and euler is not None:
+        raise ValueError("individual fields require a list of fixed incident waves")
     # Exact C6 rotation with the same incident and detector bases.
     if euler is not None:
         rays[:, 1] /= 6
@@ -89,7 +92,9 @@ def column(
         Path(scratch).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bem-direct-", dir=scratch) as name:
         work = Path(name)
-        facets.save_grid(work / "directions", theta, rays, rolls)
+        facets.save_grid(
+            work / "directions", theta, rays, rolls, explicit=euler is None, members=members
+        )
         params = [
             ka,
             index,
@@ -99,7 +104,7 @@ def column(
             args["edge"],
             args["near"],
             args["margin"],
-            *incident,
+            *np.rad2deg(rays[0, :3]),
             threads,
             bits,
         ]
@@ -151,7 +156,9 @@ def column(
                 quadrature_orientations=math.prod(euler),
             )
         else:
-            report.update(incident_deg=list(incident))
+            facets.describe_beams(report, incident, rays, members)
+            if members is not None:
+                sizes["temporary_jones_gib"] = 64 * len(theta) * len(rays) / facets.GIB
         if plan:
             return facets.Result(report, theta)
         if budget is not None and peak > budget:
@@ -159,13 +166,15 @@ def column(
                 f"direct calculation needs approximately {peak:.2f} GiB host RAM, "
                 f"budget {budget:.2f} GiB"
             )
+        if members is not None:
+            facets.check_member_space(work, members, len(theta), len(rays))
         if index == 1:
             report.update(no_contrast=True, wall_s=time.monotonic() - start)
             return facets.Result(
                 report,
                 theta,
                 np.zeros((len(theta), 4, 4)),
-                np.zeros((len(theta), 2, 2), complex) if not euler else None,
+                facets.fixed_output(work, report, theta, members) if not euler else None,
             )
         subprocess.run(command(False), env=env, check=True)
         meta = json.loads((work / "surface.json").read_text())
@@ -173,9 +182,8 @@ def column(
         if euler and fold:
             matrix[:, :2, 2:] = 0.0
             matrix[:, 2:, :2] = 0.0
-        jones = None
-        if not euler and (work / "jones.bin").exists():
-            jones = np.fromfile(work / "jones.bin", "<c16").reshape(len(theta), 2, 2)
+        jones = facets.fixed_output(work, report, theta, members) if not euler else None
+        if jones is not None:
             fwd = np.flatnonzero(theta == 0.0)
             if len(fwd):
                 report["cext_um2"] = (2 * wavelength * jones[fwd[0]].diagonal().imag).tolist()

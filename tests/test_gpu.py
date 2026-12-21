@@ -199,4 +199,74 @@ def test_overlap_orientation_average_on_gpu(tmp_path):
         err = abs(result.matrix - ref.matrix) / ref.matrix[:, :1, :1]
         assert err.max() < 5.0e-5
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("bits,check,width", [(64, -1, 13), (32, 19, 17), (32, 0, 1000)])
+def test_mapped_gpu_panels_preserve_t(tmp_path, bits, check, width):
+    """Include a ragged final panel and a width greater than the mode count."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("prism", 2.4)
+    options = dict(
+        index=1.465,
+        loss=0.009653489,
+        order=6,
+        bits=bits,
+        check=check,
+        density=0.83,
+        padding=1.2,
+        reach=2.3,
+        gpu_weights=True,
+        theta=[0.0, 58.2, 107.0, 161.3, 180.0],
+        scratch=tmp_path,
+    )
+    files = [tmp_path / f"part{i}.bin" for i in range(2)]
+    with facets.Session(device="cuda", threads=2) as session:
+        whole = session.solve(body, **options, save_t=files[0])
+        tiled = session.solve(body, **options, gpu_tile=width, save_t=files[1])
+    a, b = [np.fromfile(path, dtype="<c16") for path in files]
+    for path in files:
+        path.unlink()
+    r = tiled.report
+    tol = 1.0e-11 if bits == 64 else 2.0e-5
+    q = 2 * 6 * 8
+    assert r["gpu_tile"] == min(width, q) and r["gpu_waves"]
+    assert r["residual_columns"] == (q if check < 0 else 2 if check else 0)
+    assert r["residual_max"] < tol
+    assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * 2**30
+    assert a.size == b.size == q * q
+    t_gap = np.linalg.norm(a - b) / np.linalg.norm(a)
+    angular_gap = np.max(abs(tiled.matrix - whole.matrix) / whole.matrix[:, :1, :1])
+    print("mapped wave panels", bits, r["gpu_tile"], "T", t_gap, "M", angular_gap)
+    assert t_gap < tol and angular_gap < tol
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "extra", [[], ["--shape", "sphere", "--degree", 1, "--ref", 0, "--loss", 0.003]]
+)
+def test_batch_direct_fields(tmp_path, extra):
+    # Include a zero-weight orientation whose field must still be written.
+    rng = np.random.default_rng(1284)
+    beams = rng.random((27, 4)) * [180, 360, 360, 1.0]
+    beams[4, 3] = 0
+    table = tmp_path / "beams.dat"
+    np.savetxt(table, beams)
+    args = [
+        "--task",
+        "fixed",
+        "--ka",
+        1.4,
+        "--incident-file",
+        table,
+        "--keep-members",
+        "--ntheta",
+        1801,
+        *extra,
+    ]
+    pair(tmp_path, args)
+    for i in [0, 4, len(beams) - 1]:
+        f = f"members/{i:05d}/mueller.npz"
+        with np.load(tmp_path / "cpu" / f) as a, np.load(tmp_path / "cuda" / f) as b:
+            j = a["jones_um"]
+            assert np.linalg.norm(j - b["jones_um"]) < 1.0e-4 * np.linalg.norm(j)

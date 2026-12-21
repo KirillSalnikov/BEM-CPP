@@ -12,7 +12,7 @@ namespace prism::facets {
 struct Job {
     std::string dir;
     double m,loss,wavelength,reach;
-    int faces,degree,order,quadrature,threads,bits,check;
+    int faces,degree,order,quadrature,threads,bits,check,tile=0;
     std::vector<V> corners;
     std::unique_ptr<directions::Grid> grid;
     explicit Job(const std::string& path):dir(path) {
@@ -24,6 +24,17 @@ struct Job {
              quadrature<=64 && reach>=0. && threads>0 && threads<=1024 &&
              (bits==32 || bits==64) && check>=-1))
             throw std::invalid_argument("invalid material or discretization");
+        if(std::filesystem::exists(dir+"/gpu_tile")) {
+#ifdef PRISM_CUDA
+            std::ifstream panel(dir+"/gpu_tile");
+            if(!(panel>>tile) || tile<=0 || tile>65535 || !order || degree!=3 ||
+               !std::filesystem::exists(dir+"/gpu_weights") ||
+               std::filesystem::exists(dir+"/verify_gpu"))
+                throw std::invalid_argument("invalid mapped GPU wave panel");
+#else
+            throw std::invalid_argument("GPU wave panels require CUDA");
+#endif
+        }
         corners.resize(size_t(faces)*3);
         std::ifstream raw(dir+"/corners.bin",std::ios::binary);
         raw.exceptions(std::ios::badbit|std::ios::failbit);
@@ -80,10 +91,10 @@ inline std::array<Z,2> codes(int j) {
 }
 
 #ifdef PRISM_CUDA
-template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q) {
+template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q,int offset=0) {
     Matrix<Z> phase(q,2),z(n,2);
     for(int j=0;j<q;++j) {
-        const auto c=codes(j);
+        const auto c=codes(offset+j);
         phase(j,0)=c[0];phase(j,1)=c[1];
     }
     solver.start_codes(phase,n);
@@ -95,8 +106,8 @@ template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q) {
 // Generate all regular waves in device memory. Only the O(np*L) radial
 // samples and Legendre seeds are prepared on the host. A^H in the final
 // cuBLAS product restores the conjugation of the observation vectors.
-template<class T,class Mesh> double incoming_device(const Job& job,const Mesh& mesh,
-                                CudaSolver<T>& solver,int q,bool compare) {
+template<class T,class Mesh> void prepare_modes(const Job& job,const Mesh& mesh,
+                                CudaSolver<T>& solver,int q,int width) {
     const int L=job.order,np=int(mesh.points.size()),n=4*np;
     WaveInput input(np,L,L);
     #pragma omp parallel
@@ -113,11 +124,16 @@ template<class T,class Mesh> double incoming_device(const Job& job,const Mesh& m
     modes.reserve(q);
     for(int l=1;l<=L;++l)for(int m=-l;m<=l;++m)
         for(int p=1;p>=0;--p)modes.push_back({l,m,p,-1});
-    solver.b.reserve(size_t(n)*q);
-    solver.obs.reserve(size_t(n)*q);
+    solver.b.reserve(size_t(n)*width);
+    solver.obs.reserve(size_t(n)*width);
     solver.modes.put(modes.data(),modes.size());
     const bool cache=solver.available_bytes()>input.shape.bytes()+(128ULL<<20);
     solver.upload_waves(input,cache);
+}
+template<class T,class Mesh> double incoming_device(const Job& job,const Mesh& mesh,
+                                CudaSolver<T>& solver,int q,bool compare) {
+    const int n=4*int(mesh.points.size());
+    prepare_modes(job,mesh,solver,q,q);
     dense_waves(solver.waves,q,solver.modes.ptr,solver.b.ptr,solver.obs.ptr,job.bits==64);
     solver.record_peak();
     solver.sites.release();solver.radial.release();solver.modes.release();
@@ -138,6 +154,58 @@ template<class T,class Mesh> double incoming_device(const Job& job,const Mesh& m
     const double error=std::sqrt(gap/std::max(norm,1.e-300));
     if(!std::isfinite(error)) throw std::runtime_error("nonfinite GPU input/observation waves");
     return error;
+}
+
+// Keep one LU in VRAM. A width-w panel holds each of the two rectangular
+// operands and q*w coefficients of T. No angular mode is discarded.
+struct PanelTimes { double waves=0.,projection=0.; };
+template<class T,class Mesh> PanelTimes panel_solve(
+        const Job& job,const Mesh& mesh,CudaSolver<T>& solver,Matrix<T>& b,Matrix<T>& t,
+        Matrix<Z>& right,Matrix<Z>& compressed) {
+    const int n=b.nr,q=t.nc,width=std::min(q,job.tile);
+    if(width<=0 || t.nr!=q || (job.check<0 && b.nc!=q))
+        throw std::invalid_argument("invalid panel dimensions");
+    PanelTimes elapsed;
+    solver.decompose(n);
+    solver.record_peak();
+    solver.workspace.release();
+    const double start=seconds();
+    solver.t.reserve(size_t(q)*width);
+    prepare_modes(job,mesh,solver,q,width);
+    if(job.check>0) {
+        right=Matrix<Z>(n,2);
+        compressed=Matrix<Z>(n,2);
+    }
+    auto add=[&](Matrix<Z>& target,int first,int count) {
+        // Use the global incident mode index to preserve the phase check
+        // even at the last, shorter panel. Accumulation stays in FP64.
+        auto part=reduce_device(solver,n,count,first);
+        for(size_t k=0;k<part.data.size();++k)target.data[k]+=part.data[k];
+    };
+    elapsed.waves=seconds()-start;
+    for(int j=0;j<q;j+=width) {
+        const int nj=std::min(width,q-j);
+        const double wave_start=seconds();
+        dense_waves(solver.waves,nj,solver.modes.ptr+j,solver.b.ptr,solver.obs.ptr,job.bits==64);
+        if(job.check>0)add(right,j,nj);
+        elapsed.waves+=seconds()-wave_start;
+        solver.substitute(n,nj);
+        if(job.check>0)add(compressed,j,nj);
+        if(job.check<0)solver.b.get(b.col(j),size_t(n)*nj);
+        const double project_start=seconds();
+        // The diagonal panel reuses the already synthesized observer.
+        solver.contract_panel(n,nj,nj,j,q);
+        for(int i=0;i<q;i+=width)if(i!=j) {
+            const int ni=std::min(width,q-i);
+            dense_waves(solver.waves,ni,solver.modes.ptr+i,nullptr,solver.obs.ptr,job.bits==64);
+            solver.contract_panel(n,ni,nj,i,q);
+        }
+        solver.t.get(t.col(j),size_t(q)*nj);
+        elapsed.projection+=seconds()-project_start;
+    }
+    solver.record_peak();
+    solver.release_arrays();
+    return elapsed;
 }
 #endif
 
@@ -206,9 +274,12 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     const int np=int(geom.points.size()),n=4*np;
     const int q=job.order?2*job.order*(job.order+2):2*int(job.grid->rays.size());
     const int count=job.check<0?np:std::min(np,job.check);
+    const int width=job.tile?std::min(job.tile,q):q;
+    double panel_waves=0.,panel_projection=0.;
+    Matrix<T> panels(0,0);
 #ifdef PRISM_CUDA
     CudaSolver<T> device;
-    const size_t need=sizeof(T)*(size_t(n)*n+size_t(q)*n*(job.order?2:1)+(job.order?size_t(q)*q:0));
+    const size_t need=sizeof(T)*(size_t(n)*n+size_t(width)*n*(job.order?2:1)+(job.order?size_t(width)*q:0));
     if(need+(192ULL<<20)>device.available_bytes())throw std::runtime_error("insufficient free VRAM for dense facets");
 #endif
     const double setup=seconds();
@@ -249,12 +320,15 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #endif
     if(!accelerated)a=geom.template build<T>(0,np);
     const double assembly=seconds();
-    const bool gpu_waves=accelerated && job.order>0 && job.check>=0;
-    Matrix<T> b(n,gpu_waves?0:q),obs(job.order && !gpu_waves?q:0,n);
+    const bool gpu_waves=accelerated && job.order>0 && (job.check>=0 || job.tile);
+    Matrix<T> b(n,gpu_waves && job.check>=0?0:q),obs(job.order && !gpu_waves?q:0,n);
     Matrix<Z> right(0,0),compressed(0,0);
 #ifdef PRISM_CUDA
     double wave_error=0.;
-    if(gpu_waves) {
+    if(job.tile) {
+        if(!gpu_waves)throw std::invalid_argument("missing panel geometry");
+        panels=Matrix<T>(q,q);
+    } else if(gpu_waves) {
         wave_error=incoming_device(job,geom,device,q,compare);
         if(count)right=reduce_device(device,n,q);
     } else
@@ -266,7 +340,11 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     const double inputs=seconds();
     std::cerr<<np<<" nodes, "<<n<<" rows, "<<q<<" inputs, assembly "<<assembly-setup<<" s\n";
 #ifdef PRISM_CUDA
-    if(gpu_waves) {
+    if(job.tile) {
+        const auto times=panel_solve(job,geom,device,b,panels,right,compressed);
+        panel_waves=times.waves;
+        panel_projection=times.projection;
+    } else if(gpu_waves) {
         device.decompose(n);
         device.substitute(n,q);
         if(count)compressed=reduce_device(device,n,q);
@@ -289,9 +367,9 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     if(!std::isfinite(error.largest))throw std::runtime_error("invalid residual");
     double csca=0.,cext=0.,reciprocity=0.,column_defect=0.;
     if(job.order) {
-        Matrix<T> t(q,q);
+        Matrix<T> t=job.tile?std::move(panels):Matrix<T>(q,q);
 #ifdef PRISM_CUDA
-        device.project(obs,b,t,q);
+        if(!job.tile)device.project(obs,b,t,q);
 #else
         multiply(obs,b,t);
 #endif
@@ -329,7 +407,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_CUDA
         device.release_arrays();
         directions::device_radiation(*job.grid,pts,b.raw(),job.bits==32,
-            job.bits==32 && !job.grid->single(),job.wavelength,job.dir);
+            job.bits==32 && !job.grid->single() && !job.grid->explicit_beams,job.wavelength,job.dir);
 #else
         directions::radiation(*job.grid,pts,b,job.wavelength,job.dir);
 #endif
@@ -343,8 +421,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     field("residual_sites",count);field("residual_max",error.largest);
     field("residual_columns",error.columns);field("residual_frobenius",error.frobenius);
     field("residual_mode",job.check<0?"\"full\"":count?"\"phase_coded\"":"\"off\"");
-    field("setup_s",setup-start);field("assembly_s",assembly-setup);field("waves_s",inputs-assembly);
-    field("solve_s",solution-inputs);field("residual_s",checks-solution);field("projection_s",stop-checks);
+    if(job.tile)field("gpu_tile",width);
+    field("setup_s",setup-start);field("assembly_s",assembly-setup);field("waves_s",inputs-assembly+panel_waves);
+    field("solve_s",solution-inputs-panel_waves-panel_projection);
+    field("residual_s",checks-solution);field("projection_s",stop-checks+panel_projection);
     if(job.order) {
         field("csca",csca);field("cext",cext);field("reciprocity",reciprocity);
         field("column_defect",column_defect);

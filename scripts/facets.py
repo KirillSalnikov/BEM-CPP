@@ -120,13 +120,28 @@ def environment(threads, blas=True):
     )
 
 
+def beams(incidences):
+    """Validate a table of incident frames in degrees and normalize its weights."""
+    table = np.asarray(incidences, dtype=float)
+    if table.ndim != 2 or len(table) < 1 or table.shape[1] not in (3, 4):
+        raise ValueError("в каждой строке задайте углы бета, фи, поворот и при необходимости вес")
+    if not np.isfinite(table).all() or np.any((table[:, 0] < 0) | (table[:, 0] > 180)):
+        raise ValueError("задайте конечные параметры и полярный угол от 0 до 180°")
+    weights = table[:, 3] if table.shape[1] == 4 else np.ones(len(table))
+    if np.min(weights) < 0.0 or np.max(weights) <= 0.0:
+        raise ValueError("веса ориентаций должны быть неотрицательными, хотя бы один положительным")
+    weights = weights / weights.max()
+    weights /= weights.sum()
+    return table[:, :3], weights
+
+
 def grid(incident, euler=None):
     """Incident rays (theta,phi,polarization,weight) and rolls, in radians."""
     if euler is None:
-        beta, phi, psi = incident
-        if not (0 <= beta <= 180 and np.isfinite(incident).all()):
-            raise ValueError("invalid incident angles, the polar angle must be in [0,180]")
-        return np.array([[*np.deg2rad(incident), 1.0]]), np.zeros(1)
+        angles, weights = beams(np.atleast_2d(incident))
+        if len(angles) > 250000:
+            raise ValueError("не более 250000 направлений на прямой расчёт")
+        return np.column_stack((np.deg2rad(angles), weights)), np.zeros(1)
     np_, nb, ng = euler
     if min(np_, nb, ng) < 1 or np_ * nb > 250000 or ng > 100000:
         raise ValueError("invalid or excessive Euler grid")
@@ -140,11 +155,81 @@ def grid(incident, euler=None):
     return rays, np.arange(ng) * (2 * np.pi / ng)
 
 
-def save_grid(path, theta, rays, rolls):
+def save_grid(path, theta, rays, rolls, *, explicit=False, members=None):
     with path.open("w") as file:
-        print(len(rays), len(theta), len(rolls), file=file)
+        flags = [int(members is not None)] if explicit else []
+        print(len(rays), len(theta), len(rolls), *flags, file=file)
         for array in (rays, np.deg2rad(theta), rolls):
             np.savetxt(file, array, fmt="%.17g")
+
+
+def describe_beams(report, incident, rays, members):
+    """Single incidence has a Jones matrix. Its incoherent mean does not."""
+    angles = np.atleast_2d(incident)[:, :3].astype(float)
+    if len(rays) == 1:
+        report["incident_deg"] = angles[0].tolist()
+    else:
+        report.update(
+            task="weighted-average", incidents_deg=angles.tolist(), weights=rays[:, 3].tolist()
+        )
+    report["keep_members"] = members is not None
+
+
+def check_member_space(work, members, nt, nr):
+    """Reserve the native Jones table, NumPy outputs and per-beam metadata."""
+    dst = Path(members).absolute()
+    if dst.exists() and (not dst.is_dir() or any(dst.iterdir())):
+        raise FileExistsError(f"выберите новый или пустой каталог, {dst} уже занят")
+    while not dst.exists():
+        dst = dst.parent
+    temp = 64 * nt * nr
+    saved = nr * (208 * nt + 16384)
+    if dst.stat().st_dev == work.stat().st_dev:
+        temp += saved
+    if shutil.disk_usage(work).free < temp + (16 << 20) or shutil.disk_usage(dst).free < saved:
+        raise OSError("insufficient free disk space for individual plane-wave fields")
+
+
+def fixed_output(work, report, theta, members):
+    """Use one native LU for an explicit list. Stream each field out to its own folder."""
+    count = report["rays"]
+    if count > 1 and members is None:
+        return None
+    shape = (count, len(theta), 2, 2)
+    if report.get("no_contrast"):
+        fields = np.broadcast_to(np.zeros((), complex), shape)
+    else:
+        path = work / "jones.bin"
+        if path.stat().st_size != np.prod(shape) * 16:
+            raise ArithmeticError("unexpected number of complex amplitudes")
+        fields = np.memmap(path, mode="r", dtype="<c16", shape=shape)
+    if members is not None:
+        from .direct_so3 import mueller
+
+        common = (
+            "method",
+            "device",
+            "bits",
+            "ka",
+            "wavelength_um",
+            "index",
+            "loss",
+            "aspect",
+            "points",
+        )
+        for i, j in enumerate(fields):
+            if not np.isfinite(j).all():
+                raise ArithmeticError("invalid complex amplitude")
+            incident = report["incidents_deg"][i] if count > 1 else report["incident_deg"]
+            info = {k: report[k] for k in common if k in report}
+            info.update(
+                task="fixed",
+                incident_deg=incident,
+                weight=report["weights"][i] if count > 1 else 1.0,
+                theta_count=len(theta),
+            )
+            save(Result(info, theta, mueller(j), j), Path(members) / f"{i:05d}", csv=False)
+    return fields[0].copy() if count == 1 else None
 
 
 def angular(work, L, wavelength, theta, threads):
@@ -238,14 +323,17 @@ def patch_layout(corners, density, padding, edge, split_smooth=False):
     cache = {}
     layouts = []
     total = 0
+    max_width = 0
     for n, b in zip(nv.astype(int), lengths.min(1)):
         if n not in cache:
             beta = 1.0 / np.cosh(edge / n)
             cache[n] = 0.5 * (1.0 - np.arcsin(beta * roots_legendre(n)[0]) / np.arcsin(beta))
         nu = np.maximum(1, np.ceil(density * b * cache[n] + padding)).astype(int)
+        max_width = max(max_width, int(nu.max()))
         layouts.append(" ".join(map(str, [n, *nu])))
         total += int(nu.sum())
-    return corners, total, f"{total} {edge} {int(split_smooth)}\n" + "\n".join(layouts) + "\n"
+    text = f"{total} {edge} {int(split_smooth)}\n" + "\n".join(layouts) + "\n"
+    return corners, total, text, (max_width, int(nv.max()), float(lengths.max()))
 
 
 def solve(
@@ -266,11 +354,13 @@ def solve(
     theta=THETA,
     incident=(54.0, 13.0, 23.0),
     euler=None,
+    members=None,
     density=None,
     padding=1.0,
     edge=6.0,
     split_smooth=False,
     gpu_weights=None,
+    gpu_tile=None,
     verify_gpu=False,
     save_t=None,
     scratch=None,
@@ -302,6 +392,8 @@ def solve(
     if task not in ("analytic-average", "numeric-average", "fixed", "tmatrix"):
         raise ValueError("unknown task")
     harmonic = task in ("analytic-average", "tmatrix")
+    if members is not None and task != "fixed":
+        raise ValueError("individual fields require a list of fixed incident waves")
     if not harmonic and (save_t is not None or order is not None):
         raise ValueError("a direct plane-wave calculation does not use a T-matrix")
     if task == "tmatrix" and not plan and save_t is None:
@@ -321,25 +413,49 @@ def solve(
         q = 2 * len(rays)
     faces = len(mesh.triangles)
     corners = mesh.corners
+    mapped_ok = False
     if density is not None:
-        corners, npnt, layout = patch_layout(corners, density, padding, edge, split_smooth)
+        corners, npnt, layout, dims = patch_layout(corners, density, padding, edge, split_smooth)
+        nu, nv, length = dims
+        mapped_ok = (
+            device == "cuda"
+            and not split_smooth
+            and npnt <= 65535
+            and nu <= 32
+            and nv <= 128
+            and length * max(1.0, abs(complex(index, loss))) <= 128
+        )
         degree = 3
     else:
         npnt = faces * (degree + 1) * (degree + 2) // 2
     if verify_gpu:
         gpu_weights = True
-    if gpu_weights is None:
-        gpu_weights = False
-        if device == "cuda" and density is not None and not split_smooth and npnt >= 256:
-            lengths = np.linalg.norm(corners - np.roll(corners, -1, axis=1), axis=2)
-            gpu_weights = bool(
-                npnt <= 65535
-                and lengths.max() * max(1.0, abs(complex(index, loss))) <= 128
-                and density * lengths.max() + padding <= 128
-                and density * lengths.min(1).max() + padding <= 32
+    if gpu_tile is not None:
+        if (
+            not isinstance(gpu_tile, int)
+            or isinstance(gpu_tile, bool)
+            or not 1 <= gpu_tile <= 65535
+            or device != "cuda"
+            or not harmonic
+            or density is None
+            or split_smooth
+            or gpu_weights is False
+            or verify_gpu
+        ):
+            raise ValueError(
+                "--gpu-tile needs a width in 1..65535, CUDA, mapped GPU quadrature "
+                "and a harmonic solve without verify_gpu"
             )
-    if gpu_weights and (device != "cuda" or density is None or split_smooth):
-        raise ValueError("mapped GPU quadrature needs --device cuda and a variable-order mesh")
+        gpu_weights = True
+        gpu_tile = min(gpu_tile, q)
+    if gpu_weights is None:
+        gpu_weights = mapped_ok and npnt >= 256
+    if gpu_weights and not mapped_ok:
+        raise ValueError(
+            "mapped GPU quadrature requires CUDA, --density, no split, <=65535 sites, "
+            "triangle orders <=32 by 128 and max(1,|m|) k D <=128. "
+            "Subdivide the mesh or disable --gpu-weights and --gpu-tile."
+        )
     resources = estimate(
         npnt,
         q,
@@ -352,7 +468,7 @@ def solve(
         gpu_weights,
         verify_gpu,
     )
-    gpu_waves = bool(gpu_weights and L and check >= 0)
+    gpu_waves = bool(gpu_weights and L and (check >= 0 or gpu_tile))
     if device == "cuda":
         resources["gpu_array_gib"] = max(
             resources["matrix_gib"],
@@ -361,10 +477,25 @@ def solve(
         if gpu_waves:
             pairs = (L + 1) * (L + 2) // 2
             seeds = (72 + 48 * (L + 1) + 8 * pairs) * npnt + 16 * (q + pairs)
-            arrays = (4 * npnt) ** 2 + 8 * npnt * q
-            resources["gpu_array_gib"] = max(
-                resources["gpu_array_gib"], (arrays * (bits // 4) + seeds) / GIB
-            )
+            size = bits // 4
+            n = 4 * npnt
+            if gpu_tile:
+                # The LU, two n-by-width wave panels and q-by-width output
+                # panel coexist. The full T is assembled on the host.
+                arrays = n * n + (2 * n + q) * gpu_tile
+                extra = 4 * (n + 1) + (32 * (n + gpu_tile) if check > 0 else 0)
+                resources["gpu_array_gib"] = max(
+                    n * n * size / GIB + 0.25, (arrays * size + seeds + extra) / GIB
+                )
+            else:
+                arrays = n * n + 2 * n * q
+                resources["gpu_array_gib"] = max(
+                    resources["gpu_array_gib"], (arrays * size + seeds) / GIB
+                )
+    if members is not None:
+        extra = 64 * len(theta) * len(rays) / GIB
+        resources["approx_ram_gib"] += 1.1 * extra
+        resources["temporary_jones_gib"] = extra
     budget = available()
     if memory_gib is not None:
         if not math.isfinite(memory_gib) or memory_gib <= 0:
@@ -381,6 +512,7 @@ def solve(
         keep_t=save_t is not None,
         gpu_weights=gpu_weights,
         gpu_waves=gpu_waves,
+        gpu_tile=gpu_tile,
         task=task,
         device=device,
         threads=threads,
@@ -410,7 +542,7 @@ def solve(
     if not harmonic:
         report.update(rays=len(rays), rolls=len(rolls), orientations=len(rays) * len(rolls))
         if task == "fixed":
-            report["incident_deg"] = list(incident)
+            describe_beams(report, incident, rays, members)
         else:
             report["euler"] = list(euler)
     if plan:
@@ -422,7 +554,7 @@ def solve(
         )
     scratch = Path(scratch or tempfile.gettempdir())
     scratch.mkdir(parents=True, exist_ok=True)
-    needed = resources["temporary_t_gib"] * GIB
+    needed = (resources["temporary_t_gib"] + resources.get("temporary_jones_gib", 0.0)) * GIB
     if save_t is not None:
         save_t = Path(save_t)
         if save_t.exists():
@@ -437,6 +569,8 @@ def solve(
     matrix, jones = None, None
     with tempfile.TemporaryDirectory(prefix="bem-facets-", dir=scratch) as name:
         work = Path(name)
+        if members is not None:
+            check_member_space(work, members, len(theta), len(rays))
         options = [index, loss, wavelength, faces, degree, L, quad, reach, threads, bits, check]
         (work / "options").write_text(" ".join(map(str, options)) + "\n", encoding="ascii")
         np.ascontiguousarray(corners, dtype="<f8").tofile(work / "corners.bin")
@@ -444,10 +578,14 @@ def solve(
             (work / "patches").write_text(layout)
         if gpu_weights:
             (work / "gpu_weights").touch()
+        if gpu_tile:
+            (work / "gpu_tile").write_text(f"{gpu_tile}\n", encoding="ascii")
         if verify_gpu:
             (work / "verify_gpu").touch()
         if not harmonic:
-            save_grid(work / "directions", theta, rays, rolls)
+            save_grid(
+                work / "directions", theta, rays, rolls, explicit=task == "fixed", members=members
+            )
         binary = ROOT / "build" / ("facets_cuda" if device == "cuda" else "facets")
         if index == 1 and loss == 0:
             report.update(no_contrast=True, points=npnt, unknowns=4 * npnt, columns=q, total_s=0.0)
@@ -458,8 +596,6 @@ def solve(
                         file.truncate(16 * q * q)
             if task != "tmatrix":
                 matrix = np.zeros((len(theta), 4, 4))
-            if task == "fixed":
-                jones = np.zeros((len(theta), 2, 2), dtype=complex)
         else:
             if session is not None:
                 session.execute(work)
@@ -481,8 +617,8 @@ def solve(
                 report["so3_s"] = time.monotonic() - before
             elif not harmonic:
                 matrix = np.fromfile(work / "mean.bin", "<f8").reshape(len(theta), 4, 4)
-                if task == "fixed" and (work / "jones.bin").exists():
-                    jones = np.fromfile(work / "jones.bin", "<c16").reshape(len(theta), 2, 2)
+        if task == "fixed":
+            jones = fixed_output(work, report, theta, members)
         if jones is not None:
             forward = np.flatnonzero(theta == 0.0)
             if len(forward):

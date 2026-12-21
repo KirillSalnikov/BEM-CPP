@@ -12,6 +12,8 @@ import shlex
 import subprocess
 import tempfile
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/manual/MANUAL.md"
 
@@ -62,6 +64,22 @@ def main():
                 continue
             out = Path(directory) / cmd[cmd.index("-o") + 1]
             report = json.loads((out / "summary.json").read_text())
+            if "--incident-file" in command and "--keep-members" in command:
+                listing = np.loadtxt(command[command.index("--incident-file") + 1], ndmin=2)
+                weights = listing[:, 3] if listing.shape[1] == 4 else np.ones(len(listing))
+                weights = weights / weights.sum()
+                with np.load(out / "mueller.npz") as f:
+                    mean = f["mueller_um2_per_sr"]
+                restored = np.zeros_like(mean)
+                for i, weight in enumerate(weights):
+                    with np.load(out / "members" / f"{i:05d}" / "mueller.npz") as f:
+                        if (
+                            f["jones_um"].shape != (len(mean), 2, 2)
+                            or not np.isfinite(f["jones_um"]).all()
+                        ):
+                            raise ArithmeticError(f"invalid amplitude for orientation {i}")
+                        restored += weight * f["mueller_um2_per_sr"]
+                np.testing.assert_allclose(mean, restored, rtol=2.0e-11, atol=1.0e-14)
             if report["task"] != "tmatrix":
                 if not (out / "mueller.npz").exists():
                     raise RuntimeError(f"missing result for {cmd}")

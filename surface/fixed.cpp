@@ -35,7 +35,7 @@ void fixed(char** argv) {
     const int rays=grid?int(grid->rays.size()):1;
     // The full orientation grid may involve thousands of beams. Keep one
     // FP32 set of currents for it when the underlying solution is FP32.
-    const bool compact=grid && !grid->single() && std::is_same_v<T,C>;
+    const bool compact=grid && !grid->single() && !grid->explicit_beams && std::is_same_v<T,C>;
     Near tables(mesh,m);
 #ifdef PRISM_CUDA
     constexpr bool host=false;
@@ -47,7 +47,8 @@ void fixed(char** argv) {
     const size_t weights=tables.estimate(near)/(paired?2:1);
     if(plan) {
         const size_t traces=size_t(mesh.n)*24*(8*(compact?sizeof(C):sizeof(Z))*rays+2*sizeof(Probes::Position));
-        const size_t cpu=(host?(low_memory?1:2)*matrix:0)+rhs+traces+weights*(host?1:2)
+        const size_t amplitudes=grid?grid->amplitudes()*sizeof(directions::Jones):0;
+        const size_t cpu=(host?(low_memory?1:2)*matrix:0)+rhs+traces+weights*(host?1:2)+amplitudes
             +(!host && gpu_weights ? (256ULL<<20):0);
         std::cout<<"{\"points\":"<<mesh.n*24<<",\"unknowns\":"<<mesh.n*96
                  <<",\"largest_block\":"<<n<<",\"rays\":"<<rays

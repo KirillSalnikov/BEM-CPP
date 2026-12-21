@@ -32,6 +32,38 @@ f 3 1 4
     return mesh.load_mesh(f, x)
 
 
+def test_mapped_cuda_plan_keeps_modes_when_tiled():
+    body = mesh.load_mesh("prism", 18.0)
+    opts = dict(device="cuda", plan=True, order=34, density=0.78)
+    full = facets.solve(body, **opts).report
+    panel = facets.solve(body, gpu_tile=128, **opts).report
+    for field in ("unknowns", "columns", "order", "points", "gpu_waves", "gpu_weights"):
+        assert panel[field] == full[field]
+    assert panel["gpu_tile"] == 128 and panel["columns"] == 2448
+    assert panel["resources"]["gpu_array_gib"] < full["resources"]["gpu_array_gib"]
+    assert panel["resources"]["temporary_t_gib"] == full["resources"]["temporary_t_gib"]
+    for changes in (
+        dict(device="cpu"),
+        dict(density=None),
+        dict(gpu_weights=False),
+        dict(verify_gpu=True),
+        dict(task="fixed", order=None),
+        dict(gpu_tile=0),
+        dict(gpu_tile=65536),
+        dict(gpu_tile=1.5),
+    ):
+        with pytest.raises(ValueError, match="gpu-tile"):
+            facets.solve(body, **{**opts, "gpu_tile": 128, **changes})
+
+
+def test_gpu_plan_recognizes_unsupported_long_triangles():
+    body = mesh.load_mesh("prism", 70.0)
+    opts = dict(device="cuda", plan=True, order=40, density=0.4)
+    assert not facets.solve(body, **opts).report["gpu_weights"]
+    with pytest.raises(ValueError, match="triangle orders"):
+        facets.solve(body, gpu_tile=256, **opts)
+
+
 def relative(a, b):
     return float(np.max(abs(a - b) / b[:, :1, :1]))
 
