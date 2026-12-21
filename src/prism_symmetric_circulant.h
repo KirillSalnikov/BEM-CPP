@@ -14,6 +14,7 @@ class PrismSymmetricCirculant {
     std::vector<int> cap_dofs_;
     bool fast_=false;
     bool full_fast_=false;
+    bool pair_short_images_=false;
     std::vector<int> vertical_image_,vertical_sign_;
     PrismCirculantInverse* fft_=nullptr;
     const PrismOrbitInverse* local_=nullptr;
@@ -26,7 +27,7 @@ public:
         visitor(coverage_,vertical_image_,vertical_sign_);
     }
     bool prepare_full_fft_symmetry(const MullerP2Mesh& mesh) {
-        full_fast_=false;if(!fast_)return false;
+        full_fast_=false;pair_short_images_=false;if(!fast_)return false;
         bem_tmatrix::D6hOrbit::vertical_image_map(mesh,vertical_image_,vertical_sign_);
         PrismCirculantSymmetry proof(fft_->layout);
         if(!proof.unchanged(vertical_image_,vertical_sign_,-1,0,24,fft_->coupled(0)))return false;
@@ -52,16 +53,24 @@ public:
         }
         fft_->prepare_symmetric_caps(maps);full_fast_=true;return true;
     }
+    void enable_paired_orbit(bool enabled) {
+        if(enabled && (!full_fast_ || !local_ || !local_->has_short_rows()))
+            throw std::invalid_argument("paired orbit needs full symmetry and short rows");
+        pair_short_images_=enabled;
+    }
     void apply_full_fft_symmetry(const Complex* rhs,Complex* result,double blend=.25) {
         if(!full_fast_ || rhs==result || !std::isfinite(blend) || blend<0 || blend>1)
             throw std::invalid_argument("full FFT symmetry arguments");
-        const int n=input_.size();local_->apply(rhs,result);
+        const int n=input_.size();
 #pragma omp parallel for schedule(static)
-        for(int i=0;i<n;++i) {
-            result[i]*=.5*(1-blend*coverage_[i]);
-            input_[vertical_image_[i]]=-double(vertical_sign_[i])*rhs[i];
+        for(int i=0;i<n;++i)input_[vertical_image_[i]]=-double(vertical_sign_[i])*rhs[i];
+        if(pair_short_images_)local_->apply_image_pair(rhs,input_.data(),result,output_.data());
+        else{
+            local_->apply(rhs,result);
+            local_->apply(input_.data(),output_.data());
         }
-        local_->apply(input_.data(),output_.data());
+#pragma omp parallel for schedule(static)
+        for(int i=0;i<n;++i)result[i]*=.5*(1-blend*coverage_[i]);
 #pragma omp parallel for schedule(static)
         for(int i=0;i<n;++i)result[vertical_image_[i]]+=.5*double(vertical_sign_[i])*(1-blend*coverage_[i])*output_[i];
         fft_->apply_fft_part(rhs,output_.data(),-1,true);
@@ -90,7 +99,7 @@ public:
         if(orbit.size()<=0 || fft.layout.system_dofs!=orbit.size() || fft.layout.patches.size()!=26)
             throw std::invalid_argument("symmetric circulant geometry");
         group_.build(orbit);fft_=&fft;local_=&local;const int n=orbit.size();
-        full_fast_=false;
+        full_fast_=false;pair_short_images_=false;
         input_.resize(n);output_.resize(n);coverage_.assign(n,0.);
         for(const auto& patch:fft.layout.patches)for(int d:patch.dof)if(d>=0)
             for(int g=0;g<12;++g)coverage_[group_.image[g][d]]+=1./12;

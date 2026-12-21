@@ -1,0 +1,98 @@
+{
+  "case": {
+    "ka": 80,
+    "ref": 7,
+    "L": 137,
+    "shape": "SciIce hexagonal column",
+    "refractive_index": 1.3116,
+    "vacuum_wavelength_um": 0.532,
+    "height_over_flat_width": 1.6495721976846451,
+    "strict_tolerance": 2e-06
+  },
+  "host": "Ryzen 9 7950X",
+  "gpu": "RTX 3090 Ti",
+  "metric": "total_worker_s per independent phase-coded audit, excluding startup and inter-packet overhead",
+  "measurements": {
+    "streamed": [
+      {
+        "first_column": 29,
+        "columns": 12,
+        "host_iterations_x": 390,
+        "host_iterations_y": 390,
+        "total_worker_s": 773.811861732,
+        "strict_residual_x": 1.0054342883527382e-06,
+        "strict_residual_y": 1.003769309721227e-06,
+        "maximum_relative_column_error": 8.557393916051251e-06
+      },
+      {
+        "first_column": 4691,
+        "columns": 12,
+        "host_iterations_x": 362,
+        "host_iterations_y": 364,
+        "total_worker_s": 712.496228544,
+        "strict_residual_x": 1.0020496081461463e-06,
+        "strict_residual_y": 9.962455130318615e-07,
+        "maximum_relative_column_error": 1.0340508893690928e-05
+      }
+    ],
+    "resident": [
+      {
+        "first_column": 29,
+        "columns": 12,
+        "host_iterations_x": 390,
+        "host_iterations_y": 390,
+        "total_worker_s": 519.429970226,
+        "strict_residual_x": 1.0054956889125835e-06,
+        "strict_residual_y": 1.0037632573959913e-06,
+        "maximum_relative_column_error": 8.557069907816848e-06
+      },
+      {
+        "first_column": 4691,
+        "columns": 12,
+        "host_iterations_x": 362,
+        "host_iterations_y": 363,
+        "total_worker_s": 480.653635811,
+        "strict_residual_x": 1.0021383025918009e-06,
+        "strict_residual_y": 1.0035770565940179e-06,
+        "maximum_relative_column_error": 1.0339681303631252e-05
+      }
+    ],
+    "resident_gpu_orbits": [
+      {
+        "first_column": 29,
+        "columns": 12,
+        "host_iterations_x": 390,
+        "host_iterations_y": 390,
+        "total_worker_s": 351.19915822,
+        "strict_residual_x": 1.0053083044206393e-06,
+        "strict_residual_y": 1.0035904866743223e-06,
+        "maximum_relative_column_error": 8.554674720482219e-06
+      },
+      {
+        "first_column": 4691,
+        "columns": 12,
+        "host_iterations_x": 362,
+        "host_iterations_y": 363,
+        "total_worker_s": 324.328539255,
+        "strict_residual_x": 1.0021124749320546e-06,
+        "strict_residual_y": 1.0035501382743256e-06,
+        "maximum_relative_column_error": 1.0339754142685417e-05
+      }
+    ]
+  },
+  "resident_gpu_orbit_run": {
+    "regular_near_native_error": 2.968992961779766e-13,
+    "compressed_fft_action_error": 0.00010854417048391339,
+    "compressed_fft_wire_error": 9.278154912246869e-09,
+    "gpu_orbit_probe_error": 3.3361425915780136e-07,
+    "gpu_orbit_probe_s": 0.031857908000000004,
+    "gpu_orbit_bytes": 1899144580,
+    "calls": 10093,
+    "action_s": 1810.3383811360327,
+    "stream_bytes_per_action": 0,
+    "paired_production_packets": 84,
+    "first_pair_excluded": true,
+    "observation_interval_s": 7634.236175060272,
+    "mean_wall_seconds_per_packet": 93.10044115927161
+  }
+}

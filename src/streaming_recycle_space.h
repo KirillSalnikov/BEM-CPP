@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -32,11 +33,72 @@ inline double norm(const Complex* x,int n) {
     return std::sqrt(squared<0?0:squared);
 }
 
+inline bool sector_panel32_enabled() {
+    const char* value=std::getenv("BEM_SECTOR_DGKS_PANEL32");
+    if (!value || std::strcmp(value,"0")==0) return false;
+    if (std::strcmp(value,"1")==0) return true;
+    throw std::invalid_argument("BEM_SECTOR_DGKS_PANEL32 must be 0 or 1");
+}
+
+// Classical Gram-Schmidt inside each panel, modified Gram-Schmidt between
+// panels. DGKS retries the projection if the squared norm falls by half.
+// Project one new sector vector on panels of old basis columns. Keeping a
+// small interval of the image in cache avoids a full read/write for each row.
+template<class Column>
+double panel_orthogonalize(Column column,Complex* image,int width,int count,int stride,Complex* coefficients) {
+    constexpr int panel=32;
+    double before=0.,after=0.;
+    #pragma omp simd reduction(+:before)
+    for(int i=0;i<width;++i) before+=std::norm(image[i]);
+    for(int pass=0;pass<2;++pass) {
+        for(int first=0;first<count;first+=panel) {
+            const int rows=std::min(panel,count-first);
+            std::array<double,panel> re{},im{};
+            std::array<decltype(column(0)),panel> pointers{};
+            for(int j=0;j<rows;++j)pointers[j]=column(first+j);
+            constexpr int tile=512;
+            for(int lo=0;lo<width;lo+=tile) {
+                const int hi=std::min(width,lo+tile);
+                for(int j=0;j<rows;++j) {
+                    const auto* v=pointers[j];
+                    double ar=0.,ai=0.;
+                    #pragma omp simd reduction(+:ar,ai)
+                    for(int i=lo;i<hi;++i){
+                        ar+=v[i].real()*image[i].real()+v[i].imag()*image[i].imag();
+                        ai+=v[i].real()*image[i].imag()-v[i].imag()*image[i].real();
+                    }
+                    re[j]+=ar;im[j]+=ai;
+                }
+            }
+            for(int j=0;j<rows;++j)coefficients[(first+j)*stride]+=Complex(re[j],im[j]);
+            for(int lo=0;lo<width;lo+=tile) {
+                const int hi=std::min(width,lo+tile);
+                for(int j=0;j<rows;++j) {
+                    const auto* v=pointers[j];
+                    const double a=re[j],b=im[j];
+                    #pragma omp simd
+                    for(int i=lo;i<hi;++i) {
+                        image[i]=Complex(image[i].real()-(a*v[i].real()-b*v[i].imag()),
+                                         image[i].imag()-(a*v[i].imag()+b*v[i].real()));
+                    }
+                }
+            }
+        }
+        after=0.;
+        #pragma omp simd reduction(+:after)
+        for(int i=0;i<width;++i)after+=std::norm(image[i]);
+        if(after>=.5*before)break;
+    }
+    return std::sqrt(after);
+}
+
 // Modified Gram-Schmidt with the DGKS norm-loss test. Keep the second
 // pass for near-dependent vectors. Each sector has a separate Hessenberg block.
 template<class BasisColumn>
 inline double orthogonalize_sector_columns(BasisColumn column, Complex* image, int width,
                                             int count, int stride, Complex* coefficients) {
+    if(width>=1024 && count>=2 && sector_panel32_enabled())
+        return panel_orthogonalize(column,image,width,count,stride,coefficients);
     double before=0.;
     #pragma omp simd reduction(+:before)
     for(int i=0;i<width;++i)before+=std::norm(image[i]);

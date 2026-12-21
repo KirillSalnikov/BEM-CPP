@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Stream regular spherical-wave RHS through a persistent GPU/FMM operator.
 
-Only two surface solutions reside at once. Completed modal columns are
+Each solver lane holds two surface solutions. Completed modal columns are
 atomic checkpoints. --columns START COUNT permits bounded/chunked builds.
-The full kernel is written as a disk-backed array only after completion.
+The final matrices are assembled in blocks after all columns are available.
 """
 import argparse
 import contextlib
@@ -124,6 +124,8 @@ def main():
     parser.add_argument('--solver-restart-proof',type=Path,help='Physical equivalence and strict-residual validation receipt')
     parser.add_argument('--ntheta',type=int,default=37)
     parser.add_argument('--no-average',action='store_true')
+    parser.add_argument('--no-kernel',action='store_true',
+                        help='Skip the duplicate kernel.npy at final assembly. Keep tmatrix.npy and all column checkpoints.')
     parser.add_argument('--average-backend',choices=['mstm','reference'],default='mstm')
     parser.add_argument('--so3-threads',type=int,default=4)
     parser.add_argument('--so3-precision',choices=['auto','fp32','fp64'],default='auto')
@@ -295,6 +297,8 @@ def main():
         parser.error('--c6-audit-tol must be finite and positive')
     if args.so3_threads<1 or args.order<1 or args.order>256 or args.ref<0 or args.ka<=0 or args.tol<=0 or args.ntheta<2:
         parser.error('invalid order, mesh, wavenumber, tolerance, or angular count')
+    if args.no_kernel and not args.no_average and args.average_backend=='reference':
+        parser.error('reference averaging reads kernel.npy and cannot use --no-kernel')
     if not args.no_average and args.average_backend=='reference' and args.order>8:
         parser.error('the reference SO3 implementation is limited to L<=8; use --average-backend mstm')
     if not args.no_average and args.average_backend=='mstm':
@@ -314,7 +318,7 @@ def main():
         parser.error('angular band must exceed multipole order')
     projection_bytes=count*2*(2*band*band+10)*16 if args.projection_method=='dense' else 0
     kernel_bytes=count*count*16
-    estimated_disk=projection_bytes+3*kernel_bytes
+    estimated_disk=projection_bytes+(2 if args.no_kernel else 3)*kernel_bytes
     if estimated_disk>0.8*shutil.disk_usage(out).free:
         raise RuntimeError(f'T/projection storage needs about {estimated_disk/2**30:.1f} GiB; insufficient free disk space')
     z,w=np.polynomial.legendre.leggauss(band)
@@ -336,7 +340,7 @@ def main():
         directions.tofile(out/'directions.bin')
     geometry=str(args.obj.resolve()) if args.obj else args.shape
     binary=args.worker_binary.resolve() if args.worker_binary else ROOT/'bin/muller_tmatrix_fmm_server'
-    fingerprint={k:v for k,v in vars(args).items() if k not in ('out','columns','column_indices','max_pairs_this_run','fast_mlfma','ntheta','no_average','obj','plane_only','operator_cache_prefix','average_backend','so3_threads','so3_precision','worker_binary','seed_from','solver_restart_from','solver_restart_proof')}
+    fingerprint={k:v for k,v in vars(args).items() if k not in ('out','columns','column_indices','max_pairs_this_run','fast_mlfma','ntheta','no_average','no_kernel','obj','plane_only','operator_cache_prefix','average_backend','so3_threads','so3_precision','worker_binary','seed_from','solver_restart_from','solver_restart_proof')}
     fingerprint.pop('particle');fingerprint.pop('particle_file');fingerprint.pop('particle_symmetry')
     if not args.obj_symmetry:fingerprint.pop('obj_symmetry')
     if not args.plane_only:fingerprint.pop('plane_euler')
@@ -407,6 +411,11 @@ def main():
                 code.update(Path(__file__).with_name(name).read_bytes())
         if rank_plan or os.environ.get('BEM_TMATRIX_FFT_PINNED_BUDGET_MIB','0')!='0':
             code.update(Path(__file__).with_name('bounded_spectral_storage.py').read_bytes())
+        if os.environ.get('BEM_TMATRIX_FFT_KEEP_DEVICE')=='1':
+            for name in ('packed_current_csr.py','packed_current_csr_kernel.py','prism_fft_rotation.py'):
+                code.update(Path(__file__).with_name(name).read_bytes())
+        if os.environ.get('BEM_TMATRIX_FFT_TENSOR','none')!='none':
+            code.update(Path(__file__).with_name('spectral_tensor_panels.py').read_bytes())
         fingerprint['compressed_fft_code_digest']=code.hexdigest()
     if os.environ.get('BEM_TMATRIX_RITZ_PRIOR'):
         prior=Path(os.environ['BEM_TMATRIX_RITZ_PRIOR']).resolve()
@@ -676,7 +685,10 @@ def main():
                 except (FileNotFoundError,ConnectionRefusedError):
                     if process.poll() is not None:
                         raise RuntimeError('FMM worker startup failed; inspect worker.log')
-                    if time.monotonic()-startup>600:
+                    # Resident panels are uploaded only after the two full
+                    # reference actions have been compared and FMM released.
+                    timeout = 1800 if os.environ.get('BEM_TMATRIX_FFT_KEEP_DEVICE')=='1' else 600
+                    if time.monotonic()-startup>timeout:
                         raise RuntimeError('FMM worker startup timed out')
                     time.sleep(.05)
             hello=receive_message(connection)
@@ -741,6 +753,10 @@ def main():
                 raise RuntimeError('unsupported worker batch capacity')
             while tasks or inflight:
                 if not inflight:
+                    # Drain every submitted lane before closing the socket.
+                    if (out/'pause_at_checkpoint').exists():
+                        print('Pausing at requested packet boundary',flush=True)
+                        break
                     if args.max_pairs_this_run is not None and len(timings)>=args.max_pairs_this_run:
                         break
                     batch=[]
@@ -915,7 +931,8 @@ def main():
     phase=np.array([1j**(l-p) for p,l,m in modal_list])
     if complete:
         from tmatrix_final_assembly import assemble
-        validation,power,extinction=assemble(out,column_dir,phase,args.ka,check_basis,observed_fields)
+        validation,power,extinction=assemble(out,column_dir,phase,args.ka,check_basis,observed_fields,
+                                            write_kernel=not args.no_kernel)
         print(f'new-direction field error vs direct FMM: {validation:.3e}',flush=True)
     column_physics=[]
     t=np.load(out/'tmatrix.npy',mmap_mode='r') if complete else None
@@ -1004,6 +1021,7 @@ def main():
             'tight_attempts_this_run':sum(t['requested_tolerance']==args.adaptive_tight_tol for t in timings),
             'retries_recorded':len(list(adaptive_dir.glob('*.json')))}
     if complete:
+        report['kernel_written']=not args.no_kernel
         report['scattering_cross_section']=float(2*np.pi/args.ka**2*power)
         report['extinction_cross_section']=float(2*np.pi/args.ka**2*extinction)
         if not args.no_average:

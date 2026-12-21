@@ -1,3 +1,4 @@
+#include <cuda_runtime_api.h>
 // Persistent matrix-free BEM worker. A private Unix socket carries two
 // incident E/H fields at a time; stdout remains available for solver logs.
 #include "gpu_select.h"
@@ -18,11 +19,13 @@
 #include "sector_recycle_rebudget.h"
 #include "prism_vertical_inverse.h"
 #include "prism_symmetric_circulant.h"
+#include "prism_orbit_rows_gpu.h"
 #include "muller_fmm_cpu.h"
 #include "host_cpu_checker_config.h"
 #include "planar_preconditioner_config.h"
 #include "planar_prism_kernels.h"
 #include "host_hybrid_scheduler.h"
+#include <mutex>
 #include "host_thread_affinity.h"
 #include "coarse_image_experiment.h"
 #include "physical_ritz_prior.h"
@@ -76,8 +79,10 @@ double seconds(Clock::time_point begin) {
     return std::chrono::duration<double>(Clock::now()-begin).count();
 }
 double relative_residual(MullerFmmOperator& op,const std::vector<Complex>& x,
-                         const std::vector<Complex>& b) {
-    std::vector<Complex> product(x.size()); op.matvec_strict(x.data(),product.data());
+                         const std::vector<Complex>& b,RegularNearAction* full=nullptr) {
+    std::vector<Complex> product(x.size());
+    if (full) full->apply(op,x.data(),product.data());
+    else op.matvec_strict(x.data(),product.data());
     double numerator=0,denominator=0;
     for(size_t i=0;i<x.size();++i) {
         numerator+=std::norm(product[i]-b[i]); denominator+=std::norm(b[i]);
@@ -341,6 +346,26 @@ int main(int argc,char** argv) try {
         const bool prepared=symmetric_circulant.prepare_full_fft_symmetry(op.mesh);
         circulant_seconds+=seconds(before);
         std::printf("[circulant] native_full_D6h=%d setup_s=%.3f GPU_MiB=%.3f\n",int(prepared),seconds(before),circulant.storage_bytes()/1048576.);
+    }
+    const bool paired_orbit=bem_env_flag_enabled("BEM_TMATRIX_ORBIT_PACKET");
+    if(paired_orbit) {
+        if(!symmetric_circulant.full_fft_symmetry() || !orbit_inverse.has_short_rows() ||
+           resident_requested || gpu_batch2)
+            throw std::invalid_argument("paired orbit needs full D6h symmetry, short rows and single host packets");
+        const int n=op.system_dofs;
+        std::vector<Complex> x(n),reference(n),candidate(n);
+        for(int i=0;i<n;++i)x[i]=Complex(std::sin(.021*i),std::cos(.031*i));
+        symmetric_circulant.apply_full_fft_symmetry(x.data(),reference.data(),circ_blend);
+        symmetric_circulant.enable_paired_orbit(true);
+        symmetric_circulant.apply_full_fft_symmetry(x.data(),candidate.data(),circ_blend);
+        double diff=0,power=0;
+        for(int i=0;i<n;++i) {
+            diff+=std::norm(reference[i]-candidate[i]);
+            power+=std::norm(reference[i]);
+        }
+        const double drift=std::sqrt(diff/std::max(power,1.e-300));
+        std::printf("[orbit] paired image error %.3e\n",drift);
+        if(!std::isfinite(drift)||drift>2.e-12)throw std::runtime_error("paired orbit audit failed");
     }
     if(planar_config.analytic) {
         if(!symmetric_circulant.full_fft_symmetry())throw std::runtime_error("planar inverse requires full native D6h FFT");
@@ -644,11 +669,18 @@ int main(int argc,char** argv) try {
     std::unique_ptr<RegularNearAction> regular_near;
     const char* split_path=std::getenv("BEM_TMATRIX_REGULAR_NEAR_SOCKET");
     const char* full_path=std::getenv("BEM_TMATRIX_FULL_STRICT_SOCKET");
+    const bool resident_fft=bem_env_flag_enabled("BEM_TMATRIX_FFT_KEEP_DEVICE");
+    const bool paired_external=resident_fft && hybrid_requested;
+    std::mutex external_strict_transaction;
+    if(paired_external && (cpu_requested || !full_path || !*full_path ||
+                           cpu_fft_mode!="0" || merge_lane_recycle || sector_budget_packets))
+        throw std::invalid_argument("paired resident FFT requires a full external CPU checker, "
+            "BEM_TMATRIX_CPU_STRICT=0, BEM_CIRCULANT_CPU_FFT=0 and fixed independent recycle spaces");
     if(split_path && full_path)throw std::invalid_argument("select one external strict action");
     if(const char* path=full_path?full_path:split_path) {
         if(shape!="prism" || !d6h_mesh || ref!=7 || ka!=80. || ri!=Complex(1.3116,0.) ||
            std::abs(prism_aspect-1.6495721976846451)>1e-12 || duffy_order!=6 ||
-           !sector_solver || hybrid_requested || device_solver || resident_requested || gpu_batch2 ||
+           !sector_solver || (hybrid_requested && !paired_external) || device_solver || resident_requested || gpu_batch2 ||
            op.gpu_operator_assembly || op.use_pfft || op.prism_fft_exterior || !op.banded_fmm ||
            op.fmm_near_radius!=3 || op.fmm_exterior.tree.max_level!=6 || op.fmm_interior.tree.max_level!=6 ||
            !op.fmm_exterior.p2p_enabled || !op.fmm_interior.p2p_enabled ||
@@ -668,10 +700,20 @@ int main(int argc,char** argv) try {
     double external_fft_error=0,external_fft_setup_s=0;
     double checker_baseline_s=0,checker_candidate_s=0,checker_difference=0;
     double external_fft_wire_error=0;
+    // Once the independent complete FP64 action has passed its full-vector
+    // audit, only the external FFT and the audited CPU action can be used.
+    if(bem_env_flag_enabled("BEM_TMATRIX_GPU_ORBIT_ROWS") && !resident_fft)
+        throw std::invalid_argument("GPU orbit rows require BEM_TMATRIX_FFT_KEEP_DEVICE=1");
+    const int audited_depth=op.fmm_exterior.tree.max_level;
+    const int audited_p=op.fmm_exterior.p, audited_pi=op.fmm_interior.p;
+    if(resident_fft && (!regular_near || !regular_near->complete || native_y_steps ||
+       !std::getenv("BEM_TMATRIX_COMPRESSED_FFT_SOCKET") || !sector_solver ||
+       device_solver || resident_requested || gpu_batch2 || fft_inner || resident_composite || ritz_correction))
+        throw std::invalid_argument("resident FFT requires the full CPU checker and compatible host sectors");
     if(const char* path=std::getenv("BEM_TMATRIX_COMPRESSED_FFT_SOCKET")) {
-        if(shape!="prism" || !d6h_mesh || !sector_solver || hybrid_requested ||
+        if(shape!="prism" || !d6h_mesh || !sector_solver || (hybrid_requested && !paired_external) ||
            device_solver || resident_requested || gpu_batch2 || fft_inner)
-            throw std::invalid_argument("compressed FFT requires the host D6h sector solver without hybrid/device/nested modes");
+            throw std::invalid_argument("compressed FFT requires the host D6h sectors; hybrid execution requires an audited resident FFT");
         const auto begin=Clock::now();const int count=op.system_dofs;
         std::vector<Complex> probe(count),reference(count),actual(count);
         for(int i=0;i<count;++i)probe[i]=Complex(std::sin(.021*i),std::cos(.031*i));
@@ -706,6 +748,32 @@ int main(int argc,char** argv) try {
                 throw std::runtime_error("checker optimization changed accurate action");
         }else op.matvec_strict(probe.data(),reference.data());
         if(regular_near)regular_near->audit(op,probe,reference);
+        if(resident_fft){
+            // Preserve mass quadrature, correction, RHS, radiation and inverse.
+            // No later branches in this mode may dispatch a native FMM apply.
+            size_t free_before=0,free_after=0,total=0;
+            if(cudaDeviceSynchronize()!=cudaSuccess || cudaMemGetInfo(&free_before,&total)!=cudaSuccess)
+                throw std::runtime_error("cannot synchronize audited FMM");
+            for(auto* engine:{&op.fmm_exterior,&op.fmm_interior,&op.fmm_exterior_coarse,
+                    &op.fmm_interior_coarse,&op.fmm_exterior_middle,&op.fmm_interior_middle})
+                if(engine->initialized){
+                    engine->cleanup();
+                    // The negotiated full checker owns its own geometry. The
+                    // surface quadrature and the host corrections stay in op.
+                    engine->tree = Octree{};
+                    decltype(engine->transfer_cache){}.swap(engine->transfer_cache);
+                    decltype(engine->m2l_batches){}.swap(engine->m2l_batches);
+                    decltype(engine->m2m_data){}.swap(engine->m2m_data);
+                    decltype(engine->l2l_data){}.swap(engine->l2l_data);
+                    decltype(engine->p2p_offsets){}.swap(engine->p2p_offsets);
+                    decltype(engine->p2p_indices){}.swap(engine->p2p_indices);
+                }
+            if(cudaDeviceSynchronize()!=cudaSuccess || cudaMemGetInfo(&free_after,&total)!=cudaSuccess)
+                throw std::runtime_error("cannot retire audited FMM");
+            std::printf("[FFT resident] FMM retired after FP64 comparison, released %.1f MiB, free %.1f MiB\n",
+                  (double(free_after)-double(free_before))/1048576.,free_after/1048576.);
+            std::fflush(stdout);
+        }
         external_fft.reset(new ExternalFFTAction(path,count,ref,ka,ri,prism_aspect,7,duffy_order));
         external_fft->apply(probe.data(),actual.data());
         long double numerator=0,denominator=0;
@@ -727,6 +795,39 @@ int main(int argc,char** argv) try {
         }
         external_fft_setup_s=seconds(begin);
         std::printf("[compressed FFT] original-checker error=%.3e setup/audit=%.3fs\n",external_fft_error,external_fft_setup_s);
+    }
+    // The compressed complex FP32 inverse acts only on Arnoldi directions.
+    // Residual replacements and the final right-preconditioner application
+    // use the host double-precision orbit and the original physical operator.
+    std::unique_ptr<PrismOrbitRowsGPU> gpu_rows;
+    double device_pc_error=0,device_pc_seconds=0;
+    if(bem_env_flag_enabled("BEM_TMATRIX_GPU_ORBIT_ROWS")) {
+        if(!resident_fft || !symmetric_circulant.full_fft_symmetry() || !orbit_inverse.has_short_rows() ||
+           ritz_correction || gpu_batch2 || cpu_fft_enabled)
+            throw std::invalid_argument("device orbit needs resident external FFT and D6h short rows");
+        gpu_rows.reset(new PrismOrbitRowsGPU);
+        symmetric_circulant.visit_full_symmetry_layout([&](const std::vector<double>& coverage,
+            const std::vector<int>& image,const std::vector<int>& sign){
+            gpu_rows->build(orbit_inverse,coverage,image,sign,circ_blend,&circulant);
+        });
+        const int n=op.system_dofs;
+        std::vector<Complex> input(n),reference(n),candidate(n);
+        for(int p=0;p<2;p++) {
+            for(int i=0;i<n;i++)input[i]=Complex(std::sin((p?.719:.021)*i),std::cos((p?.867:.031)*i));
+            perform_inverse(input.data(),reference.data());
+            auto t=Clock::now();
+            gpu_rows->apply(input.data(),candidate.data());
+            device_pc_seconds+=.5*seconds(t);
+            double diff=0,power=0;
+            for(int i=0;i<n;i++){
+                diff+=std::norm(reference[i]-candidate[i]);power+=std::norm(reference[i]);
+            }
+            const double drift=std::sqrt(diff/std::max(power,1.e-300));
+            if(!std::isfinite(drift)||drift>2.e-6)throw std::runtime_error("device orbit audit failed");
+            device_pc_error=std::max(device_pc_error,drift);
+        }
+        std::printf("[GPU orbit] memory_MiB=%.2f error=%.3e seconds=%.6f\n",gpu_rows->bytes()/1048576.,device_pc_error,device_pc_seconds);
+        std::fflush(stdout);
     }
     if(regular_near && !external_fft){
         std::vector<Complex> probe(op.system_dofs),reference(op.system_dofs);
@@ -774,6 +875,7 @@ int main(int argc,char** argv) try {
          <<",\"hybrid_merge_recycle\":"<<(merge_lane_recycle?"true":"false")
          <<",\"hybrid_gpu_batch2\":"<<(gpu_batch2?"true":"false")
          <<",\"hybrid_gpu_batch_wait_us\":"<<(gpu_batch2?gpu_pair_wait:0)
+         <<",\"paired_external_fft\":"<<(paired_external?"true":"false")
          <<",\"hybrid_cpu_check_budget\":"<<cpu_check_budget
          <<",\"profile_first_batch\":"<<(profile_first_batch?"true":"false")
          <<",\"per_packet_tolerance\":true"
@@ -815,6 +917,11 @@ int main(int argc,char** argv) try {
          <<",\"physical_ritz_image_strict_actions\":"<<ritz_image_strict_actions
          <<",\"physical_ritz_image_model_bytes\":"<<ritz_image_model_bytes
          <<",\"resident_composite\":"<<(resident_composite?"true":"false")
+         <<",\"gpu_orbit_probe_error\":"<<device_pc_error<<",\"gpu_orbit_probe_s\":"<<device_pc_seconds
+         <<",\"gpu_orbit_bytes\":"<<(gpu_rows?gpu_rows->bytes():0)
+         <<",\"device_fft_after_audit\":"<<(resident_fft?"true":"false")
+         <<",\"paired_orbit\":"<<(paired_orbit?"true":"false")
+         <<",\"sector_dgks_panel32\":"<<(bem_streaming::sector_panel32_enabled()?"true":"false")
          <<",\"compressed_fft\":"<<(external_fft?"true":"false")
          <<",\"compressed_fft_setup_s\":"<<external_fft_setup_s
          <<",\"compressed_fft_action_error\":"<<external_fft_error
@@ -855,9 +962,9 @@ int main(int argc,char** argv) try {
          <<",\"operator_backend\":\""<<op.backend_name()<<"\""
          <<",\"fmm_max_leaf\":"<<max_leaf<<",\"mbj_nodes\":"<<mbj_nodes
          <<",\"multilevel_fmm\":"<<(multilevel && std::strcmp(multilevel,"0")!=0?"true":"false")
-         <<",\"fmm_depth\":"<<op.fmm_exterior.tree.max_level
-         <<",\"fmm_order_exterior\":"<<op.fmm_exterior.p
-         <<",\"fmm_order_interior\":"<<op.fmm_interior.p
+         <<",\"fmm_depth\":"<<audited_depth
+         <<",\"fmm_order_exterior\":"<<audited_p
+         <<",\"fmm_order_interior\":"<<audited_pi
          <<",\"near_field_fp32\":"<<(op.fmm_near_fp32 ? "true" : "false")
          <<",\"dense_matrix_formed\":false,\"resident_solution_columns\":"<<(hybrid_requested?4:2)<<"}";
     message(client,hello.str()); transfer(client,positions.data(),positions.size()*sizeof(double),true);
@@ -918,7 +1025,7 @@ int main(int argc,char** argv) try {
     };
     const auto solve_packet=[&](Packet& packet,int lane,bem_streaming::HybridScheduler* scheduler,
                                bem_streaming::SectorRecycleSpace* active_recycle) {
-        const uint64_t external_before=external_fft?external_fft->calls():0;
+        packet.external_fft_calls=0;
         const double tol=packet.tolerance;
         auto& rhs=packet.rhs;auto& solution=packet.solution;auto& result=packet.result;auto& warm=packet.warm;
         const int32_t operation=packet.operation;
@@ -946,7 +1053,12 @@ int main(int argc,char** argv) try {
                 solution[0].data(),solution[1].data(),restart,tol,maxiter,true);
         } else {
             const bem_streaming::Action action=[&](const Complex* x,Complex* y){
-                if(external_fft){external_fft->apply(x,y);return;}
+                if(external_fft) {
+                    const auto on_owner=[&]{external_fft->apply(x,y);};
+                    if(scheduler)scheduler->gpu(lane,on_owner);else on_owner();
+                    ++packet.external_fft_calls;
+                    return;
+                }
                 if(scheduler && gpu_batch2)scheduler->gpu_pairable(lane,1,x,y,[&]{op.matvec(x,y);},
                     [&](const void* a,void* b,const void* c,void* d){
                         op.matvec_batch2(static_cast<const Complex*>(a),static_cast<const Complex*>(c),
@@ -954,7 +1066,16 @@ int main(int argc,char** argv) try {
                 else if(scheduler)scheduler->gpu(lane,[&]{op.matvec(x,y);});else op.matvec(x,y);
             };
             const bem_streaming::Action strict=[&](const Complex* x,Complex* y){
-                if(regular_near){regular_near->apply(op,x,y);return;}
+                if(regular_near) {
+                    // The lane keeps x and y alive until the synchronous check
+                    // returns. Both scheduler paths use the same audited service.
+                    const auto checked=[&]{
+                        std::lock_guard<std::mutex> serial(external_strict_transaction);
+                        regular_near->apply(op,x,y);
+                    };
+                    if(scheduler)scheduler->strict(lane,checked,checked);else checked();
+                    return;
+                }
                 if(!scheduler){op.matvec_strict(x,y);return;}
                 // The CPU task owns the exact candidate being checked. The
                 // owning solver cannot advance until its original gate returns.
@@ -983,6 +1104,21 @@ int main(int argc,char** argv) try {
                 if(scheduler)scheduler->gpu(lane,[&]{resident_composite->apply(a,b,circ_blend);});
                 else resident_composite->apply(a,b,circ_blend);
             };
+            std::vector<Complex> preimage,current,field;
+            if(gpu_rows) {
+                preimage.resize(n);current.resize(n);field.resize(n);
+                encoded_action=[&](const Complex* a,Complex* b){
+                    ++packet.resident_action_calls;
+                    symmetry_sectors.decode(a,preimage.data(),true);
+                    const auto on_owner=[&]{
+                        gpu_rows->apply(preimage.data(),current.data());
+                        external_fft->apply(current.data(),field.data());
+                    };
+                    if(scheduler)scheduler->gpu(lane,on_owner);else on_owner();
+                    ++packet.external_fft_calls;
+                    symmetry_sectors.encode(field.data(),b,true);
+                };
+            }
             std::vector<Complex> checked_current,checked_image;
             bem_streaming::Action x_strict=strict;
             if(near_warm_steps && operation==3)x_strict=[&](const Complex* current,Complex* image) {
@@ -991,11 +1127,11 @@ int main(int argc,char** argv) try {
                 checked_image.assign(image,image+n);
             };
             bem_streaming::Action first_replacement;
-            if(operation==3 && external_fft && !scheduler && op.fmm_near_fp32 &&
+            if(operation==3 && external_fft && (!scheduler || paired_external) && op.fmm_near_fp32 &&
                bem_env_flag_enabled("BEM_SECTOR_NATIVE_FIRST_REPLACEMENT"))
                 first_replacement=[&](const Complex* current,Complex* image){
                     const auto before=Clock::now();
-                    op.matvec(current,image);
+                    if(resident_fft)strict(current,image);else op.matvec(current,image);
                     packet.replacement_seconds+=seconds(before);
                     ++packet.replacement_calls;
                 };
@@ -1060,7 +1196,6 @@ int main(int argc,char** argv) try {
             result.final_residual_x=x.residual;result.final_residual_y=y.residual;
             result.converged_x=x.residual<=tol;result.converged_y=y.residual<=tol;
         }
-        packet.external_fft_calls=external_fft?external_fft->calls()-external_before:0;
     };
     const auto record_budget=[&](const Packet& packet){
         if(sector_budget && packet.operation==3)
@@ -1101,8 +1236,8 @@ int main(int argc,char** argv) try {
             (packet.hybrid_stats.cpu_checks && std::max(result.final_residual_x,result.final_residual_y)>.9*tol);
         // In strict refinement mode the final solver residual already comes
         // from a complete FP64 operator action, not the Arnoldi estimate.
-        const double rx=independent_check ? relative_residual(op,solution[0],rhs[0]) : result.final_residual_x;
-        const double ry=independent_check ? relative_residual(op,solution[1],rhs[1]) : result.final_residual_y;
+        const double rx=independent_check ? relative_residual(op,solution[0],rhs[0],resident_fft?regular_near.get():nullptr) : result.final_residual_x;
+        const double ry=independent_check ? relative_residual(op,solution[1],rhs[1],resident_fft?regular_near.get():nullptr) : result.final_residual_y;
         const double check_seconds=seconds(check_start);
         const auto farfield_start=Clock::now();
         std::vector<Complex> far_x,far_y;
@@ -1223,14 +1358,24 @@ int main(int argc,char** argv) try {
                 receive_packet(*packet,kind);packet->hybrid=true;
             }
             bem_cpu::configure_threads(gpu_threads,"BEM_CPU_GPU_AFFINITY");
-            *lane_recycle[0]=sector_recycle;
+            if(paired_external) {
+                // Keep at most two generations of large sector bases alive.
+                // Lane 1 takes its snapshot while lane 0 waits at its first gate.
+                *lane_recycle[0]=std::move(sector_recycle);
+                *lane_recycle[1]=bem_streaming::SectorRecycleSpace(
+                    symmetry_sectors.offsets,sector_recycle_capacity,sector_recycle_mask);
+            } else *lane_recycle[0]=sector_recycle;
             const bool capture=profile_first_batch && !profile_batch_finished;
             if(capture && cudaProfilerStart()!=cudaSuccess)throw std::runtime_error("cannot start CUDA batch capture");
             bem_streaming::HybridScheduler scheduler(gpu_batch2?gpu_pair_wait:0,cpu_check_budget);const auto before=Clock::now();
             scheduler.run([&]{solve_packet(first,0,&scheduler,lane_recycle[0].get());},
                           [&]{solve_packet(second,1,&scheduler,lane_recycle[1].get());},true,
                           [&]{*lane_recycle[1]=*lane_recycle[0];});
-            sector_recycle=*lane_recycle[1];
+            if(paired_external) {
+                sector_recycle=std::move(*lane_recycle[1]);
+                *lane_recycle[0]=bem_streaming::SectorRecycleSpace(
+                    symmetry_sectors.offsets,sector_recycle_capacity,sector_recycle_mask);
+            } else sector_recycle=*lane_recycle[1];
             if(merge_lane_recycle){
                 const auto merge_start=Clock::now();
                 const int added=sector_recycle.merge_from(*lane_recycle[0]);

@@ -4,6 +4,7 @@
 #include <exception>
 #include <memory>
 #include "prism_sparse_inverse.h"
+#include "fused_orbit.h"
 struct MullerFmmOperator;
 
 // An additive block inverse on orbits of local patches. Each seed patch is
@@ -251,6 +252,55 @@ public:
             }
             for(int g=0;g<12;++g)for(int i=0;i<core;++i)
                 result[b.images[g*d+i]]+=b.weight[i]*double(b.signs[g*d+i])*solved[i][g];
+        }
+    }
+    // Two vertical images share the coefficients of each orbit. Signed
+    // permutations and stabilizer weights stay outside the dot products.
+    // Expose an immutable snapshot during a synchronous device upload. Core
+    // rows write disjoint output orbits. Halo indices gather input only.
+    template<class Visitor> void visit_short_rows(Visitor visit) const {
+        if(!has_short_rows())throw std::invalid_argument("compressed orbit rows missing");
+        for(const auto& b:blocks_)visit(b.images,b.signs,b.short_rows,b.row_scale,b.weight);
+    }
+    bool has_short_rows() const {
+        return !blocks_.empty() && std::all_of(blocks_.begin(),blocks_.end(),[](const Block& b) {
+            const size_t d=b.images.size()/12;
+            return b.images.size()==12*d && b.signs.size()==12*d && b.weight.size()%4==0
+                && !b.weight.empty() && b.weight.size()<=d && b.pivots.empty()
+                && b.short_rows.size()==d*b.weight.size() && b.row_scale.size()==b.weight.size();
+        });
+    }
+    void apply_image_pair(const Complex* a,const Complex* b,Complex* x,Complex* y) const {
+        if(!n_ || a==x || a==y || b==x || b==y || x==y || !has_short_rows())
+            throw std::invalid_argument("paired short-row inverse arguments");
+        using bem_fused_orbit::Lanes;
+        std::fill(x,x+n_,Complex(0));
+        std::fill(y,y+n_,Complex(0));
+        #pragma omp parallel
+        {
+            std::vector<Lanes> input,solved;
+            #pragma omp for schedule(static)
+            for(size_t k=0;k<blocks_.size();k++) {
+                const auto& block=blocks_[k];
+                const int d=block.images.size()/12, core=block.weight.size();
+                input.resize(d);
+                solved.resize(core);
+                for(int j=0;j<d;j++)for(int g=0;g<12;g++){
+                    const int col=block.images[g*d+j];
+                    const double sign=(g<6?1:-1)*block.signs[g*d+j];
+                    input[j].r[g]=sign*a[col].real();
+                    input[j].i[g]=sign*a[col].imag();
+                    input[j].r[g+12]=sign*b[col].real();
+                    input[j].i[g+12]=sign*b[col].imag();
+                }
+                bem_fused_orbit::solve(block.short_rows.data(),block.row_scale.data(),core,d,input.data(),solved.data());
+                for(int g=0;g<12;g++)for(int i=0;i<core;i++) {
+                    const int j=block.images[g*d+i];
+                    const double w=block.weight[i]*block.signs[g*d+i];
+                    x[j]+=w*Complex(solved[i].r[g],solved[i].i[g]);
+                    y[j]+=w*Complex(solved[i].r[g+12],solved[i].i[g+12]);
+                }
+            }
         }
     }
     void apply_adjoint(const Complex* rhs,Complex* result)const {

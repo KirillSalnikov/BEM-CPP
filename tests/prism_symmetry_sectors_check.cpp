@@ -57,6 +57,21 @@ int main()try {
         require(packed.storage_bytes()==PrismOrbitInverse::estimated_storage_bytes(maps,n,7,5,bits),
                 "compact orbit memory estimate");
         packed.apply(x.data(),d.data());
+        if(bits==16) {
+            require(packed.has_short_rows(),"missing 16-bit paired rows");
+            Vector f(n),f_pair(n),g_pair(n);
+            packed.apply(b.data(),f.data());
+            packed.apply_image_pair(x.data(),b.data(),f_pair.data(),g_pair.data());
+            double defect=std::max(error(f_pair,d),error(g_pair,f));
+            std::printf("ref=%d paired_defect=%.3e\n",ref,defect);
+            require(defect<5.e-14,"paired inverse defect");
+            bool rejected=false;
+            try { packed.apply_image_pair(x.data(),b.data(),x.data(),g_pair.data()); }
+            catch(const std::invalid_argument&) { rejected=true; }
+            require(rejected,"paired orbit alias");
+        } else {
+            require(!packed.has_short_rows(),"32-bit block passed 16-bit gate");
+        }
         require(error(d,a)<(bits==16?1e-3:1e-7),"compact orbit row precision");
         packed.apply_adjoint(b.data(),c.data());
         lhs=0;rhs=0;

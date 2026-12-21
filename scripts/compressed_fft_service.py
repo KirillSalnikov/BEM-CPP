@@ -127,6 +127,19 @@ def load_operator(case):
         packed_meta=json.loads((cpu.packed_local_directory/'metadata.json').read_text())
         if packed_meta['source_geometry']!=cpu.geometry.meta:raise ValueError('Packed correction geometry mismatch')
     else:cpu.load_correction()
+    keep_device = os.environ.get('BEM_TMATRIX_FFT_KEEP_DEVICE', '0')
+    if keep_device not in ('0', '1'):
+        raise ValueError('BEM_TMATRIX_FFT_KEEP_DEVICE must be 0 or 1')
+    tensor = os.environ.get('BEM_TMATRIX_FFT_TENSOR', 'none')
+    if tensor not in ('none', 'tf32', 'split'):
+        raise ValueError('BEM_TMATRIX_FFT_TENSOR must be none, tf32 or split')
+    if tensor != 'none':
+        if keep_device != '1' or os.environ.get('BEM_TMATRIX_FFT_WIDE_PANELS') not in ('both', 'factors'):
+            raise ValueError('tensor products require resident wide factor panels')
+        if torch.cuda.get_device_capability()[0] < 8:
+            raise ValueError('tensor FFT panels require compute capability 8.0 or newer')
+    if keep_device == '1' and local_storage == 'host_packed':
+        local_storage = 'packed'
     options={}
     if 'spectral_budget_MiB' in config:
         options.update(spectral_budget_bytes=int(config['spectral_budget_MiB']*1024**2),
@@ -215,15 +228,41 @@ def load_operator(case):
     if budget<0:
         raise ValueError('Invalid pinned coefficient budget')
     result.pinned_coefficient_bytes=0
+    result.resident_uploaded_bytes=0
+    if keep_device == '1' and (lossless=='1' or protected_rank is not None):
+        raise ValueError('resident FFT cannot use streaming transfer codecs')
     for group in result.groups:
         block=group.get('streamed')
         if block is not None and block.transfer_bytes<=budget:
             block.pin_coefficients()
+            if keep_device == '1':
+                moved = block.keep_on_device()
+                budget -= moved
+                result.bytes += moved
+                result.resident_uploaded_bytes += moved
+                result.stream_transfer_bytes -= moved
+                # PyTorch otherwise keeps the staging buffers pinned for the
+                # entire solve. No nonblocking copy from them remains pending.
+                empty_pinned_cache = getattr(torch._C, '_host_emptyCache', None)
+                if empty_pinned_cache is not None:
+                    empty_pinned_cache()
+                continue
             budget-=block.transfer_bytes
             result.pinned_bytes+=block.transfer_bytes
             result.pinned_coefficient_bytes+=block.transfer_bytes
         elif block is not None and (block.transverse or block.factor_transport is not None or block.symbol_transport is not None):
             raise ValueError('Pinned budget is too small for the transverse plan')
+    if tensor != 'none':
+        enabled = 0
+        for group in result.groups:
+            block = group.get('streamed')
+            if block is not None and block.half and block.direct_panels:
+                block.tensor_arithmetic = tensor
+                enabled += 1
+        if not enabled:
+            raise ValueError('rank plan has no direct tensor factor panels')
+    if keep_device == '1' and result.stream_transfer_bytes:
+        raise ValueError('insufficient pinned budget for the resident FFT plan')
     if os.environ.get('BEM_TMATRIX_FFT_SINGLE_ROTATION')=='1':
         result.enable_rotation_folding(cpu)
     torch.cuda.empty_cache()
@@ -266,6 +305,9 @@ def serve(case, socket_path, report_path, *, paired_action=None):
             folding=getattr(gpu,'rotation_folding',None)
             if folding is not None:
                 folding.hits=folding.fallbacks=0
+            report.update(tensor_arithmetic=os.environ.get('BEM_TMATRIX_FFT_TENSOR','none'),
+                          resident_uploaded_bytes=gpu.resident_uploaded_bytes,
+                          local_storage=gpu.local_storage, free_gpu_bytes=torch.cuda.mem_get_info()[0])
             report.update(status='ready',wide_panel_groups=gpu.wide_panel_groups,protected_factor_rank=gpu.protected_factor_rank,transport_groups=gpu.transport_groups,lossless_symbol_groups=gpu.lossless_symbol_groups,GPU_operator_bytes=gpu.bytes,stream_bytes_per_action=gpu.stream_transfer_bytes,
                           pinned_coefficient_bytes=gpu.pinned_coefficient_bytes,setup_s=time.perf_counter()-start)
             save();connection.sendall(struct.pack('=QQ',MAGIC,n))

@@ -81,6 +81,8 @@ def main():
                     count=np.empty(1,np.int32);receive(connection,count)
                     if count[0]!=2:raise ValueError('invalid batch size')
                     batch_remaining=2
+                    if os.environ.get('TEST_C6_PAUSE_MARKER'):
+                        Path(os.environ['TEST_C6_PAUSE_MARKER']).touch()
                     continue
                 tolerance=float(sys.argv[9])
                 if operation[0]==5:

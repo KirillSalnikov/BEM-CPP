@@ -14,6 +14,21 @@ from tmatrix_checkpoint_migration import physical_parameters
 
 
 class MigrationTest(unittest.TestCase):
+    def test_resident_options_do_not_change_physics_or_bypass_audits(self):
+        from tmatrix_checkpoint_migration import identical_solver_parameters
+        strict={'BEM_TMATRIX_STRICT_ASSET_DIGEST':'fixed'}
+        old={'BEM_environment':strict}
+        options=dict(strict,BEM_SECTOR_DGKS_PANEL32='1',BEM_TMATRIX_FFT_KEEP_DEVICE='1',
+                     BEM_TMATRIX_FFT_TENSOR='tf32',BEM_TMATRIX_ORBIT_PACKET='1',
+                     BEM_TMATRIX_GPU_ORBIT_ROWS='1',BEM_ORBIT_CUDA_TILE='192',
+                     BEM_TMATRIX_HYBRID='1',BEM_TMATRIX_CPU_STRICT='0',
+                     BEM_CIRCULANT_CPU_FFT='0',BEM_CPU_GPU_THREADS='12',BEM_CPU_SOLVER_THREADS='12')
+        new={'BEM_environment':options}
+        self.assertEqual(physical_parameters(old),physical_parameters(new))
+        self.assertNotEqual(identical_solver_parameters(old),identical_solver_parameters(new))
+        options['BEM_TMATRIX_STRICT_ASSET_DIGEST']='changed'
+        self.assertNotEqual(physical_parameters(old),physical_parameters(new))
+
     def test_complete_packed_migration_and_rejected_operator_or_corruption(self):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp);old=p/'old';new=p/'new'

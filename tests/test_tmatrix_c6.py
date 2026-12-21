@@ -195,6 +195,28 @@ class StreamingCPU(unittest.TestCase):
             self.assertNotEqual(result.returncode,0,result.stdout)
         return result
 
+    def test_pause_drains_two_lanes_and_resume_can_skip_duplicate_kernel(self):
+        out=self.directory/'paused'
+        marker=out/'pause_at_checkpoint'
+        self.env.update(BEM_TEST_FAKE_HYBRID='1', TEST_C6_PAUSE_MARKER=str(marker))
+        self.run_builder('paused')
+        partial=json.loads((out/'summary.json').read_text())
+        self.assertFalse(partial['complete'])
+        self.assertEqual(len(partial['pairs_this_run']),2)
+        self.assertEqual(partial['completed_columns'],4)
+        self.assertFalse((out/'tmatrix.npy').exists())
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        self.env.pop('TEST_C6_PAUSE_MARKER')
+        self.run_builder('paused',['--no-kernel'])
+        resumed=json.loads((out/'summary.json').read_text())
+        self.assertTrue(resumed['complete'])
+        self.assertFalse(resumed['kernel_written'])
+        self.assertFalse((out/'kernel.npy').exists())
+        self.run_builder('uninterrupted')
+        np.testing.assert_array_equal(np.load(out/'tmatrix.npy'),
+                                      np.load(self.directory/'uninterrupted/tmatrix.npy'))
+
     def test_complete_c2_c6_restart_and_missing_receipt(self):
         self.base[self.base.index('--order')+1]='7'
         self.base[self.base.index('--ka')+1]='3'

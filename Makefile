@@ -204,7 +204,7 @@ TMATRIX_SERVER_HOST_OBJ ?= build/muller_tmatrix_server_host.o
 FINUFFT_CPPFLAGS ?=
 FINUFFT_LINK_FLAGS ?=
 STREAMING_HOST_HEADERS = $(SRCDIR)/streaming_host_gmres.h $(SRCDIR)/streaming_recycle_space.h $(SRCDIR)/streaming_two_level.h $(SRCDIR)/krylov_deflation.h
-$(BINDIR)/muller_tmatrix_fmm_server: tools/muller_tmatrix_fmm_server.cpp $(MULLER_FP32_OBJS) $(STREAMING_HOST_HEADERS) $(SRCDIR)/streaming_polynomial_inverse.h $(SRCDIR)/tmatrix_symmetry_warm_start.h $(SRCDIR)/tmatrix_rhs_assembly.h $(SRCDIR)/block_circulant_fft.cu $(SRCDIR)/prism_circulant_layout.cpp $(SRCDIR)/prism_circulant_inverse.cpp $(SRCDIR)/prism_sample_cache.h $(SRCDIR)/block_circulant_fft.h $(SRCDIR)/prism_circulant_layout.h $(SRCDIR)/prism_circulant_inverse.h $(SRCDIR)/global_coarse_inverse.cu $(SRCDIR)/global_coarse_inverse.h $(SRCDIR)/prism_wave_basis.h
+$(BINDIR)/muller_tmatrix_fmm_server: tools/muller_tmatrix_fmm_server.cpp $(SRCDIR)/prism_orbit_rows_gpu.cu $(SRCDIR)/prism_orbit_rows_gpu.h $(MULLER_FP32_OBJS) $(STREAMING_HOST_HEADERS) $(SRCDIR)/streaming_polynomial_inverse.h $(SRCDIR)/tmatrix_symmetry_warm_start.h $(SRCDIR)/tmatrix_rhs_assembly.h $(SRCDIR)/block_circulant_fft.cu $(SRCDIR)/prism_circulant_layout.cpp $(SRCDIR)/prism_circulant_inverse.cpp $(SRCDIR)/prism_sample_cache.h $(SRCDIR)/block_circulant_fft.h $(SRCDIR)/prism_circulant_layout.h $(SRCDIR)/prism_circulant_inverse.h $(SRCDIR)/global_coarse_inverse.cu $(SRCDIR)/global_coarse_inverse.h $(SRCDIR)/prism_wave_basis.h
 	@mkdir -p $(BINDIR) build
 	@mkdir -p $(dir $(TMATRIX_SERVER_HOST_OBJ))
 	$(CXX) $(CXXFLAGS) $(FP32_PRECISION_FLAGS) $(FINUFFT_CPPFLAGS) $(if $(filter 1,$(OPENMP)),-fopenmp) -I$(SRCDIR) -c tools/muller_tmatrix_fmm_server.cpp -o $(TMATRIX_SERVER_HOST_OBJ)
@@ -288,6 +288,18 @@ $(HOST_TEST_DIR)/host_shared_near_check: tests/host_shared_near_check.cpp $(SRCD
 
 $(HOST_TEST_DIR)/prism_circulant_layout_check: tests/prism_circulant_layout_check.cpp $(SRCDIR)/prism_circulant_layout.cpp $(SRCDIR)/prism_circulant_layout.h $(SRCDIR)/muller_nodal.cpp $(SRCDIR)/mesh.cpp
 	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -o $@ $(filter-out %.h,$^)
+
+$(HOST_TEST_DIR)/prism_orbit_rows_gpu_check: tests/prism_orbit_rows_gpu_check.cpp \
+        $(SRCDIR)/prism_orbit_rows_gpu.cu $(SRCDIR)/prism_orbit_rows_gpu.h \
+        $(SRCDIR)/prism_orbit_inverse.h $(SRCDIR)/fused_orbit.h $(SRCDIR)/block_circulant_fft.cu \
+        $(SRCDIR)/prism_circulant_layout.cpp $(SRCDIR)/prism_circulant_inverse.cpp \
+        $(SRCDIR)/mesh.cpp $(SRCDIR)/muller_nodal.cpp
+	@mkdir -p $(@D)
+	$(NVCC) $(NVFLAGS) -I$(SRCDIR) -o $@ $(filter-out %.h,$^) $(LDFLAGS) -lcublas -ldl
+
+.PHONY: cuda-orbit-check
+cuda-orbit-check: $(HOST_TEST_DIR)/prism_orbit_rows_gpu_check
+	OMP_NUM_THREADS=4 $<
 
 .PHONY: cuda-circulant-check
 cuda-circulant-check: $(HOST_TEST_DIR)/block_circulant_fft_check $(HOST_TEST_DIR)/mapped_circulant_fft_check $(HOST_TEST_DIR)/prism_circulant_layout_check
@@ -729,8 +741,13 @@ $(BINDIR)/prism_packet_rhs: tools/prism_packet_rhs.cpp $(SRCDIR)/tmatrix_rhs_ass
 
 $(BINDIR)/muller_solver_fft_probe: $(SRCDIR)/prism_symmetric_circulant.h
 $(BINDIR)/muller_solver_fft_probe: $(SRCDIR)/prism_vertical_inverse.h
+$(HOST_TEST_DIR)/sector_panel_check: tests/sector_panel_check.cpp $(STREAMING_HOST_HEADERS)
+	$(CXX) $(HOST_CUDA_INCLUDE) -O3 -march=native -fopenmp -std=c++11 -I$(SRCDIR) $< -o $@
+
+$(HOST_TEST_DIR)/prism_symmetry_sectors_check $(BINDIR)/muller_tmatrix_fmm_server: $(SRCDIR)/fused_orbit.h
 .PHONY: host-symmetry-check
-host-symmetry-check: $(HOST_TEST_DIR)/prism_symmetry_sectors_check $(HOST_TEST_DIR)/streaming_sector_gmres_check
+host-symmetry-check: $(HOST_TEST_DIR)/sector_panel_check $(HOST_TEST_DIR)/prism_symmetry_sectors_check $(HOST_TEST_DIR)/streaming_sector_gmres_check
+	OMP_NUM_THREADS=4 BEM_SECTOR_DGKS_PANEL32=1 $(HOST_TEST_DIR)/sector_panel_check
 	OMP_NUM_THREADS=4 $(HOST_TEST_DIR)/prism_symmetry_sectors_check
 	OMP_NUM_THREADS=4 $(HOST_TEST_DIR)/streaming_sector_gmres_check
 	OMP_NUM_THREADS=4 $(HOST_TEST_DIR)/block_circulant_symmetry_check

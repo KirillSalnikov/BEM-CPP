@@ -278,7 +278,7 @@ $v$ — пробный вектор коэффициентов, $A_{\mathrm{work
 
 @code src/muller_fmm.cpp | if (fused_correction && correction.packed()) | 12
 @code scripts/compressed_fft_service.py | def check_handshake( | 8
-@code tools/muller_tmatrix_fmm_server.cpp | if(regular_near){regular_near->apply(op,x,y);return;} | 7
+@code tools/muller_tmatrix_fmm_server.cpp | const auto checked=[&]{ | 7
 
 ### От листа октодерева до значения на поверхности {#tree}
 

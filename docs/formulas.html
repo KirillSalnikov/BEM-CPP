@@ -890,15 +890,15 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 </details>
 <details>
 <summary>
-Код · tools/muller_tmatrix_fmm_server.cpp · строка 957
+Код · tools/muller_tmatrix_fmm_server.cpp · строка 1072
 </summary>
-<pre><code>  957                  if(regular_near){regular_near-&gt;apply(op,x,y);return;}
-  958                  if(!scheduler){op.matvec_strict(x,y);return;}
-  959                  // The CPU task owns the exact candidate being checked. The
-  960                  // owning solver cannot advance until its original gate returns.
-  961                  const std::vector&lt;Complex&gt; snapshot(x,x+n);
-  962                  bem_streaming::HybridScheduler::Work host;
-  963                  if(cpu_checker)host=[&amp;]{bem_cpu::configure_threads(cpu_threads,&quot;BEM_CPU_AFFINITY&quot;);cpu_checker-&gt;apply(snapshot.data(),y);};</code></pre>
+<pre><code> 1072                      const auto checked=[&amp;]{
+ 1073                          std::lock_guard&lt;std::mutex&gt; serial(external_strict_transaction);
+ 1074                          regular_near-&gt;apply(op,x,y);
+ 1075                      };
+ 1076                      if(scheduler)scheduler-&gt;strict(lane,checked,checked);else checked();
+ 1077                      return;
+ 1078                  }</code></pre>
 <a href="../tools/muller_tmatrix_fmm_server.cpp">Открыть исходный файл</a>
 </details>
 <h3 id="tree">От листа октодерева до значения на поверхности</h3>
@@ -997,15 +997,15 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 </details>
 <details>
 <summary>
-Код · tools/muller_tmatrix_fmm_server.cpp · строка 945
+Код · tools/muller_tmatrix_fmm_server.cpp · строка 1052
 </summary>
-<pre><code>  945              result=solve_muller_paired_gmres_device(op,mbj,rhs[0].data(),rhs[1].data(),
-  946                  solution[0].data(),solution[1].data(),restart,tol,maxiter,true);
-  947          } else {
-  948              const bem_streaming::Action action=[&amp;](const Complex* x,Complex* y){
-  949                  if(external_fft){external_fft-&gt;apply(x,y);return;}
-  950                  if(scheduler &amp;&amp; gpu_batch2)scheduler-&gt;gpu_pairable(lane,1,x,y,[&amp;]{op.matvec(x,y);},
-  951                      [&amp;](const void* a,void* b,const void* c,void* d){</code></pre>
+<pre><code> 1052              result=solve_muller_paired_gmres_device(op,mbj,rhs[0].data(),rhs[1].data(),
+ 1053                  solution[0].data(),solution[1].data(),restart,tol,maxiter,true);
+ 1054          } else {
+ 1055              const bem_streaming::Action action=[&amp;](const Complex* x,Complex* y){
+ 1056                  if(external_fft) {
+ 1057                      const auto on_owner=[&amp;]{external_fft-&gt;apply(x,y);};
+ 1058                      if(scheduler)scheduler-&gt;gpu(lane,on_owner);else on_owner();</code></pre>
 <a href="../tools/muller_tmatrix_fmm_server.cpp">Открыть исходный файл</a>
 </details>
 <details>
@@ -1302,14 +1302,14 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 </details>
 <details>
 <summary>
-Код · scripts/tmatrix_final_assembly.py · строка 29
+Код · scripts/tmatrix_final_assembly.py · строка 33
 </summary>
-<pre><code>   29                      block[:,offset]=(-1j*ka/(4*np.pi))*phase*block[:,offset]*phase[j].conj()
-   30                      power+=np.vdot(block[:,offset],block[:,offset]).real
-   31                      extinction-=block[j,offset].real
-   32                  block.T.tofile(tmatrix)
-   33          for path,name in zip(paths,names):path.replace(target/name)
-   34      finally:</code></pre>
+<pre><code>   33                      block[:,offset]=(-1j*ka/(4*np.pi))*phase*block[:,offset]*phase[j].conj()
+   34                      power+=np.vdot(block[:,offset],block[:,offset]).real
+   35                      extinction-=block[j,offset].real
+   36                  block.T.tofile(tmatrix)
+   37          for path,name in zip(paths,names):path.replace(target/name)
+   38      finally:</code></pre>
 <a href="../scripts/tmatrix_final_assembly.py">Открыть исходный файл</a>
 </details>
 <details>
@@ -1326,21 +1326,21 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <p>Один принятый столбец хранит входную моду, значения и метаданные. При упаковке число завершённых столбцов может расти быстрее числа вызовов GMRES. <code>valid_column</code> проверяет идентичность расчёта и комплектность файлов. После получения всех <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> столбцов драйвер собирает файлы по блокам столбцов и публикует их через замену временных файлов. Проверочное поле строится из углового ядра на отложенных направлениях. <code>bem continue</code> читает сохранённый <code>calculation.json</code> и использует соответствующий путь возобновления. Смена физики, фазы или порядка мод требует отдельной проверки совместимости.</p>
 <details>
 <summary>
-Код · scripts/build_fmm_tmatrix.py · строка 462
+Код · scripts/build_fmm_tmatrix.py · строка 471
 </summary>
-<pre><code>  462      def valid_column(index):
-  463          metadata=column_dir/f&#x27;{index:06d}.json&#x27;
-  464          data=column_dir/f&#x27;{index:06d}.npy&#x27;
-  465          if not metadata.exists() or not data.exists():
-  466              return False
-  467          try:
-  468              information=json.loads(metadata.read_text())
-  469              stored=information[&#x27;status&#x27;]
-  470              residual=max(stored[&#x27;strict_residual_x&#x27;],stored[&#x27;strict_residual_y&#x27;])
-  471              if args.adaptive_tight_tol is not None:
-  472                  limit=stored.get(&#x27;requested_tolerance&#x27;)
-  473                  if limit not in (args.tol,args.adaptive_tight_tol) or residual&gt;limit:
-  474                      return False</code></pre>
+<pre><code>  471      def valid_column(index):
+  472          metadata=column_dir/f&#x27;{index:06d}.json&#x27;
+  473          data=column_dir/f&#x27;{index:06d}.npy&#x27;
+  474          if not metadata.exists() or not data.exists():
+  475              return False
+  476          try:
+  477              information=json.loads(metadata.read_text())
+  478              stored=information[&#x27;status&#x27;]
+  479              residual=max(stored[&#x27;strict_residual_x&#x27;],stored[&#x27;strict_residual_y&#x27;])
+  480              if args.adaptive_tight_tol is not None:
+  481                  limit=stored.get(&#x27;requested_tolerance&#x27;)
+  482                  if limit not in (args.tol,args.adaptive_tight_tol) or residual&gt;limit:
+  483                      return False</code></pre>
 <a href="../scripts/build_fmm_tmatrix.py">Открыть исходный файл</a>
 </details>
 <details>
@@ -1788,4 +1788,4 @@ table{border-collapse:collapse;width:100%;margin:.7rem 0}th,td{text-align:left;v
 <li><span id="ref-aaa"><strong>Y. Nakatsukasa, O. Sète, L. N. Trefethen (2018)</strong></span>. Скалярный алгоритм AAA. Общий знаменатель для целого <a href="#sizes">семейства T-матриц</a>, масштабирование строк и проверки по матрицам Мюллера реализованы в проекте. <a href="https://arxiv.org/abs/1612.00337">Авторский препринт и DOI</a></li>
 </ul>
 </main></div></body></html>
-<!-- source ea8832e863c777264d4e4af91252f84af0e75048db9019eb00e3d4010492a486 html 4be7257be8a6d819457ef1b0a8869f57f063f681e02ef1ef56c523037109120d -->
+<!-- source 2e5bc64a5bfc5a55235a1d95713f86a8a4436babc9f58b4ac9e42b601be298ea html c5308bc51a2a69309d14d0b1c4a66030e032f098b9226468556cd88474f35c0e -->

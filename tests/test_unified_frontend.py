@@ -139,7 +139,9 @@ def test_CPU_supervisor_without_nvidia_and_resource_stop(tmp_path):
 
 
 def test_large_dirac_plan_uses_bounded_preconditioner_and_mapped_T():
-    with patch('psutil.virtual_memory') as mem:
+    # Test the RAM policy independently of free space on the build host.
+    with patch('psutil.virtual_memory') as mem, patch('bem_cli.shutil.disk_usage') as disk:
+        disk.return_value.free=256*2**30
         mem.return_value.available=54*2**30
         p=resolve(args('--method','dirac','--task','average','--ka','80','--ref','7',
                        '--aspect','1.6495721976846451','--ram-gib','48'))
