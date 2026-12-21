@@ -1,0 +1,27 @@
+{
+  "commit": "ef29de596d4a0ac7560d5ed6601a4227c5c03c2e",
+  "wavelength_um": 1.064,
+  "index": 1.6,
+  "loss": 0.002,
+  "columns": "theta, S11 to S44, row major",
+  "files": [
+    {
+      "ka": 1.1,
+      "git_blob": "e2ec478d1253c27e3c4ee4672dc44b9fa8dadd66",
+      "sha256": "331f54c11d892140f845e44ac402222de38bbf3082113088d8c03e0a355acc47",
+      "source": "studies/greek/ADDA_for_PO_comparison/refr_1_6__0_002/A_x=1.1_refr_1_6__0_002.dat"
+    },
+    {
+      "ka": 3.03,
+      "git_blob": "0982637dc7f7ae5c0f3b4afc497691a97587a10b",
+      "sha256": "d5eea36ceef7496dcffe03064db5493b7055569bdf0814ee89a857ef26ac18bd",
+      "source": "studies/greek/ADDA_for_PO_comparison/refr_1_6__0_002/A_x=3.03_refr_1_6__0_002.dat"
+    },
+    {
+      "ka": 5.23,
+      "git_blob": "400b06ea1f44cc998e4383474cd5ce79d80b1128",
+      "sha256": "15abffd06e9d4b723190607fd5c6c156ef70893de7bb42a8746bc2dff2b0fb03",
+      "source": "studies/greek/ADDA_for_PO_comparison/refr_1_6__0_002/A_x=5.23_refr_1_6__0_002.dat"
+    }
+  ]
+}

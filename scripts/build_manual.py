@@ -1,70 +1,149 @@
-#!/usr/bin/env python3
-"""Build the checked-in Russian manual from Markdown with Pandoc/XeLaTeX.
+"""Generate the Russian short guide, or validate its receipt without TeX."""
 
-No BEM jobs or data collection are started. PANDOC and PANDOC_DATA_DIR can
-point to a local tool installation; default tools are resolved from PATH.
-"""
-import os
+import argparse
+import hashlib
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
+from urllib.parse import quote
 
-MANUAL = Path(__file__).resolve().parents[1] / 'docs' / 'manual'
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / "docs" / "manual"
+MD = DOC / "MANUAL.md"
+PDF = DOC / "MANUAL.pdf"
+RECEIPT = DOC / "SHA256SUMS"
+VERSION = (ROOT / "VERSION").read_text().strip()
+
+
+def figures():
+    return [
+        ROOT / "doc" / "figures" / f"{name}.{ext}"
+        for name in ("convergence", "mesh")
+        for ext in ("pdf", "png")
+    ]
+
+
+def receipt():
+    files = [ROOT / "VERSION", Path(__file__).resolve(), MD, DOC / "style.tex", PDF, *figures()]
+    return "".join(
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(ROOT).as_posix()}\n"
+        for p in files
+    )
+
+
+def source():
+    def link(m):
+        dest = m.group(1)
+        if dest.startswith(("https://", "#")):
+            return m[0]
+        dest, _, anchor = dest.partition("#")
+        path = (DOC / dest).resolve()
+        name = path.relative_to(ROOT).as_posix()
+        if not path.exists():
+            raise SystemExit(f"broken manual link {dest}")
+        if path.suffix == ".png":
+            # Use vector originals for publication. The Markdown stays readable on GitHub.
+            return "](" + dest[:-4] + ".pdf)"
+        kind = "tree" if path.is_dir() else "blob"
+        url = f"https://github.com/KirillSalnikov/BEM-CPP/{kind}/v{VERSION}/{quote(name)}"
+        return "](" + url + ("#" + anchor if anchor else "") + ")"
+
+    content = re.sub(r"\]\(([^)]+)\)", link, MD.read_text())
+    sections = re.split(r"(?m)(?=^# )", content)
+    if sections[0].strip() or len(sections) != 9:
+        raise SystemExit("expected eight sections in the short guide")
+    return "\n\n\\clearpage\n\n".join(sections[1:])
+
+
+def run():
+    content = source()
+    with tempfile.TemporaryDirectory(prefix=".manual-", dir=DOC) as name:
+        work = Path(name)
+        tex = work / "MANUAL.tex"
+        subprocess.run(
+            [
+                "pandoc",
+                "--columns=128",
+                "--from",
+                "markdown+tex_math_dollars+raw_tex",
+                "--to",
+                "latex",
+                "--standalone",
+                "--number-sections",
+                "--metadata",
+                "lang=ru-RU",
+                "-V",
+                "geometry:a4paper,left=19mm,right=19mm,top=24mm,bottom=22mm",
+                "-V",
+                "fontsize=11pt",
+                "-V",
+                "mainfont=Noto Serif",
+                "-V",
+                "sansfont=Lato",
+                "-V",
+                "monofont=DejaVu Sans Mono",
+                "-V",
+                "monofontoptions=Scale=0.825",
+                "--syntax-highlighting=tango",
+                "-H",
+                "style.tex",
+                "-o",
+                tex,
+            ],
+            text=True,
+            input=content,
+            cwd=DOC,
+            check=True,
+        )
+        for _ in range(2):
+            proc = subprocess.run(
+                [
+                    "xelatex",
+                    "-halt-on-error",
+                    "-interaction=nonstopmode",
+                    f"-output-directory={work}",
+                    tex,
+                ],
+                cwd=DOC,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            if proc.returncode:
+                raise SystemExit(proc.stdout[-1800:])
+        log = (work / "MANUAL.log").read_text()
+        problems = re.findall(r"(?m)^.*(?:Overfull|Missing character|undefined references).*$", log)
+        output = work / "MANUAL.pdf"
+        data = subprocess.check_output(["pdfinfo", output], text=True)
+        count = int(re.search(r"Pages:\s*(\d+)", data)[1])
+        if count != 8 or problems:
+            text = subprocess.check_output(["pdftotext", "-layout", output, "-"], text=True)
+            for i, page in enumerate(text.split("\f")[:count], 1):
+                print(
+                    i,
+                    " | ".join(line.strip()[:70] for line in page.splitlines()[1:] if line.strip())[
+                        :130
+                    ],
+                )
+            raise SystemExit(f"expected 8 clean pages, got {count}\n" + "\n".join(problems[:16]))
+        shutil.copyfile(output, PDF)
+    RECEIPT.write_text(receipt())
 
 
 def main():
-    pandoc = os.environ.get('PANDOC') or shutil.which('pandoc')
-    latex = shutil.which('xelatex')
-    if not pandoc or not latex:
-        raise SystemExit('Install Pandoc and XeLaTeX (with DejaVu fonts) first.')
-    with tempfile.TemporaryDirectory(prefix='bem-manual-') as directory:
-        temp = Path(directory)
-        header = temp/'header.tex'
-        header.write_text(r'''
-\usepackage{fvextra}
-\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines=true,fontsize=\small}
-\usepackage{xurl}
-\usepackage{etoolbox}
-\usepackage[section]{placeins}
-\apptocmd{\tableofcontents}{\clearpage}{}{}
-\AtBeginEnvironment{longtable}{\small}
-\makeatletter
-\def\maxheight{\ifdim\Gin@nat@height>.72\textheight .72\textheight\else\Gin@nat@height\fi}
-\makeatother
-\setlength{\emergencystretch}{3em}
-\sloppy
-\raggedbottom
-\AtBeginDocument{\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!55!black}}
-''')
-        command = [str(pandoc), 'MANUAL.md', '--standalone', '--toc',
-                   '--top-level-division=chapter', '--toc-depth=2', '--from=markdown', '--to=latex',
-                   '--no-highlight', '--lua-filter=manual.lua',
-                   '--include-in-header='+str(header),
-                   '-V', 'documentclass=report', '-V', 'fontsize=11pt',
-                   '-V', 'papersize=a4', '-V', 'geometry:margin=22mm',
-                   '-V', 'mainfont=DejaVu Serif', '-V', 'sansfont=DejaVu Sans',
-                   '-V', 'monofont=DejaVu Sans Mono', '-o', 'MANUAL.tex']
-        if os.environ.get('PANDOC_DATA_DIR'):
-            command += ['--data-dir='+os.environ['PANDOC_DATA_DIR']]
-        subprocess.run(command, cwd=MANUAL, check=True)
-        # Use a temporary build directory so a documentation rebuild leaves
-        # only the intended .tex/.pdf outputs in the source tree.
-        for _ in range(2):
-            result = subprocess.run([latex, '-interaction=nonstopmode',
-                '-halt-on-error', '-output-directory='+str(temp), 'MANUAL.tex'],
-                cwd=MANUAL, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            if result.returncode:
-                print(result.stdout[-12000:])
-                raise SystemExit(result.returncode)
-        log = (temp/'MANUAL.log').read_text(errors='replace')
-        warnings = [line for line in log.splitlines()
-                    if 'Overfull' in line or 'Missing character' in line]
-        for line in warnings:
-            print(line)
-        shutil.copyfile(temp/'MANUAL.pdf', MANUAL/'MANUAL.pdf')
-    print('Built MANUAL.tex and MANUAL.pdf from MANUAL.md')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    if args.check:
+        source()
+        if not RECEIPT.exists() or RECEIPT.read_text() != receipt():
+            raise SystemExit("manual inputs or PDF changed, run python3 scripts/build_manual.py")
+    else:
+        run()
+    print(f"BEM-CPP {VERSION} manual OK")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

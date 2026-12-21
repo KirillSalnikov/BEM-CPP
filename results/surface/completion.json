@@ -1,0 +1,2576 @@
+{
+  "8": {
+    "ka": 8.0,
+    "device": "cpu",
+    "L": 19,
+    "M": 14,
+    "replay_s": 0.018984243972226977,
+    "systems": [
+      {
+        "modes": 32,
+        "first_inputs": 16,
+        "t_norm2": 4.089588911052806,
+        "reciprocity_rel": 0.0016880662789258622,
+        "reversal_rel": 0.0017788901050168587,
+        "sigma_min": 0.014738690392641482,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 16,
+            "error_norm2": 0.01117254884083568
+          },
+          {
+            "cut": 0.001,
+            "inputs": 16,
+            "error_norm2": 0.01117254884083568
+          },
+          {
+            "cut": 0.01,
+            "inputs": 16,
+            "error_norm2": 0.01117254884083568
+          },
+          {
+            "cut": 0.03,
+            "inputs": 17,
+            "error_norm2": 2.829083336156802e-05
+          },
+          {
+            "cut": 0.1,
+            "inputs": 17,
+            "error_norm2": 2.829083336156802e-05,
+            "projected_error_norm2": 1.4864988953983604e-05
+          },
+          {
+            "cut": 0.25,
+            "inputs": 17,
+            "error_norm2": 2.829083336156802e-05
+          },
+          {
+            "cut": 0.3,
+            "inputs": 17,
+            "error_norm2": 2.829083336156802e-05,
+            "projected_error_norm2": 1.4864988953983604e-05
+          },
+          {
+            "cut": 0.5,
+            "inputs": 18,
+            "error_norm2": 8.985900035163195e-06
+          },
+          {
+            "cut": 0.75,
+            "inputs": 18,
+            "error_norm2": 8.985900035163195e-06
+          }
+        ],
+        "projected_norm2": 4.089585997662624,
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 31,
+        "first_inputs": 16,
+        "t_norm2": 3.7066649500488675,
+        "reciprocity_rel": 0.0032148564593920785,
+        "reversal_rel": 0.004415409111648366,
+        "sigma_min": 0.13415297063395262,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 16,
+            "error_norm2": 0.0003572054533703095
+          },
+          {
+            "cut": 0.001,
+            "inputs": 16,
+            "error_norm2": 0.0003572054533703095
+          },
+          {
+            "cut": 0.01,
+            "inputs": 16,
+            "error_norm2": 0.0003572054533703095
+          },
+          {
+            "cut": 0.03,
+            "inputs": 16,
+            "error_norm2": 0.0003572054533703095
+          },
+          {
+            "cut": 0.1,
+            "inputs": 16,
+            "error_norm2": 0.0003572054533703095,
+            "projected_error_norm2": 0.00021250113379074178
+          },
+          {
+            "cut": 0.25,
+            "inputs": 17,
+            "error_norm2": 0.0002527492610119908
+          },
+          {
+            "cut": 0.3,
+            "inputs": 17,
+            "error_norm2": 0.0002527492610119908,
+            "projected_error_norm2": 0.00014415452680298734
+          },
+          {
+            "cut": 0.5,
+            "inputs": 18,
+            "error_norm2": 5.664113126494766e-05
+          },
+          {
+            "cut": 0.75,
+            "inputs": 19,
+            "error_norm2": 1.4612508870169987e-05
+          }
+        ],
+        "projected_norm2": 3.7066553726733993,
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 31,
+        "first_inputs": 16,
+        "t_norm2": 3.755334835125279,
+        "reciprocity_rel": 0.0013153073184917084,
+        "reversal_rel": 0.0017809946886693435,
+        "sigma_min": 0.24550977762018414,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 16,
+            "error_norm2": 5.4637940710184905e-05
+          },
+          {
+            "cut": 0.001,
+            "inputs": 16,
+            "error_norm2": 5.4637940710184905e-05
+          },
+          {
+            "cut": 0.01,
+            "inputs": 16,
+            "error_norm2": 5.4637940710184905e-05
+          },
+          {
+            "cut": 0.03,
+            "inputs": 16,
+            "error_norm2": 5.4637940710184905e-05
+          },
+          {
+            "cut": 0.1,
+            "inputs": 16,
+            "error_norm2": 5.4637940710184905e-05,
+            "projected_error_norm2": 3.162121003651936e-05
+          },
+          {
+            "cut": 0.25,
+            "inputs": 17,
+            "error_norm2": 1.545028923548603e-05
+          },
+          {
+            "cut": 0.3,
+            "inputs": 17,
+            "error_norm2": 1.545028923548603e-05,
+            "projected_error_norm2": 8.418171836468916e-06
+          },
+          {
+            "cut": 0.5,
+            "inputs": 17,
+            "error_norm2": 1.545028923548603e-05
+          },
+          {
+            "cut": 0.75,
+            "inputs": 18,
+            "error_norm2": 1.045763455998648e-05
+          }
+        ],
+        "projected_norm2": 3.75533321091166,
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 32,
+        "first_inputs": 16,
+        "t_norm2": 3.958809103815188,
+        "reciprocity_rel": 0.0034670296167411134,
+        "reversal_rel": 0.006100009170481356,
+        "sigma_min": 0.047713505275655876,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 16,
+            "error_norm2": 0.009118460000521841
+          },
+          {
+            "cut": 0.001,
+            "inputs": 16,
+            "error_norm2": 0.009118460000521841
+          },
+          {
+            "cut": 0.01,
+            "inputs": 16,
+            "error_norm2": 0.009118460000521841
+          },
+          {
+            "cut": 0.03,
+            "inputs": 16,
+            "error_norm2": 0.009118460000521841
+          },
+          {
+            "cut": 0.1,
+            "inputs": 17,
+            "error_norm2": 0.0004437217867849187,
+            "projected_error_norm2": 0.0002534934347079865
+          },
+          {
+            "cut": 0.25,
+            "inputs": 17,
+            "error_norm2": 0.0004437217867849187
+          },
+          {
+            "cut": 0.3,
+            "inputs": 18,
+            "error_norm2": 0.00021871010229668246,
+            "projected_error_norm2": 0.00013600650801171672
+          },
+          {
+            "cut": 0.5,
+            "inputs": 18,
+            "error_norm2": 0.00021871010229668246
+          },
+          {
+            "cut": 0.75,
+            "inputs": 19,
+            "error_norm2": 2.698128178643568e-05
+          }
+        ],
+        "projected_norm2": 3.9587972073024975,
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 63,
+        "first_inputs": 32,
+        "t_norm2": 9.499077834881065,
+        "reciprocity_rel": 0.0020828778188193655,
+        "reversal_rel": 0.003331273549008789,
+        "sigma_min": 0.381543476439819,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057
+          },
+          {
+            "cut": 0.001,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057
+          },
+          {
+            "cut": 0.01,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057
+          },
+          {
+            "cut": 0.03,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057
+          },
+          {
+            "cut": 0.1,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057,
+            "projected_error_norm2": 0.00011158569778231271
+          },
+          {
+            "cut": 0.25,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057
+          },
+          {
+            "cut": 0.3,
+            "inputs": 32,
+            "error_norm2": 0.0001986218556795057,
+            "projected_error_norm2": 0.00011158569778231271
+          },
+          {
+            "cut": 0.5,
+            "inputs": 34,
+            "error_norm2": 0.00014213812712021554
+          },
+          {
+            "cut": 0.75,
+            "inputs": 37,
+            "error_norm2": 3.0854017839041665e-05
+          }
+        ],
+        "projected_norm2": 9.499067532228723,
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 63,
+        "first_inputs": 32,
+        "t_norm2": 9.55291214009552,
+        "reciprocity_rel": 0.002195898636818013,
+        "reversal_rel": 0.0033534609409237633,
+        "sigma_min": 0.16650608170029002,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 32,
+            "error_norm2": 0.00044188460517159266
+          },
+          {
+            "cut": 0.001,
+            "inputs": 32,
+            "error_norm2": 0.00044188460517159266
+          },
+          {
+            "cut": 0.01,
+            "inputs": 32,
+            "error_norm2": 0.00044188460517159266
+          },
+          {
+            "cut": 0.03,
+            "inputs": 32,
+            "error_norm2": 0.00044188460517159266
+          },
+          {
+            "cut": 0.1,
+            "inputs": 32,
+            "error_norm2": 0.00044188460517159266,
+            "projected_error_norm2": 0.00026042752813472555
+          },
+          {
+            "cut": 0.25,
+            "inputs": 33,
+            "error_norm2": 0.00019063717228497476
+          },
+          {
+            "cut": 0.3,
+            "inputs": 33,
+            "error_norm2": 0.00019063717228497476,
+            "projected_error_norm2": 0.0001168244520176752
+          },
+          {
+            "cut": 0.5,
+            "inputs": 34,
+            "error_norm2": 0.00010118814338905144
+          },
+          {
+            "cut": 0.75,
+            "inputs": 37,
+            "error_norm2": 3.737424473637914e-05
+          }
+        ],
+        "projected_norm2": 9.552900624129622,
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 62,
+        "first_inputs": 31,
+        "t_norm2": 10.877141093508913,
+        "reciprocity_rel": 0.0022293594182865983,
+        "reversal_rel": 0.004083214565146263,
+        "sigma_min": 0.3880225105619347,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317
+          },
+          {
+            "cut": 0.001,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317
+          },
+          {
+            "cut": 0.01,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317
+          },
+          {
+            "cut": 0.03,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317
+          },
+          {
+            "cut": 0.1,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317,
+            "projected_error_norm2": 0.00012863976659191955
+          },
+          {
+            "cut": 0.25,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317
+          },
+          {
+            "cut": 0.3,
+            "inputs": 31,
+            "error_norm2": 0.00019992569205901317,
+            "projected_error_norm2": 0.00012863976659191955
+          },
+          {
+            "cut": 0.5,
+            "inputs": 32,
+            "error_norm2": 0.00014816669354474784
+          },
+          {
+            "cut": 0.75,
+            "inputs": 34,
+            "error_norm2": 0.00012539874066670075
+          }
+        ],
+        "projected_norm2": 10.87712757854303,
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 62,
+        "first_inputs": 31,
+        "t_norm2": 10.915008183459298,
+        "reciprocity_rel": 0.002415176738583843,
+        "reversal_rel": 0.004573858033812106,
+        "sigma_min": 0.3200103767047892,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832
+          },
+          {
+            "cut": 0.001,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832
+          },
+          {
+            "cut": 0.01,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832
+          },
+          {
+            "cut": 0.03,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832
+          },
+          {
+            "cut": 0.1,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832,
+            "projected_error_norm2": 0.00016150261500487336
+          },
+          {
+            "cut": 0.25,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832
+          },
+          {
+            "cut": 0.3,
+            "inputs": 31,
+            "error_norm2": 0.0002529219927658832,
+            "projected_error_norm2": 0.00016150261500487336
+          },
+          {
+            "cut": 0.5,
+            "inputs": 32,
+            "error_norm2": 0.0002139133311583962
+          },
+          {
+            "cut": 0.75,
+            "inputs": 33,
+            "error_norm2": 0.00014697025371661002
+          }
+        ],
+        "projected_norm2": 10.914992266433924,
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 28,
+        "first_inputs": 14,
+        "t_norm2": 5.771281127338955,
+        "reciprocity_rel": 0.002569700824842299,
+        "reversal_rel": 0.005802815126978359,
+        "sigma_min": 0.5650679809683643,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595
+          },
+          {
+            "cut": 0.001,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595
+          },
+          {
+            "cut": 0.01,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595
+          },
+          {
+            "cut": 0.03,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595
+          },
+          {
+            "cut": 0.1,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595,
+            "projected_error_norm2": 0.0001087724752116711
+          },
+          {
+            "cut": 0.25,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595
+          },
+          {
+            "cut": 0.3,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595,
+            "projected_error_norm2": 0.0001087724752116711
+          },
+          {
+            "cut": 0.5,
+            "inputs": 14,
+            "error_norm2": 0.0001793816650536595
+          },
+          {
+            "cut": 0.75,
+            "inputs": 15,
+            "error_norm2": 0.0001121478981749678
+          }
+        ],
+        "projected_norm2": 5.771271599873858,
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 28,
+        "first_inputs": 14,
+        "t_norm2": 5.649689217294868,
+        "reciprocity_rel": 0.0013435243742679337,
+        "reversal_rel": 0.002283621091813571,
+        "sigma_min": 0.6422632468143346,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05
+          },
+          {
+            "cut": 0.001,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05
+          },
+          {
+            "cut": 0.01,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05
+          },
+          {
+            "cut": 0.03,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05
+          },
+          {
+            "cut": 0.1,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05,
+            "projected_error_norm2": 1.4416284077856362e-05
+          },
+          {
+            "cut": 0.25,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05
+          },
+          {
+            "cut": 0.3,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05,
+            "projected_error_norm2": 1.4416284077856362e-05
+          },
+          {
+            "cut": 0.5,
+            "inputs": 14,
+            "error_norm2": 2.6277422318641313e-05
+          },
+          {
+            "cut": 0.75,
+            "inputs": 15,
+            "error_norm2": 1.9661459107218206e-05
+          }
+        ],
+        "projected_norm2": 5.649686667791045,
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 28,
+        "first_inputs": 14,
+        "t_norm2": 5.641387228930541,
+        "reciprocity_rel": 0.001983006198794848,
+        "reversal_rel": 0.003351872962515231,
+        "sigma_min": 0.7837368448140746,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          },
+          {
+            "cut": 0.001,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          },
+          {
+            "cut": 0.01,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          },
+          {
+            "cut": 0.03,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          },
+          {
+            "cut": 0.1,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05,
+            "projected_error_norm2": 3.637621068058403e-05
+          },
+          {
+            "cut": 0.25,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          },
+          {
+            "cut": 0.3,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05,
+            "projected_error_norm2": 3.637621068058403e-05
+          },
+          {
+            "cut": 0.5,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          },
+          {
+            "cut": 0.75,
+            "inputs": 14,
+            "error_norm2": 5.116711006957984e-05
+          }
+        ],
+        "projected_norm2": 5.641381683004619,
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 28,
+        "first_inputs": 14,
+        "t_norm2": 5.7102435339383275,
+        "reciprocity_rel": 0.0010476833801395821,
+        "reversal_rel": 0.0016241369819763396,
+        "sigma_min": 0.6972837483921891,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05
+          },
+          {
+            "cut": 0.001,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05
+          },
+          {
+            "cut": 0.01,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05
+          },
+          {
+            "cut": 0.03,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05
+          },
+          {
+            "cut": 0.1,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05,
+            "projected_error_norm2": 8.997604232949112e-06
+          },
+          {
+            "cut": 0.25,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05
+          },
+          {
+            "cut": 0.3,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05,
+            "projected_error_norm2": 8.997604232949112e-06
+          },
+          {
+            "cut": 0.5,
+            "inputs": 14,
+            "error_norm2": 1.5657214100221926e-05
+          },
+          {
+            "cut": 0.75,
+            "inputs": 16,
+            "error_norm2": 3.552182129838945e-06
+          }
+        ],
+        "projected_norm2": 5.710241966989735,
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "weight": 1
+      }
+    ],
+    "guards": [
+      {
+        "cut": 1e-12,
+        "inputs": 246,
+        "total": 488,
+        "saved_fraction": 0.49590163934426235,
+        "t_error": 0.013894719984716305
+      },
+      {
+        "cut": 0.001,
+        "inputs": 246,
+        "total": 488,
+        "saved_fraction": 0.49590163934426235,
+        "t_error": 0.013894719984716305
+      },
+      {
+        "cut": 0.01,
+        "inputs": 246,
+        "total": 488,
+        "saved_fraction": 0.49590163934426235,
+        "t_error": 0.013894719984716305
+      },
+      {
+        "cut": 0.03,
+        "inputs": 247,
+        "total": 488,
+        "saved_fraction": 0.4938524590163934,
+        "t_error": 0.010008605936699923
+      },
+      {
+        "cut": 0.1,
+        "inputs": 248,
+        "total": 488,
+        "saved_fraction": 0.4918032786885246,
+        "t_error": 0.005278768861802665,
+        "projected_t_error": 0.004088436062613665,
+        "difference": {
+          "max_over_m11": 0.010431007112046193,
+          "component": "M22",
+          "theta_deg": 167.4,
+          "ldr_rel": 0.005000152298022975,
+          "m11_180_rel": -0.009262983868759789,
+          "per_component": [
+            0.009992922924330808,
+            0.0026660334277665643,
+            0.010431007112046193,
+            0.00971747061751405,
+            0.0033937584000340556,
+            0.010209660146047461
+          ]
+        },
+        "csca": 5.3925755068986225,
+        "ldr": 0.21841092977014448
+      },
+      {
+        "cut": 0.25,
+        "inputs": 251,
+        "total": 488,
+        "saved_fraction": 0.485655737704918,
+        "t_error": 0.004741268009420334
+      },
+      {
+        "cut": 0.3,
+        "inputs": 252,
+        "total": 488,
+        "saved_fraction": 0.48360655737704916,
+        "t_error": 0.004539171294984732,
+        "projected_t_error": 0.0035466827115731587,
+        "difference": {
+          "max_over_m11": 0.010004261932871338,
+          "component": "M11",
+          "theta_deg": 180.0,
+          "ldr_rel": 0.002134329342890373,
+          "m11_180_rel": -0.010004261932871295,
+          "per_component": [
+            0.010004261932871338,
+            0.0021008136556731447,
+            0.008870748659035307,
+            0.007976086940698375,
+            0.0048154178535363,
+            0.008010219814163047
+          ]
+        },
+        "csca": 5.393354244691525,
+        "ldr": 0.21778811687329475
+      },
+      {
+        "cut": 0.5,
+        "inputs": 259,
+        "total": 488,
+        "saved_fraction": 0.46926229508196726,
+        "t_error": 0.003855202455493445
+      },
+      {
+        "cut": 0.75,
+        "inputs": 275,
+        "total": 488,
+        "saved_fraction": 0.4364754098360656,
+        "t_error": 0.0027823593783742073
+      }
+    ],
+    "direct": {
+      "ldr": 0.21732427529560897,
+      "csca": 5.404059780940605
+    }
+  },
+  "80": {
+    "ka": 80.0,
+    "device": "cpu",
+    "L": 119,
+    "M": 76,
+    "replay_s": 22.175564280012622,
+    "systems": [
+      {
+        "modes": 1032,
+        "first_inputs": 516,
+        "t_norm2": 319.43473651188845,
+        "reciprocity_rel": 0.003051565908217573,
+        "reversal_rel": 0.004467615827946659,
+        "sigma_min": 0.00029268531711931154,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 516,
+            "error_norm2": 149.17823046610377
+          },
+          {
+            "cut": 0.001,
+            "inputs": 517,
+            "error_norm2": 1.0718417919449976
+          },
+          {
+            "cut": 0.01,
+            "inputs": 519,
+            "error_norm2": 0.13397592692252303
+          },
+          {
+            "cut": 0.03,
+            "inputs": 526,
+            "error_norm2": 0.04624584523901574
+          },
+          {
+            "cut": 0.1,
+            "inputs": 550,
+            "error_norm2": 0.011770473094495491,
+            "projected_error_norm2": 0.006412289198563146
+          },
+          {
+            "cut": 0.25,
+            "inputs": 594,
+            "error_norm2": 0.004714733880120254
+          },
+          {
+            "cut": 0.3,
+            "inputs": 606,
+            "error_norm2": 0.004106935641124681,
+            "projected_error_norm2": 0.0024146098119132388
+          },
+          {
+            "cut": 0.5,
+            "inputs": 658,
+            "error_norm2": 0.002826920329598949
+          },
+          {
+            "cut": 0.75,
+            "inputs": 722,
+            "error_norm2": 0.0019696638609052785
+          }
+        ],
+        "projected_norm2": 319.4339928634543,
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1031,
+        "first_inputs": 516,
+        "t_norm2": 317.35874835797813,
+        "reciprocity_rel": 0.0034734293118755966,
+        "reversal_rel": 0.005553087426558863,
+        "sigma_min": 0.00048769168167271594,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 516,
+            "error_norm2": 30.781083475689407
+          },
+          {
+            "cut": 0.001,
+            "inputs": 517,
+            "error_norm2": 8.60437976228354
+          },
+          {
+            "cut": 0.01,
+            "inputs": 520,
+            "error_norm2": 0.31914871105854103
+          },
+          {
+            "cut": 0.03,
+            "inputs": 526,
+            "error_norm2": 0.10809550684193338
+          },
+          {
+            "cut": 0.1,
+            "inputs": 550,
+            "error_norm2": 0.02242255440160163,
+            "projected_error_norm2": 0.011841694983932734
+          },
+          {
+            "cut": 0.25,
+            "inputs": 592,
+            "error_norm2": 0.008320191968445844
+          },
+          {
+            "cut": 0.3,
+            "inputs": 606,
+            "error_norm2": 0.006768883863932918,
+            "projected_error_norm2": 0.003845796349796735
+          },
+          {
+            "cut": 0.5,
+            "inputs": 655,
+            "error_norm2": 0.004138591951819157
+          },
+          {
+            "cut": 0.75,
+            "inputs": 719,
+            "error_norm2": 0.0026229789665195456
+          }
+        ],
+        "projected_norm2": 317.35779114755934,
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 1031,
+        "first_inputs": 516,
+        "t_norm2": 319.43212138016185,
+        "reciprocity_rel": 0.00304115644640996,
+        "reversal_rel": 0.004455855025161418,
+        "sigma_min": 0.0011590423657392964,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 516,
+            "error_norm2": 2.368951830358095
+          },
+          {
+            "cut": 0.001,
+            "inputs": 516,
+            "error_norm2": 2.368951830358095
+          },
+          {
+            "cut": 0.01,
+            "inputs": 519,
+            "error_norm2": 0.41785777035979127
+          },
+          {
+            "cut": 0.03,
+            "inputs": 528,
+            "error_norm2": 0.046936369859960865
+          },
+          {
+            "cut": 0.1,
+            "inputs": 549,
+            "error_norm2": 0.012344859440095444,
+            "projected_error_norm2": 0.0066811232270136515
+          },
+          {
+            "cut": 0.25,
+            "inputs": 594,
+            "error_norm2": 0.004632260777683337
+          },
+          {
+            "cut": 0.3,
+            "inputs": 607,
+            "error_norm2": 0.003981646151273181,
+            "projected_error_norm2": 0.002337284547909448
+          },
+          {
+            "cut": 0.5,
+            "inputs": 657,
+            "error_norm2": 0.0026877752888203495
+          },
+          {
+            "cut": 0.75,
+            "inputs": 720,
+            "error_norm2": 0.001915697350390729
+          }
+        ],
+        "projected_norm2": 319.4313828025746,
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1032,
+        "first_inputs": 516,
+        "t_norm2": 318.14729504031624,
+        "reciprocity_rel": 0.003505919038005163,
+        "reversal_rel": 0.005729918297210988,
+        "sigma_min": 0.0008641970048588576,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 516,
+            "error_norm2": 11.955865114375838
+          },
+          {
+            "cut": 0.001,
+            "inputs": 517,
+            "error_norm2": 0.6995695879470025
+          },
+          {
+            "cut": 0.01,
+            "inputs": 520,
+            "error_norm2": 0.2717306273836606
+          },
+          {
+            "cut": 0.03,
+            "inputs": 526,
+            "error_norm2": 0.0858340182755456
+          },
+          {
+            "cut": 0.1,
+            "inputs": 550,
+            "error_norm2": 0.024220300437052023,
+            "projected_error_norm2": 0.012800311453399667
+          },
+          {
+            "cut": 0.25,
+            "inputs": 595,
+            "error_norm2": 0.008856193676841605
+          },
+          {
+            "cut": 0.3,
+            "inputs": 606,
+            "error_norm2": 0.007691773981026608,
+            "projected_error_norm2": 0.004343912460609299
+          },
+          {
+            "cut": 0.5,
+            "inputs": 658,
+            "error_norm2": 0.004476954572699511
+          },
+          {
+            "cut": 0.75,
+            "inputs": 720,
+            "error_norm2": 0.002843613369229527
+          }
+        ],
+        "projected_norm2": 318.14631741594656,
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 2063,
+        "first_inputs": 1032,
+        "t_norm2": 640.9595286166046,
+        "reciprocity_rel": 0.003294273992355834,
+        "reversal_rel": 0.005463319871872604,
+        "sigma_min": 0.0002893850869544441,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1032,
+            "error_norm2": 32.981033884685104
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1033,
+            "error_norm2": 6.5263068244917415
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1040,
+            "error_norm2": 0.5120207338177165
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1053,
+            "error_norm2": 0.1863494304808183
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1094,
+            "error_norm2": 0.04092642384931126,
+            "projected_error_norm2": 0.021778769704804475
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1171,
+            "error_norm2": 0.013462143839743434
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1194,
+            "error_norm2": 0.011467119800232212,
+            "projected_error_norm2": 0.006738415322632724
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1282,
+            "error_norm2": 0.007687870657300252
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1394,
+            "error_norm2": 0.006031815822684042
+          }
+        ],
+        "projected_norm2": 640.9577896547291,
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 2063,
+        "first_inputs": 1032,
+        "t_norm2": 641.4011845943892,
+        "reciprocity_rel": 0.0032696440893105585,
+        "reversal_rel": 0.0053752392777224635,
+        "sigma_min": 0.0005499382394445441,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1032,
+            "error_norm2": 30.09441234530258
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1033,
+            "error_norm2": 7.923500868155857
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1039,
+            "error_norm2": 0.55766607594848
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1053,
+            "error_norm2": 0.19471990220817229
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1093,
+            "error_norm2": 0.0371031275862646,
+            "projected_error_norm2": 0.019928385858676366
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1171,
+            "error_norm2": 0.012549483099072728
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1194,
+            "error_norm2": 0.010877768515850008,
+            "projected_error_norm2": 0.006425187578634434
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1281,
+            "error_norm2": 0.007548922224170057
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1393,
+            "error_norm2": 0.005954869502557298
+          }
+        ],
+        "projected_norm2": 641.3994703579039,
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 2106,
+        "first_inputs": 1053,
+        "t_norm2": 647.6417367384954,
+        "reciprocity_rel": 0.003162488174524487,
+        "reversal_rel": 0.005423605755136021,
+        "sigma_min": 0.0005679399735420559,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1053,
+            "error_norm2": 69.87396476323262
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1055,
+            "error_norm2": 3.631897982989382
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1061,
+            "error_norm2": 0.5737052263729238
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1076,
+            "error_norm2": 0.19260898753376343
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1118,
+            "error_norm2": 0.0369439192544532,
+            "projected_error_norm2": 0.02038225720186409
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1195,
+            "error_norm2": 0.01277542436335378
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1219,
+            "error_norm2": 0.011162063318387351,
+            "projected_error_norm2": 0.006866438232030113
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1307,
+            "error_norm2": 0.008107757367415609
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1421,
+            "error_norm2": 0.006453217881716409
+          }
+        ],
+        "projected_norm2": 647.6401174185268,
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 2106,
+        "first_inputs": 1053,
+        "t_norm2": 648.3648650578157,
+        "reciprocity_rel": 0.003166058665437486,
+        "reversal_rel": 0.005473152531316044,
+        "sigma_min": 0.00036664787864183946,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1053,
+            "error_norm2": 112.95355235054257
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1054,
+            "error_norm2": 4.509980519192449
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1062,
+            "error_norm2": 0.6529326045471533
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1074,
+            "error_norm2": 0.19418879955118395
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1115,
+            "error_norm2": 0.04181141229359166,
+            "projected_error_norm2": 0.02281317364295615
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1196,
+            "error_norm2": 0.01333342511476195
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1218,
+            "error_norm2": 0.011715389589310895,
+            "projected_error_norm2": 0.007149408306036114
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1308,
+            "error_norm2": 0.008156567874475022
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1421,
+            "error_norm2": 0.006536991431615494
+          }
+        ],
+        "projected_norm2": 648.3632402671711,
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 1053,
+        "first_inputs": 527,
+        "t_norm2": 325.96565646076937,
+        "reciprocity_rel": 0.0033262248330281135,
+        "reversal_rel": 0.005852663534132195,
+        "sigma_min": 0.001550133516732666,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 527,
+            "error_norm2": 6.669293004788194
+          },
+          {
+            "cut": 0.001,
+            "inputs": 527,
+            "error_norm2": 6.669293004788194
+          },
+          {
+            "cut": 0.01,
+            "inputs": 530,
+            "error_norm2": 0.2663838490214073
+          },
+          {
+            "cut": 0.03,
+            "inputs": 535,
+            "error_norm2": 0.08755826670006078
+          },
+          {
+            "cut": 0.1,
+            "inputs": 556,
+            "error_norm2": 0.025303975777818167,
+            "projected_error_norm2": 0.013302495261361598
+          },
+          {
+            "cut": 0.25,
+            "inputs": 602,
+            "error_norm2": 0.00843215608004618
+          },
+          {
+            "cut": 0.3,
+            "inputs": 616,
+            "error_norm2": 0.007243216093364155,
+            "projected_error_norm2": 0.00407382986611322
+          },
+          {
+            "cut": 0.5,
+            "inputs": 665,
+            "error_norm2": 0.004801593328057925
+          },
+          {
+            "cut": 0.75,
+            "inputs": 728,
+            "error_norm2": 0.003378794738547245
+          }
+        ],
+        "projected_norm2": 325.96475485835515,
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1053,
+        "first_inputs": 527,
+        "t_norm2": 328.03168384547877,
+        "reciprocity_rel": 0.002799462034855217,
+        "reversal_rel": 0.0047526020965896615,
+        "sigma_min": 0.0013129586497099737,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 527,
+            "error_norm2": 1.994934602945258
+          },
+          {
+            "cut": 0.001,
+            "inputs": 527,
+            "error_norm2": 1.994934602945258
+          },
+          {
+            "cut": 0.01,
+            "inputs": 530,
+            "error_norm2": 0.15842283171958757
+          },
+          {
+            "cut": 0.03,
+            "inputs": 535,
+            "error_norm2": 0.05248947203259733
+          },
+          {
+            "cut": 0.1,
+            "inputs": 553,
+            "error_norm2": 0.012647896522076154,
+            "projected_error_norm2": 0.0067102030288685435
+          },
+          {
+            "cut": 0.25,
+            "inputs": 595,
+            "error_norm2": 0.006049891431515083
+          },
+          {
+            "cut": 0.3,
+            "inputs": 608,
+            "error_norm2": 0.0050484094499084805,
+            "projected_error_norm2": 0.0028493414974855623
+          },
+          {
+            "cut": 0.5,
+            "inputs": 658,
+            "error_norm2": 0.003386034649025441
+          },
+          {
+            "cut": 0.75,
+            "inputs": 728,
+            "error_norm2": 0.002148257370944073
+          }
+        ],
+        "projected_norm2": 328.031041150405,
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 1053,
+        "first_inputs": 527,
+        "t_norm2": 326.27685075331465,
+        "reciprocity_rel": 0.003321177202318121,
+        "reversal_rel": 0.00569212227832466,
+        "sigma_min": 0.0028565943195066144,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 527,
+            "error_norm2": 1.7455529895549837
+          },
+          {
+            "cut": 0.001,
+            "inputs": 527,
+            "error_norm2": 1.7455529895549837
+          },
+          {
+            "cut": 0.01,
+            "inputs": 530,
+            "error_norm2": 0.17777587929460714
+          },
+          {
+            "cut": 0.03,
+            "inputs": 535,
+            "error_norm2": 0.06415380372944028
+          },
+          {
+            "cut": 0.1,
+            "inputs": 553,
+            "error_norm2": 0.02078229650945159,
+            "projected_error_norm2": 0.01089572697753858
+          },
+          {
+            "cut": 0.25,
+            "inputs": 594,
+            "error_norm2": 0.009309235790035255
+          },
+          {
+            "cut": 0.3,
+            "inputs": 607,
+            "error_norm2": 0.007989387142516272,
+            "projected_error_norm2": 0.004432371172100098
+          },
+          {
+            "cut": 0.5,
+            "inputs": 658,
+            "error_norm2": 0.004877727483458016
+          },
+          {
+            "cut": 0.75,
+            "inputs": 729,
+            "error_norm2": 0.0027877481740906
+          }
+        ],
+        "projected_norm2": 326.27595102709756,
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1053,
+        "first_inputs": 527,
+        "t_norm2": 328.24718006103996,
+        "reciprocity_rel": 0.0027794815597016326,
+        "reversal_rel": 0.004801374186221381,
+        "sigma_min": 8.577610368078278e-05,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 527,
+            "error_norm2": 985.9102565170031
+          },
+          {
+            "cut": 0.001,
+            "inputs": 528,
+            "error_norm2": 0.34603072515192124
+          },
+          {
+            "cut": 0.01,
+            "inputs": 530,
+            "error_norm2": 0.14850375611604058
+          },
+          {
+            "cut": 0.03,
+            "inputs": 538,
+            "error_norm2": 0.05297692382404023
+          },
+          {
+            "cut": 0.1,
+            "inputs": 558,
+            "error_norm2": 0.016258103103194296,
+            "projected_error_norm2": 0.008859414167428187
+          },
+          {
+            "cut": 0.25,
+            "inputs": 603,
+            "error_norm2": 0.004906015295715339
+          },
+          {
+            "cut": 0.3,
+            "inputs": 616,
+            "error_norm2": 0.004335934454762472,
+            "projected_error_norm2": 0.0024860466023193255
+          },
+          {
+            "cut": 0.5,
+            "inputs": 666,
+            "error_norm2": 0.003286438214574647
+          },
+          {
+            "cut": 0.75,
+            "inputs": 727,
+            "error_norm2": 0.002505669670190286
+          }
+        ],
+        "projected_norm2": 328.2465460911841,
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "weight": 1
+      }
+    ],
+    "guards": [
+      {
+        "cut": 1e-12,
+        "inputs": 8342,
+        "total": 16676,
+        "saved_fraction": 0.49976013432477817,
+        "t_error": 0.4662360641307037
+      },
+      {
+        "cut": 0.001,
+        "inputs": 8351,
+        "total": 16676,
+        "saved_fraction": 0.49922043655552895,
+        "t_error": 0.09420359769901597
+      },
+      {
+        "cut": 0.01,
+        "inputs": 8400,
+        "total": 16676,
+        "saved_fraction": 0.4962820820340609,
+        "t_error": 0.028949657015288663
+      },
+      {
+        "cut": 0.03,
+        "inputs": 8505,
+        "total": 16676,
+        "saved_fraction": 0.48998560805948665,
+        "t_error": 0.01639359307354582
+      },
+      {
+        "cut": 0.1,
+        "inputs": 8839,
+        "total": 16676,
+        "saved_fraction": 0.4699568241784601,
+        "t_error": 0.007703670796980554,
+        "projected_t_error": 0.005652752234558348,
+        "difference": {
+          "max_over_m11": 0.0032287086974630156,
+          "component": "M11",
+          "theta_deg": 179.20000000000002,
+          "ldr_rel": -0.0007045278857809034,
+          "m11_180_rel": -0.00318699777465814,
+          "per_component": [
+            0.0032287086974630156,
+            0.0006659694191863682,
+            0.0019010047022889839,
+            0.0019009645025412974,
+            0.0006283023794362787,
+            0.0007301481224412447
+          ]
+        },
+        "csca": 348.54581625734716,
+        "ldr": 0.20554669690656208
+      },
+      {
+        "cut": 0.25,
+        "inputs": 9502,
+        "total": 16676,
+        "saved_fraction": 0.4301990885104342,
+        "t_error": 0.00453908204752238
+      },
+      {
+        "cut": 0.3,
+        "inputs": 9697,
+        "total": 16676,
+        "saved_fraction": 0.4185056368433677,
+        "t_error": 0.004216637824351548,
+        "projected_t_error": 0.0032379011588629138,
+        "difference": {
+          "max_over_m11": 0.002995092509868334,
+          "component": "M11",
+          "theta_deg": 179.4,
+          "ldr_rel": -0.0007591227166725556,
+          "m11_180_rel": -0.002985351252538182,
+          "per_component": [
+            0.002995092509868334,
+            0.0005791213797018035,
+            0.0017525342801737664,
+            0.0017525342801737664,
+            0.00045471637072994124,
+            0.0006041798405847224
+          ]
+        },
+        "csca": 348.55393185349584,
+        "ldr": 0.2055354672077682
+      },
+      {
+        "cut": 0.5,
+        "inputs": 10453,
+        "total": 16676,
+        "saved_fraction": 0.3731710242264332,
+        "t_error": 0.0034754352881623063
+      },
+      {
+        "cut": 0.75,
+        "inputs": 11422,
+        "total": 16676,
+        "saved_fraction": 0.3150635644039338,
+        "t_error": 0.0030100944547687713
+      }
+    ],
+    "direct": {
+      "ldr": 0.2056916123833574,
+      "csca": 348.6281231786137
+    }
+  },
+  "100": {
+    "ka": 100.0,
+    "device": "cpu",
+    "L": 148,
+    "M": 93,
+    "replay_s": 108.51728046906646,
+    "systems": [
+      {
+        "modes": 1589,
+        "first_inputs": 795,
+        "t_norm2": 516.5761224521054,
+        "reciprocity_rel": 0.0024644642433405105,
+        "reversal_rel": 0.003949422998448331,
+        "sigma_min": 0.0002877993239501641,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 795,
+            "error_norm2": 38.35679499647489
+          },
+          {
+            "cut": 0.001,
+            "inputs": 796,
+            "error_norm2": 1.3920593023410828
+          },
+          {
+            "cut": 0.01,
+            "inputs": 801,
+            "error_norm2": 0.19084753651484576
+          },
+          {
+            "cut": 0.03,
+            "inputs": 813,
+            "error_norm2": 0.06684113602811971
+          },
+          {
+            "cut": 0.1,
+            "inputs": 851,
+            "error_norm2": 0.014656642929868386,
+            "projected_error_norm2": 0.007855422386429068
+          },
+          {
+            "cut": 0.25,
+            "inputs": 922,
+            "error_norm2": 0.005595863169214284
+          },
+          {
+            "cut": 0.3,
+            "inputs": 944,
+            "error_norm2": 0.004838776821351006,
+            "projected_error_norm2": 0.0027079958099178623
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1016,
+            "error_norm2": 0.0034545333256950513
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1111,
+            "error_norm2": 0.0024393094036744695
+          }
+        ],
+        "projected_norm2": 516.5753380849806,
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1589,
+        "first_inputs": 795,
+        "t_norm2": 517.746336262255,
+        "reciprocity_rel": 0.0028766535440918287,
+        "reversal_rel": 0.004988346271363951,
+        "sigma_min": 0.0011395154636126674,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 795,
+            "error_norm2": 7.313007007701902
+          },
+          {
+            "cut": 0.001,
+            "inputs": 795,
+            "error_norm2": 7.313007007701902
+          },
+          {
+            "cut": 0.01,
+            "inputs": 801,
+            "error_norm2": 0.43444197953983377
+          },
+          {
+            "cut": 0.03,
+            "inputs": 813,
+            "error_norm2": 0.11583941109326201
+          },
+          {
+            "cut": 0.1,
+            "inputs": 851,
+            "error_norm2": 0.02915550937221885,
+            "projected_error_norm2": 0.015288759003856366
+          },
+          {
+            "cut": 0.25,
+            "inputs": 921,
+            "error_norm2": 0.009934417868635147
+          },
+          {
+            "cut": 0.3,
+            "inputs": 943,
+            "error_norm2": 0.008118294584452275,
+            "projected_error_norm2": 0.004512541439299246
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1015,
+            "error_norm2": 0.005165648391411717
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1112,
+            "error_norm2": 0.003391011070774036
+          }
+        ],
+        "projected_norm2": 517.7452651568913,
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 1589,
+        "first_inputs": 795,
+        "t_norm2": 516.2838329080926,
+        "reciprocity_rel": 0.0024678509472246994,
+        "reversal_rel": 0.003962134187698269,
+        "sigma_min": 0.0001133932371855363,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 795,
+            "error_norm2": 5.913805728736073
+          },
+          {
+            "cut": 0.001,
+            "inputs": 796,
+            "error_norm2": 0.7355753828189712
+          },
+          {
+            "cut": 0.01,
+            "inputs": 801,
+            "error_norm2": 0.17936112420336067
+          },
+          {
+            "cut": 0.03,
+            "inputs": 814,
+            "error_norm2": 0.07239765450848418
+          },
+          {
+            "cut": 0.1,
+            "inputs": 852,
+            "error_norm2": 0.016168316812981608,
+            "projected_error_norm2": 0.008604855826477478
+          },
+          {
+            "cut": 0.25,
+            "inputs": 924,
+            "error_norm2": 0.0056380603323741285
+          },
+          {
+            "cut": 0.3,
+            "inputs": 945,
+            "error_norm2": 0.004803155851156173,
+            "projected_error_norm2": 0.0026961428599765174
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1017,
+            "error_norm2": 0.0032485786115327136
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1112,
+            "error_norm2": 0.002343034219538946
+          }
+        ],
+        "projected_norm2": 516.2830468287108,
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1589,
+        "first_inputs": 795,
+        "t_norm2": 517.3422001111447,
+        "reciprocity_rel": 0.002865751193425451,
+        "reversal_rel": 0.004912576761892273,
+        "sigma_min": 0.0007546185047615101,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 795,
+            "error_norm2": 13.50641453627736
+          },
+          {
+            "cut": 0.001,
+            "inputs": 796,
+            "error_norm2": 2.7303603578483058
+          },
+          {
+            "cut": 0.01,
+            "inputs": 802,
+            "error_norm2": 0.3219613659416932
+          },
+          {
+            "cut": 0.03,
+            "inputs": 814,
+            "error_norm2": 0.10002268393798416
+          },
+          {
+            "cut": 0.1,
+            "inputs": 852,
+            "error_norm2": 0.026295937397780137,
+            "projected_error_norm2": 0.013873183133576425
+          },
+          {
+            "cut": 0.25,
+            "inputs": 924,
+            "error_norm2": 0.009609013633142127
+          },
+          {
+            "cut": 0.3,
+            "inputs": 945,
+            "error_norm2": 0.008096367656154976,
+            "projected_error_norm2": 0.0044591704832163985
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1016,
+            "error_norm2": 0.00517933619295365
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1111,
+            "error_norm2": 0.00331505428529624
+          }
+        ],
+        "projected_norm2": 517.3411379390316,
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 3178,
+        "first_inputs": 1589,
+        "t_norm2": 1033.8287078289625,
+        "reciprocity_rel": 0.002686164306910602,
+        "reversal_rel": 0.004973763077404862,
+        "sigma_min": 0.0006130413241786592,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1589,
+            "error_norm2": 32.746598414667176
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1590,
+            "error_norm2": 16.12054198137054
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1601,
+            "error_norm2": 0.7491709164147493
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1621,
+            "error_norm2": 0.17064201021216
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1681,
+            "error_norm2": 0.05143048945114779,
+            "projected_error_norm2": 0.028307940923975095
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1798,
+            "error_norm2": 0.023073980326847723
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1835,
+            "error_norm2": 0.019631028659444015,
+            "projected_error_norm2": 0.011778193547415178
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1982,
+            "error_norm2": 0.009409392575474565
+          },
+          {
+            "cut": 0.75,
+            "inputs": 2152,
+            "error_norm2": 0.007110427433650514
+          }
+        ],
+        "projected_norm2": 1033.82684293657,
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 3178,
+        "first_inputs": 1589,
+        "t_norm2": 1033.4238174070797,
+        "reciprocity_rel": 0.0026869636326204444,
+        "reversal_rel": 0.004929909986532302,
+        "sigma_min": 0.0005397821808295838,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1589,
+            "error_norm2": 75.00055109790384
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1591,
+            "error_norm2": 7.5171689781860085
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1600,
+            "error_norm2": 0.5900409838397959
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1622,
+            "error_norm2": 0.1591303420224366
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1679,
+            "error_norm2": 0.05232053581980145,
+            "projected_error_norm2": 0.028720732941009113
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1798,
+            "error_norm2": 0.023909258836148695
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1837,
+            "error_norm2": 0.019353583788274245,
+            "projected_error_norm2": 0.011662095573657352
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1981,
+            "error_norm2": 0.009312221412882763
+          },
+          {
+            "cut": 0.75,
+            "inputs": 2152,
+            "error_norm2": 0.006982043919616461
+          }
+        ],
+        "projected_norm2": 1033.4219521354735,
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 3177,
+        "first_inputs": 1589,
+        "t_norm2": 1028.8672119308892,
+        "reciprocity_rel": 0.0026269881207906893,
+        "reversal_rel": 0.00501816484249598,
+        "sigma_min": 0.0002136121495495413,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1589,
+            "error_norm2": 167.45214225081403
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1591,
+            "error_norm2": 4.190243608757124
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1601,
+            "error_norm2": 0.8224994356839517
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1621,
+            "error_norm2": 0.1841749241002617
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1684,
+            "error_norm2": 0.053460484688570925,
+            "projected_error_norm2": 0.02991594450175537
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1800,
+            "error_norm2": 0.025096865272324548
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1839,
+            "error_norm2": 0.019936269020710988,
+            "projected_error_norm2": 0.012039273656838998
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1985,
+            "error_norm2": 0.009289483034649085
+          },
+          {
+            "cut": 0.75,
+            "inputs": 2155,
+            "error_norm2": 0.007113036802270157
+          }
+        ],
+        "projected_norm2": 1028.865436860439,
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 3177,
+        "first_inputs": 1589,
+        "t_norm2": 1029.2346403154306,
+        "reciprocity_rel": 0.002639540685194407,
+        "reversal_rel": 0.005057475740971771,
+        "sigma_min": 0.00017113364988135716,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 1589,
+            "error_norm2": 56.806434160413325
+          },
+          {
+            "cut": 0.001,
+            "inputs": 1590,
+            "error_norm2": 5.616875138997278
+          },
+          {
+            "cut": 0.01,
+            "inputs": 1601,
+            "error_norm2": 0.6153258890690956
+          },
+          {
+            "cut": 0.03,
+            "inputs": 1620,
+            "error_norm2": 0.19584509382396953
+          },
+          {
+            "cut": 0.1,
+            "inputs": 1681,
+            "error_norm2": 0.057821695516296547,
+            "projected_error_norm2": 0.03213147957502566
+          },
+          {
+            "cut": 0.25,
+            "inputs": 1800,
+            "error_norm2": 0.02648213664116202
+          },
+          {
+            "cut": 0.3,
+            "inputs": 1841,
+            "error_norm2": 0.020307828275139096,
+            "projected_error_norm2": 0.012271461747392461
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1986,
+            "error_norm2": 0.009389335836863206
+          },
+          {
+            "cut": 0.75,
+            "inputs": 2154,
+            "error_norm2": 0.007199243364029453
+          }
+        ],
+        "projected_norm2": 1029.232847600987,
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "weight": 2
+      },
+      {
+        "modes": 1616,
+        "first_inputs": 808,
+        "t_norm2": 516.5227451605034,
+        "reciprocity_rel": 0.0028508951256035918,
+        "reversal_rel": 0.005042122992257565,
+        "sigma_min": 0.0003897606593935176,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 808,
+            "error_norm2": 21.201654590073627
+          },
+          {
+            "cut": 0.001,
+            "inputs": 809,
+            "error_norm2": 1.7202237565634324
+          },
+          {
+            "cut": 0.01,
+            "inputs": 813,
+            "error_norm2": 0.14003747704344519
+          },
+          {
+            "cut": 0.03,
+            "inputs": 823,
+            "error_norm2": 0.05771442688060312
+          },
+          {
+            "cut": 0.1,
+            "inputs": 851,
+            "error_norm2": 0.02517542181638023,
+            "projected_error_norm2": 0.013590797162933843
+          },
+          {
+            "cut": 0.25,
+            "inputs": 916,
+            "error_norm2": 0.011791063436293166
+          },
+          {
+            "cut": 0.3,
+            "inputs": 937,
+            "error_norm2": 0.009213107947834025,
+            "projected_error_norm2": 0.005089648922281892
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1022,
+            "error_norm2": 0.005292304105190292
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1112,
+            "error_norm2": 0.003939115112623999
+          }
+        ],
+        "projected_norm2": 516.5216956374863,
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1616,
+        "first_inputs": 808,
+        "t_norm2": 515.0044154315217,
+        "reciprocity_rel": 0.002343458915354159,
+        "reversal_rel": 0.003987298834531165,
+        "sigma_min": 0.0002967435772138674,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 808,
+            "error_norm2": 16.95843842301708
+          },
+          {
+            "cut": 0.001,
+            "inputs": 809,
+            "error_norm2": 0.4524971683970064
+          },
+          {
+            "cut": 0.01,
+            "inputs": 813,
+            "error_norm2": 0.05915948066369899
+          },
+          {
+            "cut": 0.03,
+            "inputs": 821,
+            "error_norm2": 0.029394188085336472
+          },
+          {
+            "cut": 0.1,
+            "inputs": 850,
+            "error_norm2": 0.012838696044914052,
+            "projected_error_norm2": 0.007157984862547843
+          },
+          {
+            "cut": 0.25,
+            "inputs": 913,
+            "error_norm2": 0.0066453900591438575
+          },
+          {
+            "cut": 0.3,
+            "inputs": 934,
+            "error_norm2": 0.0055655363493894725,
+            "projected_error_norm2": 0.003076316839782739
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1021,
+            "error_norm2": 0.003396950007022945
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1111,
+            "error_norm2": 0.0026909131268653317
+          }
+        ],
+        "projected_norm2": 515.0037083562049,
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "weight": 1
+      },
+      {
+        "modes": 1616,
+        "first_inputs": 808,
+        "t_norm2": 516.8259871119106,
+        "reciprocity_rel": 0.0028850810336550105,
+        "reversal_rel": 0.005146148862834193,
+        "sigma_min": 0.0001242093543553145,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 808,
+            "error_norm2": 266.44110050315726
+          },
+          {
+            "cut": 0.001,
+            "inputs": 809,
+            "error_norm2": 0.9086044373095519
+          },
+          {
+            "cut": 0.01,
+            "inputs": 813,
+            "error_norm2": 0.1720388299168141
+          },
+          {
+            "cut": 0.03,
+            "inputs": 821,
+            "error_norm2": 0.0707908453158152
+          },
+          {
+            "cut": 0.1,
+            "inputs": 851,
+            "error_norm2": 0.025609468678120195,
+            "projected_error_norm2": 0.013762192536932442
+          },
+          {
+            "cut": 0.25,
+            "inputs": 911,
+            "error_norm2": 0.01241011635848325
+          },
+          {
+            "cut": 0.3,
+            "inputs": 929,
+            "error_norm2": 0.00963403989479207,
+            "projected_error_norm2": 0.005315812008320495
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1018,
+            "error_norm2": 0.005712588265051279
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1113,
+            "error_norm2": 0.004007880319811527
+          }
+        ],
+        "projected_norm2": 516.82491163669,
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "weight": 1
+      },
+      {
+        "modes": 1616,
+        "first_inputs": 808,
+        "t_norm2": 515.5463710359368,
+        "reciprocity_rel": 0.002350485640644625,
+        "reversal_rel": 0.00400657172070104,
+        "sigma_min": 0.001033791959321889,
+        "guards": [
+          {
+            "cut": 1e-12,
+            "inputs": 808,
+            "error_norm2": 1.014226506670061
+          },
+          {
+            "cut": 0.001,
+            "inputs": 808,
+            "error_norm2": 1.014226506670061
+          },
+          {
+            "cut": 0.01,
+            "inputs": 812,
+            "error_norm2": 0.06385603931418994
+          },
+          {
+            "cut": 0.03,
+            "inputs": 822,
+            "error_norm2": 0.030589100363575965
+          },
+          {
+            "cut": 0.1,
+            "inputs": 851,
+            "error_norm2": 0.012780682638096945,
+            "projected_error_norm2": 0.007196345740255771
+          },
+          {
+            "cut": 0.25,
+            "inputs": 913,
+            "error_norm2": 0.006936426556854902
+          },
+          {
+            "cut": 0.3,
+            "inputs": 935,
+            "error_norm2": 0.005361044882249323,
+            "projected_error_norm2": 0.002970867666410857
+          },
+          {
+            "cut": 0.5,
+            "inputs": 1019,
+            "error_norm2": 0.0035033141514484003
+          },
+          {
+            "cut": 0.75,
+            "inputs": 1111,
+            "error_norm2": 0.0027353953108074985
+          }
+        ],
+        "projected_norm2": 515.5456589654673,
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "weight": 1
+      }
+    ],
+    "guards": [
+      {
+        "cut": 1e-12,
+        "inputs": 12768,
+        "total": 25530,
+        "saved_fraction": 0.49988249118683903,
+        "t_error": 0.2890717197696987
+      },
+      {
+        "cut": 0.001,
+        "inputs": 12780,
+        "total": 25530,
+        "saved_fraction": 0.49941245593419503,
+        "t_error": 0.08194872265764631
+      },
+      {
+        "cut": 0.01,
+        "inputs": 12859,
+        "total": 25530,
+        "saved_fraction": 0.49631805718762245,
+        "t_error": 0.023972097755619887
+      },
+      {
+        "cut": 0.03,
+        "inputs": 13025,
+        "total": 25530,
+        "saved_fraction": 0.48981590285938115,
+        "t_error": 0.012591406754817795
+      },
+      {
+        "cut": 0.1,
+        "inputs": 13534,
+        "total": 25530,
+        "saved_fraction": 0.46987857422640034,
+        "t_error": 0.006918780460556634,
+        "projected_t_error": 0.005126943500259239,
+        "difference": {
+          "max_over_m11": 0.0030970933837355472,
+          "component": "M11",
+          "theta_deg": 179.60000000000002,
+          "ldr_rel": -0.0010978918639185098,
+          "m11_180_rel": -0.0030902993524034583,
+          "per_component": [
+            0.0030970933837355472,
+            0.0006531614496355091,
+            0.001739492335945817,
+            0.00173948765246595,
+            0.00036235936699090005,
+            0.0005967440116544931
+          ]
+        },
+        "csca": 557.6604295014326,
+        "ldr": 0.20292821381342094
+      },
+      {
+        "cut": 0.25,
+        "inputs": 14540,
+        "total": 25530,
+        "saved_fraction": 0.4304739522130826,
+        "t_error": 0.0046321031089015235
+      },
+      {
+        "cut": 0.3,
+        "inputs": 14864,
+        "total": 25530,
+        "saved_fraction": 0.417783000391696,
+        "t_error": 0.0041580598726271,
+        "projected_t_error": 0.003194106585967883,
+        "difference": {
+          "max_over_m11": 0.002565730945830104,
+          "component": "M11",
+          "theta_deg": 179.8,
+          "ldr_rel": -0.001116587545678005,
+          "m11_180_rel": -0.002565266153298773,
+          "per_component": [
+            0.002565730945830104,
+            0.0005095499602532645,
+            0.0013863223119731892,
+            0.0013863223119731892,
+            0.0002750026834157043,
+            0.0004901934936495339
+          ]
+        },
+        "csca": 557.6680079342253,
+        "ldr": 0.202924415762266
+      },
+      {
+        "cut": 0.5,
+        "inputs": 16078,
+        "total": 25530,
+        "saved_fraction": 0.3702311006658833,
+        "t_error": 0.002977181075641413
+      },
+      {
+        "cut": 0.75,
+        "inputs": 17506,
+        "total": 25530,
+        "saved_fraction": 0.31429690560125345,
+        "t_error": 0.0025682029874026795
+      }
+    ],
+    "direct": {
+      "ldr": 0.20315125192004882,
+      "csca": 557.7671821436238
+    }
+  }
+}

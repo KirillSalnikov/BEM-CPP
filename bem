@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Command-line entry point for BEM-CPP."""
-from pathlib import Path
-import sys
+"""The public command line entry point."""
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
-from bem_cli import main
+import os
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS"):
+        os.environ[key] = "1"
+    from scripts.bem_cli import main
+
+    main()

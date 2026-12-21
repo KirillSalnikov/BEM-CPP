@@ -1,0 +1,720 @@
+[
+  {
+    "order": 148,
+    "mmax": null,
+    "repeat": 3,
+    "medians": {
+      "device": {
+        "wall_s": 4.2130805180058815,
+        "read_s": 1.9134323920006864,
+        "pack_s": 2.8008970890077762,
+        "angular_s": 0.7231461870251223,
+        "input_buffer_bytes": 219040000
+      },
+      "panels": {
+        "wall_s": 1.5748829909716733,
+        "read_s": 0.15366507484577596,
+        "pack_s": 0.7037456010002643,
+        "angular_s": 0.7202860309625976,
+        "input_buffer_bytes": 33507200
+      }
+    },
+    "runs": [
+      {
+        "csca": 556.2404662393621,
+        "cext": 556.2453718190196,
+        "column_defect": 5.9205482111501627e-05,
+        "balance": 8.819092986667165e-06,
+        "ldr_180": 0.22241741189376693,
+        "engine": "gauss",
+        "so3_s": 10.590271036024205,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2404659692646,
+        "integral_rel": -4.855769120126752e-10,
+        "wall_s": 11.166192925011273,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 148,
+        "max_m": 148,
+        "pack_s": 9.314800787018612,
+        "read_s": 8.262204715691041,
+        "gpu_pack": true,
+        "panel_pack": false,
+        "input_buffer_bytes": 219040000,
+        "angular_s": 1.250025112007279,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "device",
+        "cycle": 1,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2404662393621,
+        "cext": 556.2453718190197,
+        "column_defect": 5.9205482111501627e-05,
+        "balance": 8.81909298688921e-06,
+        "ldr_180": 0.22241741189376693,
+        "engine": "gauss",
+        "so3_s": 1.4397303839796223,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2404659692646,
+        "integral_rel": -4.855769120126752e-10,
+        "wall_s": 1.5748829909716733,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 148,
+        "max_m": 148,
+        "pack_s": 0.7037456010002643,
+        "read_s": 0.15366507484577596,
+        "gpu_pack": true,
+        "panel_pack": true,
+        "input_buffer_bytes": 33507200,
+        "angular_s": 0.7202860309625976,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "panels",
+        "cycle": 1,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2404662393621,
+        "cext": 556.2453718190197,
+        "column_defect": 5.9205482111501627e-05,
+        "balance": 8.81909298688921e-06,
+        "ldr_180": 0.22241741189376693,
+        "engine": "gauss",
+        "so3_s": 12.117319548036903,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2404659692646,
+        "integral_rel": -4.855769120126752e-10,
+        "wall_s": 12.446296312031336,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 148,
+        "max_m": 148,
+        "pack_s": 9.868394170014653,
+        "read_s": 8.740287653927226,
+        "gpu_pack": true,
+        "panel_pack": true,
+        "input_buffer_bytes": 33507200,
+        "angular_s": 2.167426384985447,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "panels",
+        "cycle": 2,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2404662393621,
+        "cext": 556.2453718190196,
+        "column_defect": 5.9205482111501627e-05,
+        "balance": 8.819092986667165e-06,
+        "ldr_180": 0.22241741189376693,
+        "engine": "gauss",
+        "so3_s": 3.5354700789321214,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2404659692646,
+        "integral_rel": -4.855769120126752e-10,
+        "wall_s": 4.2130805180058815,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 148,
+        "max_m": 148,
+        "pack_s": 2.8008970890077762,
+        "read_s": 1.9134323920006864,
+        "gpu_pack": true,
+        "panel_pack": false,
+        "input_buffer_bytes": 219040000,
+        "angular_s": 0.719411929952912,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "device",
+        "cycle": 2,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2404662393621,
+        "cext": 556.2453718190196,
+        "column_defect": 5.9205482111501627e-05,
+        "balance": 8.819092986667165e-06,
+        "ldr_180": 0.22241741189376693,
+        "engine": "gauss",
+        "so3_s": 1.6453191200271249,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2404659692646,
+        "integral_rel": -4.855769120126752e-10,
+        "wall_s": 1.7897688099765219,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 148,
+        "max_m": 148,
+        "pack_s": 0.9108088719658554,
+        "read_s": 0.45049000810831785,
+        "gpu_pack": true,
+        "panel_pack": false,
+        "input_buffer_bytes": 219040000,
+        "angular_s": 0.7231461870251223,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "device",
+        "cycle": 3,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2404662393621,
+        "cext": 556.2453718190197,
+        "column_defect": 5.9205482111501627e-05,
+        "balance": 8.81909298688921e-06,
+        "ldr_180": 0.22241741189376693,
+        "engine": "gauss",
+        "so3_s": 1.2382191290380433,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2404659692646,
+        "integral_rel": -4.855769120126752e-10,
+        "wall_s": 1.3444827439961955,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 148,
+        "max_m": 148,
+        "pack_s": 0.5033647030359134,
+        "read_s": 0.14239105605520308,
+        "gpu_pack": true,
+        "panel_pack": true,
+        "input_buffer_bytes": 33507200,
+        "angular_s": 0.7197712199995294,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "panels",
+        "cycle": 3,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "order": 184,
+    "mmax": null,
+    "repeat": 3,
+    "medians": {
+      "device": {
+        "wall_s": 3.796160739962943,
+        "read_s": 1.369835605029948,
+        "pack_s": 2.1516624060459435,
+        "angular_s": 1.506753587978892,
+        "input_buffer_bytes": 520569856
+      },
+      "panels": {
+        "wall_s": 2.540320170985069,
+        "read_s": 0.28131771879270673,
+        "pack_s": 0.8988189999945462,
+        "angular_s": 1.506196659989655,
+        "input_buffer_bytes": 33493888
+      }
+    },
+    "runs": [
+      {
+        "csca": 556.2502983894768,
+        "cext": 556.2502897035117,
+        "column_defect": 2.336210463201995e-06,
+        "balance": 1.5615210013919523e-08,
+        "ldr_180": 0.2223035694544753,
+        "engine": "gauss",
+        "so3_s": 13.980794162023813,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2503037104011,
+        "integral_rel": 9.565701564184792e-09,
+        "wall_s": 14.122036429005675,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 184,
+        "max_m": 184,
+        "pack_s": 12.31702524801949,
+        "read_s": 11.316695400862955,
+        "gpu_pack": true,
+        "panel_pack": false,
+        "input_buffer_bytes": 520569856,
+        "angular_s": 1.6361835490097292,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "device",
+        "cycle": 1,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2502983894767,
+        "cext": 556.250289703512,
+        "column_defect": 2.336210463201995e-06,
+        "balance": 1.5615209347785708e-08,
+        "ldr_180": 0.2223035694544753,
+        "engine": "gauss",
+        "so3_s": 2.40553216409171,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2503037104011,
+        "integral_rel": 9.565701564184792e-09,
+        "wall_s": 2.538971863046754,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 184,
+        "max_m": 184,
+        "pack_s": 0.8833034740528092,
+        "read_s": 0.27529891108861193,
+        "gpu_pack": true,
+        "panel_pack": true,
+        "input_buffer_bytes": 33493888,
+        "angular_s": 1.506196659989655,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "panels",
+        "cycle": 1,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2502983894767,
+        "cext": 556.250289703512,
+        "column_defect": 2.336210463201995e-06,
+        "balance": 1.5615209347785708e-08,
+        "ldr_180": 0.2223035694544753,
+        "engine": "gauss",
+        "so3_s": 2.4197134890127927,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2503037104011,
+        "integral_rel": 9.565701564184792e-09,
+        "wall_s": 2.540320170985069,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 184,
+        "max_m": 184,
+        "pack_s": 0.8988189999945462,
+        "read_s": 0.28468517161672935,
+        "gpu_pack": true,
+        "panel_pack": true,
+        "input_buffer_bytes": 33493888,
+        "angular_s": 1.50575116899563,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "panels",
+        "cycle": 2,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2502983894768,
+        "cext": 556.2502897035117,
+        "column_defect": 2.336210463201995e-06,
+        "balance": 1.5615210013919523e-08,
+        "ldr_180": 0.2223035694544753,
+        "engine": "gauss",
+        "so3_s": 3.672266442037653,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2503037104011,
+        "integral_rel": 9.565701564184792e-09,
+        "wall_s": 3.796160739962943,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 184,
+        "max_m": 184,
+        "pack_s": 2.1516624060459435,
+        "read_s": 1.369835605029948,
+        "gpu_pack": true,
+        "panel_pack": false,
+        "input_buffer_bytes": 520569856,
+        "angular_s": 1.506753587978892,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "device",
+        "cycle": 2,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2502983894768,
+        "cext": 556.2502897035117,
+        "column_defect": 2.336210463201995e-06,
+        "balance": 1.5615210013919523e-08,
+        "ldr_180": 0.2223035694544753,
+        "engine": "gauss",
+        "so3_s": 3.3036197340115905,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2503037104011,
+        "integral_rel": 9.565701564184792e-09,
+        "wall_s": 3.4232805159990676,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 184,
+        "max_m": 184,
+        "pack_s": 1.7821810800232925,
+        "read_s": 0.9829721999703906,
+        "gpu_pack": true,
+        "panel_pack": false,
+        "input_buffer_bytes": 520569856,
+        "angular_s": 1.5063296469743364,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "device",
+        "cycle": 3,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "csca": 556.2502983894768,
+        "cext": 556.250289703512,
+        "column_defect": 2.336210463201995e-06,
+        "balance": 1.5615209569830313e-08,
+        "ldr_180": 0.2223035694544753,
+        "engine": "gauss",
+        "so3_s": 2.427203928993549,
+        "threads": 8,
+        "count": 1801,
+        "csca_integral": 556.2503037104011,
+        "integral_rel": 9.565701564184792e-09,
+        "wall_s": 2.549359677999746,
+        "source_format": "IITMHEX6",
+        "source_order": 184,
+        "contract": 184,
+        "max_m": 184,
+        "pack_s": 0.8993284230236895,
+        "read_s": 0.28131771879270673,
+        "gpu_pack": true,
+        "panel_pack": true,
+        "input_buffer_bytes": 33493888,
+        "angular_s": 1.5128468499751762,
+        "difference": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "packing": "panels",
+        "cycle": 3,
+        "vs_whole": {
+          "max_over_m11": 0.0,
+          "component": "M11",
+          "theta_deg": 0.0,
+          "ldr_rel": 0.0,
+          "m11_180_rel": 0.0,
+          "per_component": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    ]
+  }
+]

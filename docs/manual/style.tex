@@ -1,0 +1,30 @@
+\usepackage{fancyhdr,lastpage,titlesec,etoolbox,colortbl}
+\usepackage{microtype}
+\definecolor{navy}{HTML}{143355}
+\definecolor{lake}{HTML}{006F71}
+\definecolor{sand}{HTML}{A64717}
+\definecolor{slate}{HTML}{23394D}
+\definecolor{mist}{HTML}{EDF5F6}
+\definecolor{shadecolor}{HTML}{F1F6F9}
+\setlength{\headheight}{17pt}
+\setlength{\headsep}{7mm}
+\setlength{\footskip}{12mm}
+\setlength{\parskip}{5pt plus 0.6pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4.4pt}
+\renewcommand{\arraystretch}{1.13}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\bfseries\color{navy}\small BEM-CPP\quad\textcolor{lake}{2.0.0}}
+\fancyhead[R]{\sffamily\color{lake}\small РУКОВОДСТВО ПОЛЬЗОВАТЕЛЯ}
+\fancyfoot[L]{\sffamily\small\color{navy}Дифракция на диэлектрической частице}
+\fancyfoot[R]{\sffamily\bfseries\color{lake}\thepage\,/\,\pageref*{LastPage}}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{lake}\rule{0.14\headwidth}{1.4pt}\color{mist}\rule{0.86\headwidth}{1.4pt}\hss}}
+\titleformat{\section}{\sffamily\fontsize{19}{23}\selectfont\bfseries\color{navy}\raggedright}{\textcolor{lake}{\thesection}}{0.65em}{}
+\titleformat{\subsection}{\sffamily\fontsize{13}{15}\selectfont\bfseries\color{lake}\raggedright}{}{0pt}{}
+\titlespacing{\section}{0pt}{0pt}{6pt}
+\titlespacing{\subsection}{0pt}{9pt}{4pt}
+\BeforeBeginEnvironment{longtable}{\begingroup\sffamily\small\color{slate}\arrayrulecolor{lake}\setlength{\LTpre}{4pt}\setlength{\LTpost}{4.4pt}}
+\AfterEndEnvironment{longtable}{\endgroup}
+\renewenvironment{quote}{\begin{list}{}{\setlength\leftmargin{1.3em}\setlength\rightmargin{0.7em}\setlength\topsep{4pt}}\item\relax\sffamily\color{lake}}{\end{list}}
+\AtBeginDocument{\hypersetup{colorlinks=true,urlcolor=lake,linkcolor=navy,pdftitle={BEM-CPP 2.0.0. Руководство пользователя},pdfauthor={BEM-CPP}}\color{slate}}

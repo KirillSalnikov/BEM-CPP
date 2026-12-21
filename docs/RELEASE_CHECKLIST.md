@@ -1,34 +1,40 @@
-# Release Checklist
+# Проверка выпуска 2.0
 
-## Automated gate
+## Подготовить данные
 
-1. Run `scripts/release_audit.sh --gpu` from a clean checkout.
-2. Confirm that `git status --short` is empty after the audit.
-3. Run `examples/run_small_sphere_mie_check.sh` and archive its JSON and log.
-4. Record the GPU, driver, CUDA, compiler, command line, and Git commit.
+1. Сверить версию в `VERSION`, `CITATION.cff`, `CHANGELOG.md`, шаблоне CI и тексте [выпуска](RELEASE.md).
+2. Проверить эталоны на сфере и границе `examples/greek.obj`. Для заявленных сравнений указать обе сетки, угловой порядок, набор элементов, знаменатель ошибки и факт сходимости. Полный контроль строк матрицы и контроль линейных комбинаций входных волн нужно различать.
+3. Собрать справку из корня проекта. Для генерации нужны Pandoc 3.8, XeLaTeX, Lato, Noto Sans, Noto Serif и DejaVu Sans Mono. Версию для чтения и контрольные суммы можно проверить без TeX.
+4. После проверки происхождения данных обновить `results/SHA256SUMS` и проверить его в чистом дереве.
 
-## Numerical gate
+```bash
+python3 scripts/build_formula_map.py
+python3 scripts/build_manual.py
+python3 scripts/release_checks.py --write-checksums
+python3 scripts/release_checks.py
+sha256sum --quiet -c results/SHA256SUMS
+```
 
-For every parameter range claimed by a release:
+## Проверить сборки
 
-1. verify the true residual with the full operator;
-2. compare at least two surface refinements;
-3. vary quadrature and FMM accuracy independently;
-4. compare mixed precision with an FP64 control;
-5. inspect all relevant Mueller elements;
-6. compare spheres with Mie theory;
-7. compare sharp and asymmetric particles with an independently converged
-   edge-capable method;
-8. report setup, solve, far-field, and complete wall times separately.
+Запустите команды из чистого клона или распакованного архива исходников. Пакеты Python перечислены в `requirements-dev.txt`. Обе проверки завершаются ненулевым кодом при ошибке. Проверка GPU включает все проверки CPU.
 
-H(div)-BDM1 sharp-edge results are alpha quality until item 7 is satisfied for
-the claimed size, refractive-index, and shape range.
+```bash
+set -eo pipefail
+JOBS=2 scripts/release_audit.sh --host 2>&1 | tee ../CPU-audit.txt
+JOBS=3 ARCH=sm_120 scripts/release_audit.sh --gpu 2>&1 | tee ../GPU-audit.txt
+```
 
-## Publication gate
+Подставьте архитектуру своей карты. Для выпуска приложите отчёт настоящего устройства в `results/audit/GPU.txt`. Сохраните сведения об оборудовании и контрольную сумму исходников, удалите локальные пути. Если исполняемый код или тесты изменились, повторите аудит. Обновите список сумм данных и сохраните изменения в коммите.
 
-1. Update `VERSION`, `CHANGELOG.md`, and `CITATION.cff` together.
-2. Confirm `LICENSE` and `NOTICE` are present in the source archive.
-3. Publish the small reference outputs and SHA-256 checksums.
-4. Create an annotated `v<version>` Git tag from the audited commit.
-5. Run `scripts/package_release.sh` and verify its SHA-256 checksum.
-6. Attach the source archive, checksum, manual, and release audit log.
+```bash
+python3 scripts/release_checks.py --verify-gpu results/audit/GPU.txt
+python3 scripts/release_checks.py --write-checksums
+git status --short
+```
+
+## Собрать и выпустить
+
+`scripts/package_release.sh source` собирает архив из HEAD. Варианты `cpu` и `cuda` дополнительно используют уже собранные исполняемые файлы. Упаковщик проверяет состав архива, тест Ми для готовых программ и суммы SHA-256. Бинарные пакеты рассчитаны на библиотеки Ubuntu 24.04 для x86-64-v2. Для другой системы предпочтительна сборка из исходников.
+
+Сначала проверьте сборки на ветке `release/2.0`. Убедитесь, что в `archive/v1/pre-2.0` доступна последняя версия 1.x. Перенос в `main` должен сохранять историю. Для публикации используйте аннотированный тег `v2.0.0` на проверенном коммите. Сценарий `.github/workflows/ci.yml` проверит архивы и отпечаток аппаратного теста. После загрузки сверьте тег, набор приложений и `SHA256SUMS` на странице релиза.

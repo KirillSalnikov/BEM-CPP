@@ -1,35 +1,129 @@
-name: CI
+name: Build and verify BEM-CPP
 
 on:
   push:
+    branches: [main, 'release/**']
+    tags: ['v2.0.0']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  CXXFLAGS: -O3 -march=x86-64-v2 -ffp-contract=fast -fno-math-errno -fno-trapping-math
+  FFLAGS: -O3 -march=x86-64-v2
+  PYTHONDONTWRITEBYTECODE: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+  JOBS: '2'
+
 jobs:
-  host-audit:
+  host:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install host test dependencies
+      - name: Install host dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential gfortran python3 python3-matplotlib python3-numpy \
-            python3-psutil python3-pytest python3-scipy python3-venv libfftw3-double3
-      - name: Install validated numerical Python dependencies
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential gfortran libopenblas-dev python3-venv pkg-config
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -r requirements-dev.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Verify the CPU build
         run: |
-          python3 -m venv "$RUNNER_TEMP/bem-analysis-venv"
-          "$RUNNER_TEMP/bem-analysis-venv/bin/python" -m pip install \
-            -r config/requirements/analysis.txt numpy==2.4.2 scipy==1.17.0 pytest
-          "$RUNNER_TEMP/bem-analysis-venv/bin/python" -m pip install \
-            --index-url https://download.pytorch.org/whl/cpu torch
-          echo "$RUNNER_TEMP/bem-analysis-venv/bin" >> "$GITHUB_PATH"
-      - name: Build full analytic SO3 backends
-        run: make bin/tmatrix_so3_mstm bin/tmatrix_so3_mstm_fp32
-      - name: Run release host audit
-        run: CXX=g++ scripts/release_audit.sh --host
-      - name: Check host FFT, Taylor moments, planar symbols and D6h symmetry
-        run: OMP_NUM_THREADS=2 make host-face-fft-checks host-taylor-checks host-osrc-checks host-symmetry-check CXX=g++ -j2
+          set -o pipefail
+          mkdir -p dist
+          CUDA_VISIBLE_DEVICES='' scripts/release_audit.sh --host 2>&1 | tee dist/CPU-audit.txt
+          test -z "$(git status --porcelain)"
+      - name: Check packages from the tested commit
+        run: |
+          scripts/package_release.sh source
+          scripts/package_release.sh cpu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  cuda:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CUDA_HOME: /usr/local/cuda-12.8
+      NVCC_ARCH: >-
+        -gencode=arch=compute_75,code=sm_75
+        -gencode=arch=compute_80,code=sm_80
+        -gencode=arch=compute_86,code=sm_86
+        -gencode=arch=compute_89,code=sm_89
+        -gencode=arch=compute_90,code=sm_90
+        -gencode=arch=compute_120,code=sm_120
+        -gencode=arch=compute_80,code=compute_80
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CUDA compiler, cuBLAS and cuSOLVER
+        run: |
+          set -euo pipefail
+          curl --retry 4 -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb -o "$RUNNER_TEMP/cuda-key.deb"
+          echo "d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba  $RUNNER_TEMP/cuda-key.deb" | sha256sum --check
+          sudo dpkg -i "$RUNNER_TEMP/cuda-key.deb"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential gfortran libopenblas-dev python3-venv pkg-config \
+            cuda-nvcc-12-8 cuda-cudart-dev-12-8 cuda-cccl-12-8 libcublas-dev-12-8 libcusolver-dev-12-8
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -r requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "$CUDA_HOME/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$CUDA_HOME/lib64" >> "$GITHUB_ENV"
+      - name: Compile hybrid binaries, check libraries and package
+        run: |
+          make -j2 cuda
+          for bin in build/*_cuda; do
+            ldd "$bin"
+            if ldd "$bin" | grep -q 'not found'; then exit 1; fi
+          done
+          ./bem plan --device cuda --ka 80
+          scripts/package_release.sh cuda
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cuda
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [host, cuda]
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v2.0.0'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify the tag, source fingerprint and checksums
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          test "v$version" = "$GITHUB_REF_NAME"
+          python3 scripts/release_checks.py --verify-gpu results/audit/GPU.txt
+          cp docs/manual/MANUAL.pdf "dist/BEM-CPP-$version-manual-ru.pdf"
+          cp results/audit/GPU.txt dist/GPU-audit.txt
+          cp results/audit/sphere.json dist/sphere-mie.json
+          cd dist
+          sha256sum --check ./*.sha256
+          sha256sum ./*.tar.gz ./*.pdf ./*.txt ./*.json > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish the verified v2.0.0 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "BEM-CPP 2.0.0" --notes-file docs/RELEASE.md \
+            dist/*.tar.gz dist/*.sha256 dist/*.txt dist/*.pdf dist/*.json dist/SHA256SUMS

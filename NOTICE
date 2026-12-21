@@ -1,17 +1,20 @@
-BEM-CPP third-party notice
-==========================
+BEM-CPP 2.0
+===========
 
-The Sauter-Schwab region maps in src/muller_duffy.cpp follow the open-source
-Bempp-cl Duffy quadrature implementation and were rewritten for the P2 Muller
-reference triangle. Bempp-cl is distributed under the MIT License:
+The surface solver and command line interface are distributed under the
+MIT license in LICENSE. The included SO(3) averaging code is adapted from
+Kirill Salnikov's IITM (16b87034f66b6e0e1dea53af540168370d543449).
+See vendor/iitm/LICENSE and vendor/iitm/README.md.
 
-https://github.com/bempp/bempp-cl
+The MSTM rotation and coupling routines originate in Daniel Mackowski's
+MSTM (a0c982121cf9ac352531f4816639a07d814385bd). Their MIT license and
+modification history are in vendor/iitm/mstm/LICENSE and PROVENANCE.txt.
 
-No Bempp-cl binary dependency is required by the BEM-CPP solver.
+The Greek boundary in examples/greek.obj and the small comparison tables
+documented in results/greek/adda.json come from the BEM-CPP 1.x repository
+at ef29de596d4a0ac7560d5ed6601a4227c5c03c2e. The original files remain
+available under studies/greek/ in that commit. See results/surface/README.md
+for the sources of the reference prism calculations.
 
-The analytic full-SO(3) postprocessor under third_party/mstm is derived from
-Daniel Mackowski's MSTM code, commit a0c982121cf9ac352531f4816639a07d814385bd.
-Its MIT license is included as third_party/mstm/LICENSE. The extraction,
-convention adapter, OpenMP execution, and general-T completion are described
-in third_party/mstm/PROVENANCE.txt and scripts/tmatrix_so3_mstm.py.
-https://github.com/dmckwski/MSTM
+BLAS, LAPACK, OpenMP, the GNU Fortran runtime and NVIDIA CUDA libraries
+are external dependencies. No NVIDIA runtime library is redistributed.

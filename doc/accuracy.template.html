@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рассеяние на призме · сравнение по углам</title>
+<style>
+__STYLE__
+.controls{grid-template-columns:1.55fr 1.65fr 1fr}
+.modes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
+.modes button,button.primary{padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--frost)}
+.modes [aria-pressed=true],button.primary{background:var(--teal);color:white;border-color:var(--teal)}
+.grid{grid-template-columns:minmax(0,1.55fr) minmax(345px,1fr)}
+.figure{margin-top:5px}
+.figure svg{display:block;width:100%;touch-action:pan-y;cursor:crosshair;outline-offset:3px}
+.figure text{fill:var(--sub);font:13px system-ui,sans-serif}
+.figure .marker{fill:none;stroke:#50677b;stroke-dasharray:4 4;stroke-width:1}
+.panel h2{font-size:18px}
+#desc{background:#eff5f8;padding:12px 14px;border-radius:8px;display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:13px;font-size:13px}
+#desc p{font-size:13px}
+.a,#a{color:var(--blue)}.b,#b{color:#a75309}
+table td{padding:6px}
+#rows tr{cursor:pointer}
+#rows td button{font-weight:680}
+#theta{font-weight:720;font-size:18px}
+.cardline{border-top:1px solid var(--line);margin-top:10px;padding-top:12px}
+#ladder{background:var(--frost);padding:10px 12px;border-radius:7px;margin:12px 0}
+#ladder .flex{margin-top:5px;font-size:13px}
+.metric p{line-height:1.35}
+.guidance{margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.action{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;justify-content:space-between}
+article p{margin-top:7px}
+a{color:var(--teal)}
+@media(max-width:940px){.grid{grid-template-columns:1fr}.controls{grid-template-columns:1fr 1fr}.controls label:nth-child(3){grid-column:span 2}.metrics{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.controls,#desc,.guidance{grid-template-columns:1fr;gap:6px}.controls label:nth-child(3){grid-column:auto}.modes{gap:4px}.modes button{padding:4px 8px}td,th{font-size:12px;padding:5px 2px}.figure text{font-size:17px}.panel h2{font-size:17px}.flex{gap:7px}}
+</style>
+</head>
+<body>
+<header>
+__ICON__
+<div><div class="eyebrow">Дифракция на шестигранном столбике</div>
+<h1>Где расходятся решения</h1>
+<p>Матрица Мюллера · равномерные ориентации · <i>n</i> = 1,3116 · <i>H/W</i> = 1,64957 · λ = 0,532 мкм</p></div>
+</header>
+<noscript>Для просмотра угловых таблиц включите JavaScript. Краткая сводка доступна в файле differences.csv.</noscript>
+<section class="panel">
+<div class="controls">
+<label>Что сравниваем<select id="group"></select></label>
+<label>Пара расчётов<select id="pair"></select></label>
+<label>Углы рассеяния<select id="window">
+<option value="0 180">Все углы</option><option value="0 10">0° – 10°</option>
+<option value="140 180">140° – 180°</option><option value="170 180">170° – 180°</option>
+<option value="178 180">178° – 180°</option>
+</select></label>
+</div>
+<div id="desc"><div id="a"></div><div id="b"></div></div>
+<div class="metrics" aria-live="polite">
+<div class="metric"><label>Максимум |ΔM| / M₁₁ Б</label><div id="peak" class="kpi"></div><p id="where"></p></div>
+<div class="metric"><label>Разность M₁₁ при 180°</label><div id="back" class="kpi"></div><p>Относительно Б</p></div>
+<div class="metric"><label>Изменение LDR</label><div id="ldr" class="kpi"></div><p id="ldrValues"></p></div>
+<div class="metric"><label>Изменение сечения</label><div id="csca" class="kpi"></div><p id="area"></p></div>
+</div>
+</section>
+<div class="grid">
+<section class="panel">
+<div class="flex"><h2>Разность А и Б по углам</h2><button class="primary" id="peakJump">К максимуму</button></div>
+<div class="modes" id="modes" aria-label="Элемент матрицы"></div>
+<div class="figure"><svg id="difference" viewBox="0 0 640 220" role="img" aria-label="Разность расчётов в процентах M11 второго расчёта"></svg></div>
+<p class="note" id="differenceLabel"></p>
+<div class="flex cardline"><h2 id="curveHeading"></h2>
+<div class="legend"><span style="--swatch:#245aa5">А</span><span style="--swatch:#a75309">Б</span></div></div>
+<div class="figure"><svg id="curves" viewBox="0 0 640 220" role="img" aria-label="Две угловые зависимости"></svg></div>
+<p class="note" id="curveLabel"></p>
+</section>
+<section class="panel">
+<div class="flex"><h2>Значения при угле</h2><output id="theta" for="slider"></output></div>
+<input type="range" min="0" max="1800" value="0" id="slider" aria-label="Угол рассеяния">
+<p class="note">Щёлкните на графике или переместите ползунок. Строка таблицы выбирает элемент.</p>
+<div class="scroll"><table><thead><tr><th>Элемент</th><th class="a">А</th><th class="b">Б</th><th>Δ / M₁₁ Б</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="note">Элементы в мкм²/ср. В последнем столбце разность со знаком.</p>
+<div id="ladder"><h3>Максимумы по всем углам</h3><div id="maxima"></div></div>
+<div class="action"><button id="save">Скачать пару в CSV</button><button id="reset">Сбросить</button></div>
+</section>
+</div>
+<div class="guidance">
+<article class="panel"><h2>Как читать расхождение</h2>
+<p>Б служит точкой сравнения. На каждом угле берётся разность А − Б и делится на M₁₁ расчёта Б при этом угле. Это позволяет сравнивать поляризационные элементы вблизи их нулей. Первая карточка показывает максимум модуля по шести элементам и всем углам.</p>
+<p>При 180° величина LDR равна (M₁₁ − M₂₂) / (M₁₁ + M₂₂). На карточках LDR и сечения показано отношение А / Б минус единица. Для LDR проценты относительные.</p></article>
+<article class="panel"><h2>Что можно установить</h2>
+<p id="note"></p>
+<p>По разности двух решений нельзя установить, какое из них точнее. Изменение сетки, углового порядка и алгоритма усреднения проверяется отдельно. Для времени и памяти см. <a href="resources.html">калькулятор ресурсов</a>, для уравнений и условий опытов — <a href="method.pdf">руководство</a>.</p></article>
+</div>
+<footer>Все числа встроены в страницу. Обмен с сервером не требуется. Размер <i>ka</i> задан по радиусу равновеликого шара. · <a href="polarization.html">Разбор поляризации</a></footer>
+<script>
+"use strict";
+const all=__DATA__;
+const $=id=>document.getElementById(id);
+const fmt=(x,n=2)=>Number(x).toLocaleString("ru-RU",{minimumFractionDigits:n,maximumFractionDigits:n});
+const num=x=>Math.abs(x)>1e4||Math.abs(x)<.001&&x!==0?x.toExponential(3).replace(".",","):Number(x.toPrecision(6)).toLocaleString("ru-RU",{maximumSignificantDigits:6});
+const pct=(x,sign=true)=>(sign&&x>0?"+":"")+(Math.abs(x)<.00001&&x!==0?x.toExponential(2).replace(".",","):fmt(x,Math.abs(x)<.01?5:3))+" %";
+const blue="#245aa5",amber="#a75309",green="#00746b",muted="#cee2e8";
+const groups=[...new Set(all.pairs.map(r=>r.group))],labels=all.elements;
+let pair,A,B,angles,a,b,low,high,pos,chosen,peaks,peak;
+const angle=x=>fmt(x,angles.length===65?3:1)+"°";
+function decode(data){
+ const s=atob(data.values);
+ const buf=new ArrayBuffer(s.length),u=new Uint8Array(buf);
+ for(let i=0;i<s.length;++i)u[i]=s.charCodeAt(i);
+ const view=new DataView(buf);
+ return Float64Array.from({length:u.length/8},(_,i)=>view.getFloat64(8*i,true));
+}
+const delta=(i,j)=>100*(a[i*6+j]-b[i*6+j])/b[i*6];
+function describe(d,k,key){
+ const p=d.parameters,l=p.order||p.L;
+ let title="Призма · Нюстрём",details="";
+ if(d.solver==="mbs"){title="MBS-fast";details="Пилотная таблица · 65 углов";}
+ else if(d.solver==="bem"){
+  title="BEM-CPP · L = "+l;details="Таблица SciIce · уровень сетки "+p.ref;
+ }else if(d.solver==="iitm"||d.solver==="gauss"){
+  title=(d.solver==="gauss"?"Гаусс на GPU":A.solver==="gauss"?"IITM / MSTM":"IITM")+" · L = "+l;
+  details=(p.layer_lu?"LU на каждом слое · ":"")+"Слои "+p.nr+" · полярные узлы "+p.nt+(p.contract?" · усреднение до "+p.contract:"");
+ }else{
+  if(key.startsWith("guard"))title="Нюстрём · восстановление";
+  if(key.startsWith("control"))title="Нюстрём · полное решение";
+  details=(p.points?fmt(p.points,0)+" узлов · ":"")+"L = "+l+" · |m| ≤ "+p.max_m;
+ }
+ return "<strong>"+k+" · ka = "+pair.ka+" · "+title+"</strong><p>"+details+"</p>";
+}
+function option(id,text,value){$(id).appendChild(new Option(text,value));}
+function loadPairs(){
+ $("pair").replaceChildren();
+ all.pairs.forEach((v,i)=>{if(v.group===$("group").value)option("pair",v.title,i);});
+ loadData();
+}
+function loadData(){
+ pair=all.pairs[Number($("pair").value)];
+ A=all.data[pair.a];B=all.data[pair.b];a=decode(A);b=decode(B);
+ const pilot=B.solver==="mbs";angles=pilot?all.pilot:all.theta;
+ $("a").innerHTML=describe(A,"А",pair.a);$("b").innerHTML=describe(B,"Б",pair.b);
+ peaks=labels.map((label,j)=>{
+  let top=-1,index=0;for(let i=0;i<angles.length;++i){
+   const v=Math.abs(delta(i,j));if(v>top){top=v;index=i;}
+  }return {top,index,label,j};
+ });
+ peak=peaks.reduce((acc,r)=>acc.top<r.top?r:acc);
+ const pc=(x,y)=>pct(100*(x/y-1)),p=a.length-6;
+ const ldr=x=>(x[p]-x[p+2])/(x[p]+x[p+2]);
+ $("peak").textContent=pct(peak.top,false);
+ $("where").textContent=peak.label+" при "+angle(angles[peak.index]);
+ $("back").textContent=pc(a[p],b[p]);
+ $("ldr").textContent=pc(ldr(a),ldr(b));
+ $("ldrValues").textContent="А "+fmt(ldr(a),6)+" · Б "+fmt(ldr(b),6);
+ $("csca").textContent=A.csca&&B.csca?pc(A.csca,B.csca):"—";
+ $("area").textContent=A.csca&&B.csca?fmt(A.csca)+" / "+fmt(B.csca)+" мкм²":"Нет парных данных";
+ $("maxima").innerHTML=peaks.map(r=>'<div class="flex"><button data-peak="'+r.j+'">'+r.label+'</button><span>'+angle(angles[r.index])+'</span><strong>'+pct(r.top,false)+'</strong></div>').join("");
+ $("note").textContent=A.solver==="gauss"?"Один расчёт IITM, одни и те же комплексные коэффициенты T. Сравниваются только два интеграла по ориентациям. Эти расхождения ничего не говорят о погрешности граничных токов или T-матрицы.":B.solver==="bem"?"Использованы пять готовых таблиц BEM-CPP при ka от 20 до 40. Совпадают форма, оптические параметры, порядок L и 1801 угол. Расчёты BEM для больших частиц здесь не выполнялись.":pilot?"У MBS-fast опубликованы 65 пилотных углов. Для совпадения углов в этих же точках вычислен полином поверхностного решения. На графиках показаны только узлы.":pair.group.startsWith("Восстановление")?"Восстановление воспроизведено на готовых T-блоках. По ним можно оценить дополнительную ошибку. Время решения с меньшим числом столбцов пока не измерено.":pair.group.startsWith("IITM")&&pair.ka===100?"В паре с полным набором мод оба расчёта при ka = 100 используют L = 184. Пик расхождения остаётся в M₄₄, поэтому одно лишь усечение мод его не объясняет.":pair.group.startsWith("IITM")?"Высокий порядок L сам по себе недостаточен. Сравните результаты при L = 320 с 768 и 1280 полярными узлами. Для обеих таблиц при ka = 80 использованы 256 слоёв и усреднение до L = 119.":"Здесь меняются параметры поверхностного решения. Малое расхождение при сгущении сетки служит контролем численной сходимости для выбранной величины.";
+ if(pair.group.startsWith("Изменение одного параметра"))$("note").textContent="Это контрольные опыты внутри IITM. Число мод, переданных на усреднение, зафиксировано. В первом опыте совместно отключены ускорения расчёта слоёв.";
+ if(pair.group.startsWith("Контроль с BEM"))$("note").textContent="Внутренний порядок IITM меняется на одной фиксированной сетке. Порядок усреднения одинаков у всех трёх методов. Указанные параметры нужны для исследования сходимости и могут отличаться от автоматического выбора решателя.";
+ if(pair.b==="modes100L352")$("note").textContent="Внутренний порядок IITM увеличен до 352 при 328 слоях и 1408 полярных узлах. В усреднение переданы моды до 148.";
+ for(const opt of $("window").options){
+  const [l,h]=opt.value.split(" ").map(Number);
+  opt.disabled=angles.filter(x=>x>=l&&x<=h).length<2;
+ }
+ $("window").value="0 180";pos=peak.index;chosen=peak.j;draw();
+}
+function plot(id,series,logarithmic){
+ const left=79,right=620,top=12,bottom=183;
+ const X=i=>left+(right-left)*(angles[i]-angles[low])/(angles[high]-angles[low]);
+ let min=Infinity,max=-Infinity;
+ for(const s of series)for(let i=low;i<=high;++i){
+  const v=s.f(i);min=Math.min(min,v);max=Math.max(max,v);
+ }
+ if(id==="difference"){max=Math.max(Math.abs(min),Math.abs(max),1e-14);min=-max;}
+ else {let m=(max-min)*.04||.01;min-=m;max+=m;}
+ const Y=v=>bottom-(v-min)/(max-min)*(bottom-top);
+ let svg="";
+ for(let n=0;n<5;++n){
+  const v=min+(max-min)*n/4,y=Y(v),f=logarithmic?Math.pow(10,v):v;
+  const label=Math.abs(f)<1e-3&&Math.abs(f)>1e-12||Math.abs(f)>=1e4?f.toExponential(1).replace(".",","):fmt(Math.abs(f)<1e-14?0:f,Math.abs(f)>=100?0:Math.abs(f)>=1?2:4);
+  svg+='<line x1="'+left+'" y1="'+y+'" x2="'+right+'" y2="'+y+'" stroke="'+muted+'"/><text x="70" y="'+(y+5)+'" text-anchor="end">'+label+'</text>';
+ }
+ const count=angles.length===65?4:6;
+ for(let n=0;n<=count;++n){
+  const x=left+(right-left)*n/count,v=angles[low]+(angles[high]-angles[low])*n/count;
+  svg+='<text x="'+x+'" y="207" text-anchor="middle">'+fmt(v,Number.isInteger(v)?0:1)+'°</text>';
+ }
+ for(let z=series.length-1;z>=0;--z){
+  const s=series[z],c=s.color;
+  if(angles.length===65){
+   for(let i=low;i<=high;++i)svg+='<circle cx="'+X(i)+'" cy="'+Y(s.f(i))+'" r="'+(z===1?4:2.5)+'" fill="'+c+'"/>';
+  }else{
+   let path="";for(let i=low;i<=high;++i)path+=(i===low?"M":"L")+X(i).toFixed(2)+" "+Y(s.f(i)).toFixed(2);
+   svg+='<path d="'+path+'" stroke="'+c+'" stroke-width="'+(z===1?2.9:1.7)+'" fill="none" stroke-linejoin="round"'+(z===0&&series.length===2?' stroke-dasharray="6 3"':'')+'/>';
+  }
+ }
+ svg+='<g class="cursor"><line class="marker" x1="0" y1="'+top+'" x2="0" y2="'+bottom+'"/>'+series.map(s=>'<circle r="4" fill="'+s.color+'" stroke="white" stroke-width="1"/>').join("")+'</g>';
+ $(id).innerHTML=svg;
+ $(id).moveMarker=i=>{
+  const g=$(id).querySelector(".cursor");g.setAttribute("transform","translate("+X(i)+" 0)");
+  series.forEach((s,j)=>g.children[j+1].setAttribute("cy",Y(s.f(i))));
+ };
+ $(id).onpointerdown=e=>{
+  const rect=$(id).getBoundingClientRect();
+  const t=(640*(e.clientX-rect.left)/rect.width-left)/(right-left);
+  const x=angles[low]+t*(angles[high]-angles[low]);
+  let k=low;for(let i=low+1;i<=high;++i)if(Math.abs(angles[i]-x)<Math.abs(angles[k]-x))k=i;
+  point(k);
+ };
+}
+function point(i){
+ pos=Math.max(low,Math.min(high,i));$("slider").value=pos;$("theta").textContent=angle(angles[pos]);
+ $("rows").innerHTML=labels.map((name,j)=>'<tr data-j="'+j+'" class="'+(chosen===j?"selected":"")+'"><td><button>'+name+'</button></td><td>'+num(a[6*pos+j])+'</td><td>'+num(b[6*pos+j])+'</td><td>'+pct(delta(pos,j))+'</td></tr>').join("");
+ ["difference","curves"].forEach(name=>$(name).moveMarker(pos));
+}
+function draw(){
+ const [l,h]=$("window").value.split(" ").map(Number);
+ low=angles.findIndex(x=>x>=l);high=angles.length-1;while(angles[high]>h)--high;
+ $("slider").min=low;$("slider").max=high;
+ [...$("modes").children].forEach((btn,j)=>btn.setAttribute("aria-pressed",j===chosen));
+ const name=labels[chosen];
+ $("differenceLabel").textContent="100 × ("+name+" А − "+name+" Б) / M₁₁ Б, % · точек на графике "+(high-low+1);
+ $("curveHeading").textContent=chosen?name+" / M₁₁":"M₁₁, мкм²/ср";
+ $("curveLabel").textContent=chosen?"Каждая кривая нормирована на собственное M₁₁. Угол в градусах.":"Вертикальная шкала логарифмическая. Угол в градусах.";
+ plot("difference",[{f:i=>delta(i,chosen),color:green}],false);
+ plot("curves",[a,b].map((s,j)=>({f:i=>chosen?s[6*i+chosen]/s[6*i]:Math.log10(s[6*i]),color:j?amber:blue})),!chosen);
+ point(pos);
+}
+function jump(j){
+ chosen=j;pos=peaks[j].index;
+ if(pos<low||pos>high)$("window").value="0 180";
+ draw();
+}
+$("rows").onclick=e=>{const tr=e.target.closest("tr");if(tr){chosen=Number(tr.dataset.j);draw();}};
+$("maxima").onclick=e=>{if(e.target.dataset.peak!==undefined)jump(+e.target.dataset.peak);};
+$("peakJump").onclick=()=>jump(peak.j);
+$("slider").oninput=e=>point(Number(e.target.value));
+$("group").onchange=loadPairs;$("pair").onchange=loadData;$("window").onchange=draw;
+$("save").onclick=()=>{
+ const parts=["theta_deg,"+["A","B","delta_percent"].flatMap(s=>labels.map(x=>s+"_"+x)).join(",")];
+ for(let i=0;i<angles.length;++i)parts.push([angles[i],...a.slice(i*6,i*6+6),...b.slice(i*6,i*6+6),...labels.map((_,j)=>delta(i,j))].join(","));
+ const url=URL.createObjectURL(new Blob([parts.join("\n")+"\n"],{type:"text/csv;charset=utf-8"}));
+ const link=document.createElement("a");link.download=pair.a+"_vs_"+pair.b+".csv";link.href=url;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+$("reset").onclick=()=>{$("group").selectedIndex=0;loadPairs();};
+labels.forEach((n,j)=>{const btn=document.createElement("button");btn.textContent=n;btn.onclick=()=>{chosen=j;draw();};$("modes").append(btn);});
+groups.forEach(g=>option("group",g,g));loadPairs();
+</script>
+</body></html>

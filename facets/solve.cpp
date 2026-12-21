@@ -1,0 +1,399 @@
+// Generic surface backend. There is no body symmetry in the dense layout.
+#include "patches.hpp"
+#include "directions.hpp"
+#include <iostream>
+#include <memory>
+#ifdef PRISM_CUDA
+#include "../surface/cuda.hpp"
+#include "device.hpp"
+#endif
+
+namespace prism::facets {
+struct Job {
+    std::string dir;
+    double m,loss,wavelength,reach;
+    int faces,degree,order,quadrature,threads,bits,check;
+    std::vector<V> corners;
+    std::unique_ptr<directions::Grid> grid;
+    explicit Job(const std::string& path):dir(path) {
+        std::ifstream f(dir+"/options");
+        f.exceptions(std::ios::failbit|std::ios::badbit);
+        f>>m>>loss>>wavelength>>faces>>degree>>order>>quadrature>>reach>>threads>>bits>>check;
+        if(!(m>0. && loss>=0. && wavelength>0. && faces>0 && faces<=1000000 &&
+             degree>=0 && degree<=3 && order>=0 && order<=256 && quadrature>=2 &&
+             quadrature<=64 && reach>=0. && threads>0 && threads<=1024 &&
+             (bits==32 || bits==64) && check>=-1))
+            throw std::invalid_argument("invalid material or discretization");
+        corners.resize(size_t(faces)*3);
+        std::ifstream raw(dir+"/corners.bin",std::ios::binary);
+        raw.exceptions(std::ios::badbit|std::ios::failbit);
+        static_assert(sizeof(V)==3*sizeof(double));
+        raw.read(reinterpret_cast<char*>(corners.data()),corners.size()*sizeof(V));
+        if(order==0)grid=std::make_unique<directions::Grid>(dir+"/directions");
+    }
+};
+
+inline V regular_site(V r) {
+    // A one-sided limit at the polar axis avoids a 0/0 Legendre ratio.
+    if(std::hypot(r.x,r.y)<=1e-13*std::max(1.,std::abs(r.z)))
+        r.x=1e-13*std::max(1.,std::abs(r.z));
+    return r;
+}
+
+template<class T,class Mesh> void incoming(const Job& job,const Mesh& g,Matrix<T>& b,Matrix<T>& observer) {
+    #pragma omp parallel
+    {
+        Regular regular(job.order);
+        #pragma omp for schedule(static)
+        for(int i=0;i<int(g.points.size());++i) {
+            const Point& node=g.points[i];
+            const Frame& frame=node.f;
+            const int row=4*i;
+            if(job.order) {
+                regular.prepare(regular_site(node.r),frame);
+                int j=0;
+                for(int l=1;l<=job.order;++l) for(int m=-l;m<=l;++m)
+                    for(int pol=1;pol>=0;--pol,++j) {
+                        auto v=regular.evaluate(l,m,pol);
+                        b(row,j)=T(-v[3]);b(row+1,j)=T(v[2]);
+                        b(row+2,j)=T(v[1]);b(row+3,j)=T(-v[0]);
+                        if(observer.nr)
+                            for(int k=0;k<4;++k)observer(j,row+k)=T(std::conj(v[k])*(-node.area/(4*pi)));
+                    }
+            } else {
+                for(int j=0;j<b.nc;++j) {
+                    const auto& ray=job.grid->rays[j/2];
+                    const V e=j%2?ray.b:ray.a,h=ray.d.cross(e);
+                    const Z phase=std::polar(1.,ray.d.dot(node.r));
+                    b(row,j)=T(-phase*frame.b.dot(h));b(row+1,j)=T(phase*frame.a.dot(h));
+                    b(row+2,j)=T(phase*frame.b.dot(e));b(row+3,j)=T(-phase*frame.a.dot(e));
+                }
+            }
+        }
+    }
+}
+
+inline std::array<Z,2> codes(int j) {
+    const unsigned h=unsigned(j+1)*2654435761u;
+    const Z a[4]={1.,I,-1.,-I};
+    return {a[h>>30],a[((h^(h>>11))*2246822519u)>>30]};
+}
+
+#ifdef PRISM_CUDA
+template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q) {
+    Matrix<Z> phase(q,2),z(n,2);
+    for(int j=0;j<q;++j) {
+        const auto c=codes(j);
+        phase(j,0)=c[0];phase(j,1)=c[1];
+    }
+    solver.start_codes(phase,n);
+    solver.combine(solver.b.ptr,n,0,q);
+    solver.finish_codes(z);
+    return z;
+}
+
+// Generate all regular waves in device memory. Only the O(np*L) radial
+// samples and Legendre seeds are prepared on the host. A^H in the final
+// cuBLAS product restores the conjugation of the observation vectors.
+template<class T,class Mesh> double incoming_device(const Job& job,const Mesh& mesh,
+                                CudaSolver<T>& solver,int q,bool compare) {
+    const int L=job.order,np=int(mesh.points.size()),n=4*np;
+    WaveInput input(np,L,L);
+    #pragma omp parallel
+    {
+        Regular wave(L);
+        #pragma omp for schedule(static)
+        for(int i=0;i<np;++i) {
+            const auto& p=mesh.points[i];
+            wave.prepare(regular_site(p.r),p.f,true);
+            input.store(i,wave,p.area);
+        }
+    }
+    std::vector<Mode> modes;
+    modes.reserve(q);
+    for(int l=1;l<=L;++l)for(int m=-l;m<=l;++m)
+        for(int p=1;p>=0;--p)modes.push_back({l,m,p,-1});
+    solver.b.reserve(size_t(n)*q);
+    solver.obs.reserve(size_t(n)*q);
+    solver.modes.put(modes.data(),modes.size());
+    const bool cache=solver.available_bytes()>input.shape.bytes()+(128ULL<<20);
+    solver.upload_waves(input,cache);
+    dense_waves(solver.waves,q,solver.modes.ptr,solver.b.ptr,solver.obs.ptr,job.bits==64);
+    solver.record_peak();
+    solver.sites.release();solver.radial.release();solver.modes.release();
+    solver.constants.release();solver.legendre.release();solver.waves={};
+    if(!compare)return 0.;
+    double norm=0.,gap=0.;
+    Matrix<T> b(n,q),obs(q,n);
+    incoming(job,mesh,b,obs);
+    std::vector<T> input_col(n),adjoint(n);
+    for(int j=0;j<q;++j) {
+        solver.b.get(input_col.data(),n,size_t(j)*n);
+        solver.obs.get(adjoint.data(),n,size_t(j)*n);
+        for(int i=0;i<n;++i) {
+            norm+=std::norm(Z(b(i,j)))+std::norm(Z(obs(j,i)));
+            gap+=std::norm(Z(input_col[i])-Z(b(i,j)))+std::norm(std::conj(Z(adjoint[i]))-Z(obs(j,i)));
+        }
+    }
+    const double error=std::sqrt(gap/std::max(norm,1.e-300));
+    if(!std::isfinite(error)) throw std::runtime_error("nonfinite GPU input/observation waves");
+    return error;
+}
+#endif
+
+// Two deterministic phase combinations control all excitations together.
+// A separate FP64 operator evaluation covers the requested rows.
+template<class T> Matrix<Z> reduce(const Matrix<T>& b) {
+    Matrix<Z> result(b.nr,2);
+    #pragma omp parallel for schedule(static)
+    for(int i=0;i<b.nr;++i) {
+        Z x=0.,y=0.;
+        for(int j=0;j<b.nc;++j) {
+            const auto c=codes(j);
+            x+=Z(b(i,j))*c[0];
+            y+=Z(b(i,j))*c[1];
+        }
+        result(i,0)=x;result(i,1)=y;
+    }
+    return result;
+}
+// With --check all, recompute the incident fields and the entire operator
+// in FP64. No linear combinations or statistical estimates are used.
+struct Verification {double largest=0.,frobenius=0.;int columns=0;};
+template<class T,class Mesh>
+Verification residual(const Job& job,const Mesh& mesh,Matrix<Z>& source,const Matrix<T>& b,int ncheck,
+                      Matrix<Z> x) {
+    const bool full=job.check<0;
+    if(full) {
+        x=Matrix<Z>(b.nr,b.nc);
+        std::copy(b.data.begin(),b.data.end(),x.data.begin());
+        source=Matrix<Z>(b.nr,b.nc);
+        Matrix<Z> unused(0,0);
+        incoming(job,mesh,source,unused);
+    } else if(!x.nc)x=reduce(b);
+    std::vector<double> b2(x.nc),r2(x.nc);
+    const int ns=int(mesh.points.size());
+    const int batch=64;
+    for(int first=0;first<ncheck;first+=batch) {
+        const int count=std::min(batch,ncheck-first);
+        Matrix<Z> matrix(4*count,b.nr),computed(4*count,x.nc);
+        #pragma omp parallel for schedule(dynamic)
+        for(int j=0;j<int(mesh.triangles.size());++j)
+            mesh.rows(j,matrix,first,count,ns,ncheck);
+        multiply(matrix,x,computed);
+        for(int k=0;k<x.nc;++k) for(int i=0;i<4*count;++i) {
+            const int sample=4*int((static_cast<long long>(first+i/4)*ns+ns/2)/ncheck)+i%4;
+            const Z v=source(sample,k);
+            r2[k]+=std::norm(v-computed(i,k));
+            b2[k]+=std::norm(v);
+        }
+    }
+    Verification report;
+    report.columns=x.nc;
+    double numerator=0.,denominator=0.;
+    for(int k=0;k<x.nc;++k) {
+        if(!std::isfinite(r2[k]) || !std::isfinite(b2[k]))
+            throw std::runtime_error("nonfinite FP64 residual");
+        report.largest=std::max(report.largest,std::sqrt(r2[k]/std::max(1.e-300,b2[k])));
+        numerator+=r2[k];denominator+=b2[k];
+    }
+    report.frobenius=std::sqrt(numerator/std::max(1.e-300,denominator));
+    return report;
+}
+
+template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double start) {
+    omp_set_num_threads(job.threads);
+    const int np=int(geom.points.size()),n=4*np;
+    const int q=job.order?2*job.order*(job.order+2):2*int(job.grid->rays.size());
+    const int count=job.check<0?np:std::min(np,job.check);
+#ifdef PRISM_CUDA
+    CudaSolver<T> device;
+    const size_t need=sizeof(T)*(size_t(n)*n+size_t(q)*n*(job.order?2:1)+(job.order?size_t(q)*q:0));
+    if(need+(192ULL<<20)>device.available_bytes())throw std::runtime_error("insufficient free VRAM for dense facets");
+#endif
+    const double setup=seconds();
+    Matrix<T> a(0,0);
+    bool accelerated=false;
+#ifdef PRISM_CUDA
+    QuadratureStats stats{};
+    double matrix_error=0.,component_error=0.;
+    const bool compare=std::filesystem::exists(job.dir+"/verify_gpu");
+    if constexpr(std::is_same_v<Mesh,Products>) {
+        accelerated=std::filesystem::exists(job.dir+"/gpu_weights");
+        if(accelerated) {
+            if(!supported_on_device(geom))
+                throw std::invalid_argument("GPU triangles require <=32 x 128 nodes, try --no-gpu-weights");
+            device.a.reserve(size_t(n)*n);
+            stats=build_on_device(geom,device.a.ptr,job.bits==64);
+            device.peak=std::max(device.peak,stats.temporary_bytes+size_t(n)*n*sizeof(T));
+            if(compare) {
+                // Bounded row groups. Compare every coefficient before factorization.
+                double norm=0.,delta=0.;
+                for(int first=0;first<np;first+=128) {
+                    const int rows=std::min(128,np-first);
+                    auto reference=geom.template build<T>(first,rows);
+                    Matrix<T> section(4*rows,n);
+                    checked(cudaMemcpy2D(section.raw(),sizeof(T)*4*rows,device.a.ptr+4*first,
+                            sizeof(T)*n,sizeof(T)*4*rows,n,cudaMemcpyDeviceToHost),"download operator rows");
+                    for(size_t j=0;j<section.data.size();++j) {
+                        const Z x=reference.data[j],d=Z(section.data[j])-x;
+                        norm+=std::norm(x);delta+=std::norm(d);
+                        component_error=std::max(component_error,std::abs(d)/(1.+std::abs(x)));
+                    }
+                }
+                matrix_error=std::sqrt(delta/norm);
+                if(!std::isfinite(matrix_error)) throw std::runtime_error("nonfinite GPU operator");
+            }
+        }
+    }
+#endif
+    if(!accelerated)a=geom.template build<T>(0,np);
+    const double assembly=seconds();
+    const bool gpu_waves=accelerated && job.order>0 && job.check>=0;
+    Matrix<T> b(n,gpu_waves?0:q),obs(job.order && !gpu_waves?q:0,n);
+    Matrix<Z> right(0,0),compressed(0,0);
+#ifdef PRISM_CUDA
+    double wave_error=0.;
+    if(gpu_waves) {
+        wave_error=incoming_device(job,geom,device,q,compare);
+        if(count)right=reduce_device(device,n,q);
+    } else
+#endif
+    {
+        incoming(job,geom,b,obs);
+        if(job.check>0)right=reduce(b);
+    }
+    const double inputs=seconds();
+    std::cerr<<np<<" nodes, "<<n<<" rows, "<<q<<" inputs, assembly "<<assembly-setup<<" s\n";
+#ifdef PRISM_CUDA
+    if(gpu_waves) {
+        device.decompose(n);
+        device.substitute(n,q);
+        if(count)compressed=reduce_device(device,n,q);
+    } else {
+        device.factor(a,b,0);
+        if(count || !job.order)device.b.get(b.raw(),b.data.size());
+    }
+    device.record_peak();
+#else
+    solve(a,b);
+#endif
+    const double solution=seconds();
+    std::vector<T>().swap(a.data);
+#ifdef PRISM_CUDA
+    device.a.release();device.workspace.release();
+#endif
+    const Verification error=count?residual(job,geom,right,b,count,std::move(compressed)):Verification{};
+    std::vector<Z>().swap(right.data);
+    const double checks=seconds();
+    if(!std::isfinite(error.largest))throw std::runtime_error("invalid residual");
+    double csca=0.,cext=0.,reciprocity=0.,column_defect=0.;
+    if(job.order) {
+        Matrix<T> t(q,q);
+#ifdef PRISM_CUDA
+        device.project(obs,b,t,q);
+#else
+        multiply(obs,b,t);
+#endif
+        std::vector<int> opposite(q),sign(q);
+        for(int l=1,j=0;l<=job.order;++l)for(int m=-l;m<=l;++m)
+            for(int pol=1;pol>=0;--pol,++j) {
+                opposite[j]=j-4*m;
+                // Y_lp(-d) = (-1)^(m+1) conjugate(Y_l,-m,p(d)).
+                sign[j]=parity(m);
+            }
+        double norm=0.,ext=0.,gap=0.;
+        std::ofstream out(job.dir+"/t.bin",std::ios::binary);
+        out.exceptions(std::ios::failbit|std::ios::badbit);
+        std::vector<Z> col(q);
+        for(int j=0;j<q;++j) {
+            double power=0.;
+            for(int i=0;i<q;++i) {
+                col[i]=Z(t(i,j));
+                power+=std::norm(col[i]);
+                gap+=std::norm(col[i]-double(sign[i]*sign[j])*Z(t(opposite[j],opposite[i])));
+            }
+            norm+=power;ext-=col[j].real();
+            const auto v=power+col[j].real();
+            column_defect=std::max(column_defect,(job.loss?std::max(0.,v):std::abs(v))/(1.+power));
+            out.write(reinterpret_cast<char*>(col.data()),sizeof(Z)*q);
+        }
+        out.close();
+        reciprocity=std::sqrt(gap/std::max(norm,1.e-300));
+        csca=norm*sq(job.wavelength)/(2*pi);
+        cext=ext*sq(job.wavelength)/(2*pi);
+    } else {
+        std::vector<directions::Position> pts;
+        pts.reserve(np);
+        for(const auto& pt:geom.points)pts.push_back({pt.r,pt.f.a,pt.f.b,pt.area});
+#ifdef PRISM_CUDA
+        device.release_arrays();
+        directions::device_radiation(*job.grid,pts,b.raw(),job.bits==32,
+            job.bits==32 && !job.grid->single(),job.wavelength,job.dir);
+#else
+        directions::radiation(*job.grid,pts,b,job.wavelength,job.dir);
+#endif
+    }
+    const double stop=seconds();
+    std::ofstream out(job.dir+"/solver.json");
+    out.exceptions(std::ios::badbit|std::ios::failbit);
+    out<<std::setprecision(16)<<"{\n";
+    auto field=[&](const char* key,auto value){out<<"  \""<<key<<"\": "<<value<<",\n";};
+    field("points",np);field("unknowns",n);field("columns",q);
+    field("residual_sites",count);field("residual_max",error.largest);
+    field("residual_columns",error.columns);field("residual_frobenius",error.frobenius);
+    field("residual_mode",job.check<0?"\"full\"":count?"\"phase_coded\"":"\"off\"");
+    field("setup_s",setup-start);field("assembly_s",assembly-setup);field("waves_s",inputs-assembly);
+    field("solve_s",solution-inputs);field("residual_s",checks-solution);field("projection_s",stop-checks);
+    if(job.order) {
+        field("csca",csca);field("cext",cext);field("reciprocity",reciprocity);
+        field("column_defect",column_defect);
+    }
+#ifdef PRISM_CUDA
+    field("gpu_array_bytes",device.peak);
+    field("gpu_weights",accelerated?"true":"false");
+    field("gpu_waves",gpu_waves?"true":"false");
+    if(compare && gpu_waves)field("waves_relative_error",wave_error);
+    if(accelerated) {
+        field("near_pairs",stats.pairs);field("near_strips",stats.strips);field("near_samples",stats.samples);
+        field("near_batches",stats.batches);field("near_temporary_bytes",stats.temporary_bytes);
+        field("far_pairs_s",stats.far);field("near_plan_s",stats.prepare);field("near_integrate_s",stats.integrate);
+        if(compare) {
+            field("operator_relative_error",matrix_error);
+            field("operator_max_component",component_error);
+        }
+    }
+#endif
+    out<<"  \"total_s\": "<<stop-start<<"\n}\n";
+}
+template<class T> void run(const Job& job) {
+    const double start=seconds();
+    const Z index(job.m,job.loss);
+    if(job.degree==3) {
+        Products geom(job.corners,job.dir+"/patches",index,job.quadrature,job.reach);
+        compute<T>(job,geom,start);
+    } else {
+        Geometry geom(job.corners,job.degree,index,job.quadrature,job.reach);
+        compute<T>(job,geom,start);
+    }
+}
+} // namespace prism::facets
+
+static void execute(const std::string& path) {
+    prism::facets::Job job(path);
+    if(job.bits==64)prism::facets::run<prism::Z>(job);
+    else prism::facets::run<prism::C>(job);
+}
+
+int main(int argc,char** argv) {
+    try {
+        if(argc!=2)throw std::invalid_argument("usage: facets input_directory | --batch");
+        if(std::string(argv[1])=="--batch") {
+            std::string path;
+            while(std::getline(std::cin,path)) {
+                execute(path);
+                std::cout<<"BEM_JOB_COMPLETE"<<std::endl;
+            }
+        } else execute(argv[1]);
+    } catch(const std::exception& e){ std::cerr<<e.what()<<"\n";return 1; }
+}

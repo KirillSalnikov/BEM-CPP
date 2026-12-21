@@ -1,0 +1,32 @@
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\definecolor{navy}{HTML}{153553}
+\definecolor{jade}{HTML}{057573}
+\definecolor{orange}{HTML}{AA4E17}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
+\setlength{\headheight}{15pt}
+\setlength{\parskip}{4pt plus 1pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{jade}ЭЛЕКТРОДИНАМИКА ДИЭЛЕКТРИКОВ}
+\fancyhead[R]{\small\sffamily\color{navy}Метод Нюстрёма}
+\fancyfoot[L]{\small\sffamily\color{navy}Дифракция на шестигранном столбике}
+\fancyfoot[R]{\small\sffamily\bfseries\color{jade}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\footrulewidth}{0pt}
+\titleformat{\section}{\sffamily\large\bfseries\color{navy}\raggedright}{\textcolor{jade}{\thesection}}{0.6em}{}
+\titleformat{\subsection}{\sffamily\normalsize\bfseries\color{jade}\raggedright}{}{0pt}{}
+\titlespacing{\section}{0pt}{6pt}{4pt}
+\titlespacing{\subsection}{0pt}{7pt}{3pt}
+\makeatletter
+\renewcommand{\maketitle}{%
+  \noindent\textcolor{jade}{\sffamily\bfseries\small МАКСВЕЛЛ \enspace / \enspace РАССЕЯНИЕ СВЕТА}\par
+  \vspace{3mm}
+  {\sffamily\color{navy}\fontsize{22}{26}\selectfont\bfseries Дифракция на шестигранном столбике\par}
+  \vspace{2mm}
+  {\sffamily\color{jade}\large Поверхностные интегралы в BEM-CPP 2.0 и сравнение с IITM\par}
+  \vspace{3mm}\thispagestyle{plain}
+}
+\makeatother
+\AtBeginDocument{\hypersetup{colorlinks=true,urlcolor=jade,linkcolor=navy}}

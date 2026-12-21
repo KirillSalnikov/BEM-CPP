@@ -1,604 +1,1206 @@
-"""Unified, inspectable entry point; existing expert drivers remain available."""
-from __future__ import annotations
+"""BEM-CPP. Полноволновое рассеяние на однородной диэлектрической частице."""
+
 import argparse
-import copy
-import hashlib
+import csv
 import json
 import math
 import os
 from pathlib import Path
-import shlex
 import shutil
 import subprocess
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
-VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-DIRAC = ROOT / 'benchmarks/clifford_dielectric_20261115'
-GIB = 2**30
-SCIICE_ASPECT = 1.6495721976846451
-TASKS = {
-    'fixed': 'фиксированное падение, две поляризации',
-    'tmatrix': 'построение T-матрицы',
-    'average': 'T-матрица и аналитическое среднее по ориентациям',
-}
-METHODS = {
-    'muller': 'Мюллер P2/BDM1: GPU/FMM, все встроенные формы и OBJ, фиксированное падение, построение T-матрицы и усреднение по SO(3).',
-    'dirac': 'Дирак: экспериментальный CPU FP64, сфера/призма, фиксированное падение, построение T-матрицы и усреднение по SO(3).',
-    'pmchwt': 'PMCHWT/RWG: прежний GPU/FMM, фиксированное падение; построение T-матрицы здесь не подключено.',
-}
+import numpy as np
+
+from . import average_t, backscatter, direct, facets, prism
+from .cases import ASPECT, THETA, WAVE
+from .mesh import load_mesh
+
+ROOT = prism.ROOT
+VERSION = (ROOT / "VERSION").read_text().strip()
+COLUMNS = ("sciice-column", "prism")
+TASKS = ("fixed", "numeric-average", "analytic-average", "tmatrix", "backscatter")
+METHODS = """Уравнение Мюллера для электрического и магнитного поверхностных токов
+
+  d6h      правильная шестиугольная призма, вещественный показатель
+  facets   одна замкнутая граница, OBJ, STL, MBS DAT, гречанка или сфера
+  auto     выбор по форме и материалу
+
+  fixed             одно падение, две поляризации, матрицы Джонса и Мюллера
+  numeric-average   квадратура по ориентациям при прямом падении плоских волн
+  analytic-average  однородное среднее SO(3) через T-матрицу
+  tmatrix           сохранить только T-матрицу и диагностику
+  backscatter       угловая квадратура только назад, D6h, M11, M22, M44 и LDR
+
+./bem solve --help     параметры, единицы и примеры
+./bem plan --ka 80     размеры задачи и оценка памяти
+./bem mesh greek       проверить исходный OBJ без решения
+./bem ensemble --help  среднее по набору форм равного веса и ориентациям
+"""
 
 
-def register(subparsers):
-    p = subparsers.add_parser('solve', help='единый запуск: метод, частица, фиксированное падение или построение T-матрицы с возможностью усреднения по SO(3)')
-    p.add_argument('--method', choices=METHODS, default='muller', help='формулировка; default: muller')
-    p.add_argument('--task', choices=('fixed', 'tmatrix', 'analytic-average', 'average'), default='fixed',
-                   help='fixed: две поляризации; tmatrix: сохранить T-матрицу; analytic-average: сохранить T-матрицу и аналитическое среднее по SO(3)')
-    geo = p.add_mutually_exclusive_group()
-    geo.add_argument('--shape', choices=('sphere', 'prism', 'sciice-column', 'tetra'), default=None)
-    geo.add_argument('--particle', type=float, nargs='+', metavar='TYPE_PARAMS', help='типы MBS 1,2,3,4,10,12,999')
-    geo.add_argument('--particle-file', type=Path)
-    geo.add_argument('--obj', type=Path, help='замкнутая треугольная поверхность')
-    p.add_argument('--aspect', type=float, help='призма: H / ширина между гранями (default: 10/7)')
-    size = p.add_mutually_exclusive_group(required=True)
-    size.add_argument('--ka', type=float, help='2*pi*a_eq/lambda')
-    size.add_argument('--radius', type=float, help='радиус равновеликой сферы, мкм')
-    p.add_argument('--wavelength', type=float, default=.532, help='длина волны в среде с n=1, мкм')
-    p.add_argument('--index', default='1.3116', help='m=n+i*kappa, например 1.3116+0.1i')
-    p.add_argument('--orientation', type=float, nargs=3, default=None, metavar=('ALPHA','BETA','GAMMA'),
-                   help='fixed: активное вращение частицы Rz(alpha) Ry(beta) Rz(gamma), градусы')
-    p.add_argument('--symmetry', choices=('auto','none','c6','c6v','d6h'), default='auto',
-                   help='явная группа проверяется по геометрии; none отключает сокращения')
-    p.add_argument('--accuracy-percent', type=float, default=1., help='целевая точность для начального подбора; не сертификат сходимости')
-    p.add_argument('--ref', type=int, help='эксперт: переопределить начальное измельчение')
-    p.add_argument('--L', type=int, help='эксперт: переопределить угловой порядок T-матрицы')
-    p.add_argument('--tol', type=float, help='эксперт: невязка линейной системы')
-    p.add_argument('--fft-case', type=Path, help='Мюллер, встроенная призма: каталог проверенного сжатого FFT с service_assets.json')
-    p.add_argument('--backend', choices=('auto','dense','fmm-sector'), default='auto', help='только Дирак')
-    p.add_argument('--dirac-preconditioner',choices=('auto','panel','hierarchical','full-p1'),default='auto',help='Dirac/FMM: full-p1 включает пакетную сокращённую P1-поправку; auto выбирает panel при нехватке RAM')
-    p.add_argument('--global-patches', type=int, help='Дирак/FMM: глобальные P1-участки, 2..4096; ограничены доступной RAM (не L)')
-    p.add_argument('--batch-size', type=int, help='Дирак: одновременно решаемые столбцы, 1..16')
-    p.add_argument('--ram-gib', type=float, help='бюджет суммы RSS дерева расчёта; автоматически оставляется резерв ОС')
-    p.add_argument('--threads', type=int, default=min(16, os.cpu_count() or 1))
-    p.add_argument('--ntheta', type=int, default=181, help='углы рассеяния 0..180, не ориентации')
-    p.add_argument('--out', type=Path, default=None)
-    p.add_argument('--dry-run', action='store_true', help='показать план без сборки и расчёта')
-    p.add_argument('--verbose', action='store_true', help='полный план JSON, команда и окружение запуска')
-    p.add_argument('--no-build', action='store_true', help='не собирать отсутствующие/устаревшие библиотеки')
-    p.set_defaults(handler=execute)
-    methods = subparsers.add_parser('methods', help='возможности методов')
-    methods.set_defaults(handler=lambda _: show_methods())
-    wizard = subparsers.add_parser('wizard', help='пошагово составить и запустить расчёт')
-    wizard.add_argument('--dry-run', action='store_true', help='составить план без запуска')
-    wizard.set_defaults(handler=lambda a: interactive(p, a.dry_run))
-    from bem_series import register_series
-    register_series(subparsers)
-    resume = subparsers.add_parser('continue', help='продолжить расчёт, созданный bem solve')
-    resume.add_argument('directory', type=Path)
-    resume.set_defaults(handler=continue_run)
+def show(data):
+    print(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False))
 
 
-def show_methods():
-    for name, description in METHODS.items():
-        print(f'{name:8s} {description}')
-    print('FMM, FFT и dense — способы применения/хранения оператора, не отдельные уравнения.\n'
-          'Старый эксперимент RWG muller2 не заменяет основной решатель Мюллера.')
-    return 0
+def read(path):
+    return json.loads(Path(path).read_text())
 
 
-def finite_positive(value, name):
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError(f'{name}: требуется конечное положительное число')
-    return value
+def positive(value):
+    v = float(value)
+    if not (math.isfinite(v) and v > 0):
+        raise argparse.ArgumentTypeError("требуется положительное конечное число")
+    return v
 
 
-def index_value(text):
+def material(value):
     try:
-        m = complex(str(text).replace(' ', '').replace('i', 'j'))
+        index = complex(value.replace("i", "j"))
     except ValueError as exc:
-        raise ValueError('--index: например 1.3116 или 1.3116+0.1i') from exc
-    if not math.isfinite(m.real) or not math.isfinite(m.imag) or m.real <= 0 or m.imag < 0:
-        raise ValueError('Для текущего интерфейса нужны Re(m)>0, Im(m)>=0 и конечные компоненты')
-    return m
+        raise argparse.ArgumentTypeError("задайте 1.3116 или 1.6+0.002i") from exc
+    if not (np.isfinite(index) and index.real > 0 and index.imag >= 0):
+        raise argparse.ArgumentTypeError("при exp(−iωt) нужен Re(m)>0 и Im(m)≥0")
+    return index
 
 
-def geometry(a):
-    """Bound the enclosing radius and initial edge length; detect actual mesh groups."""
-    import numpy as np
-    shape = a.shape or 'prism'
-    sym = dict(c6_z=False, vertical_mirror=False, horizontal_mirror=False)
-    if a.particle is not None or a.particle_file is not None:
-        from mbs_particle_geometry import prepare
-        v, t, info = prepare(a.particle, a.particle_file)
-        radius = info['equivalent_radius']
-        center = np.asarray(info['symmetry']['center'])
-        v = (v-center)/radius
-        sym = info['solver_symmetries']
-        shape = 'particle'
-        return shape, float(np.max(np.linalg.norm(v,axis=1))), float(np.max(np.linalg.norm(v[t]-np.roll(v[t],1,axis=1),axis=2))), len(t), sym
-    if a.obj:
-        import trimesh
-        mesh = trimesh.load(a.obj, force='mesh', process=False)
-        if not mesh.is_watertight or not mesh.is_winding_consistent or mesh.volume <= 0:
-            raise ValueError('OBJ должен быть замкнутым с согласованными наружными нормалями')
-        v, t = np.asarray(mesh.vertices), np.asarray(mesh.faces)
-        from surface_symmetry import PointGroup
-        from mbs_particle_geometry import solver_symmetries
-        detected = PointGroup.detect(v,t).summary()
-        sym = solver_symmetries({'symmetry':detected})
-        radius = (3*mesh.volume/(4*np.pi))**(1/3)
-        # A conservative diameter bound also covers the native centering convention.
-        extent = float(np.linalg.norm(np.ptp(v,axis=0))/radius)
-        edge = float(np.max(np.linalg.norm(v[t]-np.roll(v[t],1,axis=1),axis=2))/radius)
-        return 'obj', extent, edge, len(t), sym
-    if shape == 'prism':
-        width = (8*math.pi/(3*math.sqrt(3)*a.aspect))**(1/3)
-        radius = width/math.sqrt(3)
-        height = a.aspect*width
-        sym = dict(c6_z=True,c2_x=True,vertical_mirror=True,horizontal_mirror=True)
-        return shape, math.hypot(radius,height/2), math.hypot(radius,height), 48, sym
-    if shape == 'tetra':
-        edge = (8*math.sqrt(2)*math.pi)**(1/3)
-        return shape, edge*math.sqrt(6)/4, edge, 4, sym
-    return shape, 1., 1.052, 20, sym
-
-
-def resolve(a):
-    import psutil
-    a = copy.copy(a)
-    preset = a.shape == 'sciice-column'
-    if preset and a.aspect is not None and a.aspect != SCIICE_ASPECT:
-        raise ValueError('У sciice-column фиксированный аспект. Для другой геометрии задайте --shape prism --aspect.')
-    a.aspect = SCIICE_ASPECT if preset else (10/7 if a.aspect is None else a.aspect)
-    if preset:
-        a.shape = 'prism'
-    if a.task == 'analytic-average':
-        a.task = 'average'
-    m = index_value(a.index)
-    finite_positive(a.wavelength,'wavelength'); finite_positive(a.aspect,'aspect')
-    ka = finite_positive(a.ka if a.ka is not None else 2*math.pi*finite_positive(a.radius,'radius')/a.wavelength,'ka')
-    accuracy = finite_positive(a.accuracy_percent,'accuracy-percent')/100
-    if accuracy >= 1:raise ValueError('--accuracy-percent должен быть меньше 100')
-    if not 1 <= a.threads <= (os.cpu_count() or 1):raise ValueError('Некорректное число потоков')
-    if not 2 <= a.ntheta <= 100001:raise ValueError('--ntheta: 2..100001')
-    if a.orientation is not None and (a.task != 'fixed' or not all(math.isfinite(x) for x in a.orientation)):
-        raise ValueError('--orientation: три конечных угла только для --task fixed; полная T-матрица задаётся в системе частицы')
-    if a.method != 'dirac' and (a.backend != 'auto' or a.global_patches is not None or a.batch_size is not None or a.dirac_preconditioner!='auto'):
-        raise ValueError('--backend/--global-patches/--batch-size/--dirac-preconditioner относятся к Дираку')
-    shape, enclosing, edge, base_panels, detected = geometry(a)
-    if a.fft_case is not None:
-        if a.method != 'muller' or shape != 'prism':
-            raise ValueError('--fft-case требует --method muller и --shape prism')
-        if not (a.fft_case / 'service_assets.json').is_file():
-            raise ValueError('--fft-case: отсутствует service_assets.json')
-    if a.method == 'dirac' and shape not in ('sphere','prism'):
-        raise ValueError('Дирак пока поддерживает только --shape sphere|prism; для этой формы выберите muller')
-    if a.method == 'pmchwt' and a.task != 'fixed':
-        raise ValueError('PMCHWT: построение T-матрицы и усреднение по SO(3) не подключены; выберите muller или dirac')
-    if a.method == 'pmchwt' and shape == 'tetra':
-        raise ValueError('PMCHWT: для тетраэдра используйте --obj')
-    symmetry = a.symmetry
-    if symmetry == 'auto':
-        symmetry = ('d6h' if detected.get('c6_z') and detected.get('horizontal_mirror') and detected.get('vertical_mirror')
-                    else 'c6v' if detected.get('c6_z') and detected.get('vertical_mirror')
-                    else 'c6' if detected.get('c6_z') else 'none')
-    auto_modal = a.method == 'muller' and a.task != 'fixed' and a.symmetry == 'auto'
-    reductions = None
-    if auto_modal:
-        from tmatrix_order_shell import muller_modal_reductions
-        reductions = muller_modal_reductions(detected)
-        if symmetry == 'none':
-            if reductions['c2_reuse']:
-                symmetry = 'c2x'
-            elif reductions['vertical_reuse']:
-                symmetry = 'mirror_xz'
-        elif symmetry == 'c6' and reductions['mirror_pack']:
-            symmetry = 'c6h'
-        elif symmetry == 'c6' and reductions['c2_reuse']:
-            symmetry = 'd6'
-    required = {'c6':['c6_z'],'c6v':['c6_z','vertical_mirror'],'d6h':['c6_z','horizontal_mirror','vertical_mirror']}.get(symmetry,[])
-    if any(not detected.get(k) for k in required):
-        raise ValueError(f'Геометрия не имеет заявленной {symmetry} относительно осей тела')
-    if a.method == 'pmchwt' and a.symmetry not in ('auto','none'):
-        raise ValueError('PMCHWT fixed: симметрийные сокращения этого интерфейса не подключены')
-    if a.method == 'pmchwt':
-        symmetry = 'none'  # Fixed RWG solves use both polarizations in the full space.
-    # P3 has higher spatial order than BDM1/RWG: ref numbers are not interchangeable.
-    degree = 3 if ka >= 5 else 2
-    ppw = (3./(degree+1) if a.method == 'dirac' else 4.) * max(1.,(.01/accuracy)**.25)
-    ref = a.ref if a.ref is not None else max(1, math.ceil(math.log2(max(1., edge*ka*max(1.,abs(m))*ppw/(2*math.pi)))))
-    if not 0 <= ref <= 9:raise ValueError('Требуется ref вне 0..9; задайте другой размер/сетку явно')
-    kr = ka*enclosing
-    order = a.L if a.L is not None else max(3,math.ceil(kr+4*kr**(1/3)+2+max(0.,math.log10(.01/accuracy))))
-    if a.task == 'fixed':
-        if a.L is not None:raise ValueError('--L задаёт порядок T-матрицы для задач tmatrix и average')
-        order = 1
-    if not 1 <= order <= 256:raise ValueError('L вне диапазона выбранного метода')
-    tol = a.tol if a.tol is not None else min(1e-8 if a.method == 'dirac' or ka<=1 else 1e-5,accuracy/1000)
-    if not math.isfinite(tol) or not 1e-12 <= tol < 1:raise ValueError('--tol: от 1e-12 до 1 (не включая 1)')
-    available = psutil.virtual_memory().available/GIB
-    ram = min(a.ram_gib or max(.25, available-4), max(.25,available-2))
-    if a.ram_gib is not None:finite_positive(a.ram_gib,'ram-gib')
-    panels = base_panels*4**ref
-    nb = (degree+1)*(degree+2)//2
-    group = 12 if symmetry == 'd6h' else 6 if symmetry in ('c6','c6v') else 1
-    dense_gib = 128*(panels*nb)**2/(12 if symmetry == 'd6h' else 1)/GIB
-    backend = a.backend
-    if a.method=='dirac' and backend=='auto' and a.dirac_preconditioner=='full-p1':backend='fmm-sector'
-    if a.method == 'dirac' and backend == 'auto':
-        backend = 'dense' if dense_gib < .35*ram else 'fmm-sector'
-    if a.method == 'dirac' and backend == 'fmm-sector' and (shape != 'prism' or symmetry not in ('c6v','d6h')):
-        raise ValueError('Для большой задачи Дирака нужен fmm-sector с c6v/d6h призмой; уменьшите размер или выберите Мюллера')
-    if a.dirac_preconditioner!='auto' and backend!='fmm-sector':
-        raise ValueError('--dirac-preconditioner требует --backend fmm-sector')
-    if a.dirac_preconditioner in ('hierarchical','full-p1') and a.task=='fixed':
-        raise ValueError('Иерархическая поправка доступна только для секторного T-решателя')
-    if a.dirac_preconditioner=='panel' and a.global_patches is not None:
-        raise ValueError('--global-patches не применяется с панельным LU')
-    if a.global_patches is not None and (backend != 'fmm-sector' or a.task == 'fixed'):
-        raise ValueError('--global-patches применяется только к секторной T-матрице Дирака')
-    if a.batch_size is not None and a.task == 'fixed':
-        raise ValueError('--batch-size применяется только к столбцам T-матрицы в методе Дирака')
-    patches = a.global_patches if a.global_patches is not None else (4096 if a.dirac_preconditioner=='full-p1' else 512 if ka > 25 else 256)
-    if not 2 <= patches <= 4096:raise ValueError('--global-patches: 2..4096')
-    preconditioner=a.dirac_preconditioner
-    if preconditioner=='auto':
-        # The stored global correction alone scales as fine_dofs * patches.
-        fine=panels*nb*8//group
-        global_bytes=16*fine*(24*patches)
-        preconditioner='panel' if a.method=='dirac' and backend=='fmm-sector' and global_bytes>.5*ram*GIB and a.global_patches is None else 'hierarchical'
-    batch = a.batch_size if a.batch_size is not None else (1 if a.method=='dirac' and panels>100000 else 4 if preconditioner=='full-p1' else 2 if ka > 25 else 8)
-    if not 1 <= batch <= 16:raise ValueError('--batch-size: 1..16')
-    dirac = a.method == 'dirac'
-    sector_t = dirac and backend == 'fmm-sector' and a.task != 'fixed'
-    modes = 2*order*(order+2)
-    output = (a.out or ROOT/'runs'/f'{a.method}_{a.task}_ka{ka:g}_{time.strftime("%Y%m%d_%H%M%S")}').expanduser().resolve()
-    parent=output
-    while not parent.exists():parent=parent.parent
-    disk = shutil.disk_usage(parent).free/GIB
-    disk_required = (6*16*modes*modes/GIB+1) if a.task != 'fixed' else .1
-    if disk < disk_required+2:raise ValueError(f'Мало диска: нужно {disk_required+2:.2f} GiB с резервом, доступно {disk:.2f}')
-    return dict(schema=1,method=a.method,task=a.task,shape=shape,shape_preset='sciice-column' if preset else None,ka=ka,index=[m.real,m.imag],
-        wavelength_um=a.wavelength,radius_um=ka*a.wavelength/(2*math.pi),aspect=a.aspect,
-        orientation_degrees=a.orientation or [0.,0.,0.],symmetry_requested=a.symmetry,symmetry_selected=symmetry,
-        geometry_symmetries=detected,muller_auto_reductions=reductions,ref=ref,L=order,degree=degree if dirac else None,tolerance=tol,
-        backend=backend if dirac else 'fmm',
-        global_patches=patches if sector_t and preconditioner!='panel' else None,
-        batch_size=batch if dirac and a.task!='fixed' else None,
-        dirac_preconditioner=preconditioner if sector_t else None,
-        preconditioner_note=('Panel LU uses less memory; iteration count at this size is not yet measured.' if a.method=='dirac' and preconditioner=='panel' else ''),
-        threads=a.threads,ntheta=a.ntheta,ram_budget_gib=ram,available_ram_gib=available,
-        disk_free_gib=disk,disk_planning_gib=disk_required,out=str(output),
-        estimated_base_mesh_panels=panels,dense_Dirac_operator_estimate_gib=dense_gib if a.method=='dirac' else None,
-        accuracy_target=accuracy,accuracy_certified=False,
-        parameter_selection='Initial wavelength/enclosing-sphere estimates; ref and L convergence must be checked separately.',
-        memory_scope='Dirac native preflight plus process-tree RSS limit; FMM/ILU reserves are estimates, not allocator bounds.',
-        fft_case=str(a.fft_case.resolve()) if a.fft_case else None,
-        particle=a.particle,particle_file=str(a.particle_file.resolve()) if a.particle_file else None,
-        obj=str(a.obj.resolve()) if a.obj else None)
-
-
-def command(plan, resume=False):
-    p=plan; out=Path(p['out'])/'result'; py=sys.executable
-    m=complex(*p['index']); env={'OMP_NUM_THREADS':str(p['threads']),'OPENBLAS_NUM_THREADS':'1','OMP_WAIT_POLICY':'PASSIVE'}
-    if p['method']=='dirac':
-        module='dirac_plane.py' if p['task']=='fixed' else 'tmatrix.py'
-        program=ROOT/'scripts'/module if p['task']=='fixed' else DIRAC/module
-        cmd=[py,str(program),'--shape',p['shape'],'--ka',str(p['ka']),'--index',str(m),'--aspect',str(p['aspect']),
-             '--ref',str(p['ref']),'--degree',str(p['degree']),'--order','24','--target-order','13','--near-subdiv','1',
-             '--tol',str(p['tolerance']),'--backend',p['backend'],'--ram-budget-gib',str(p['ram_budget_gib']),
-             '--kernel-budget-gib',str(max(.01,.40*p['ram_budget_gib']) if p['backend']=='dense'
-                                        else min(2. if p.get('estimated_base_mesh_panels',0)>100000 else 8.,max(.01,.15*p['ram_budget_gib']))),'--out',str(out)]
-        if p['task']=='fixed':
-            cmd+=['--orientation',*map(str,p['orientation_degrees']),'--ntheta',str(p['ntheta']),
-                  '--symmetry',p['symmetry_selected']]
-        else:
-            sym={'d6h':'c6hv'}.get(p['symmetry_selected'],p['symmetry_selected'])
-            cmd+=['--L',str(p['L']),'--block-panels','1','--batch-size',str(p['batch_size']),
-                  '--symmetry',sym,'--so3','mstm','--so3-threads',str(min(4,p['threads'])),
-                  '--matrix-budget-gib',str(max(.05,2*16*(2*p['L']*(p['L']+2))**2/GIB*1.01)),
-                  '--coarse-budget-gib',str(max(.02,.7*p['ram_budget_gib'])),'--ntheta',str(p['ntheta'])]
-            if p['task']=='tmatrix':cmd+=['--no-average']
-            if resume:cmd+=['--resume']
-            if p['backend']=='dense':
-                cmd+=['--dense-kernel','simd']
-                if sym=='c6hv':cmd+=['--dense-cache','orbits12']
-                if sym!='none':cmd+=['--sector-coarse-basis','3','--coarse-lu-threads',str(min(16,p['threads']))]
-            elif p.get('dirac_preconditioner')=='panel':
-                cmd+=['--sector-coarse-basis','0','--fmm-eps',str(min(1e-8,p['tolerance'])),'--fmm-strict-eps',str(min(1e-12,p['tolerance']/100))]
-            else:
-                cmd+=['--sector-coarse-basis','3','--coarse-factorization','hierarchical','--coarse-global-scope','full',
-                      '--coarse-aggregate-groups',str(p['global_patches']),'--coarse-aggregate-basis','3',
-                      '--fmm-eps',str(min(1e-8,p['tolerance'])),'--fmm-strict-eps',str(min(1e-12,p['tolerance']/100)),
-                      '--fmm-packet','2' if p.get('dirac_preconditioner')=='full-p1' else '1']
-                if p.get('dirac_preconditioner')=='full-p1':
-                    cmd+=['--coarse-global-storage','fp32','--coarse-batch-correction','--coarse-eliminate-full-p1',
-                          '--coarse-lu-threads',str(min(16,p['threads'])),'--fmm-components','8','--fmm-reference-components','4']
-        env['BEM_DIRAC_LIBRARY']=str(ROOT/'build/libdirac.so')
-        return cmd,env
-    if p['method']=='muller':
-        if p.get('fft_case'):
-            env['BEM_TMATRIX_COMPRESSED_FFT_CASE'] = p['fft_case']
-        cmd=[py,str(ROOT/'scripts/build_fmm_tmatrix.py'),'--ka',str(p['ka']),'--ri',str(m.real),'--ri-imag',str(m.imag),
-             '--wavelength',str(p['wavelength_um']),'--ref',str(p['ref']),'--order',str(p['L']),
-             '--tol',str(p['tolerance']),'--max-iters','1000','--ntheta',str(p['ntheta']),
-             '--so3-precision','fp64','--so3-threads',str(min(4,p['threads'])),'--release-incident-buffer','--out',str(out)]
-        if p['particle'] is not None:cmd+=['--particle',*map(str,p['particle'])]
-        elif p['particle_file']:cmd+=['--particle-file',p['particle_file']]
-        elif p['obj']:cmd+=['--obj',p['obj'],'--obj-symmetry']
-        elif p['shape']=='prism' and p['symmetry_requested']=='auto':
-            cmd+=['--particle','1',str(p['aspect']*math.sqrt(3)/2),'1']
-        else:cmd+=['--shape',p['shape'],'--prism-aspect',str(p['aspect'])]
-        # Explicit policy must not be broadened by the particle driver's auto dispatch.
-        cmd+=['--particle-symmetry','auto' if p['symmetry_requested']=='auto' else 'off']
-        sym=p['symmetry_selected']
-        if p['task']=='fixed':cmd+=['--plane-only','--no-average','--plane-euler',*map(str,p['orientation_degrees'])]
-        else:
-            if p['task']=='tmatrix':cmd+=['--no-average']
-            reductions = p.get('muller_auto_reductions')
-            if reductions is not None:
-                cmd.extend('--'+name.replace('_','-') for name,enabled in reductions.items() if enabled)
-            else:
-                if sym!='none':cmd+=['--c6-pack']
-                if sym=='d6h':cmd+=['--c2-reuse']
-                elif sym=='c6v':cmd+=['--vertical-reuse']
-                if sym=='d6h':cmd+=['--mirror-pack']
-        if sym!='d6h':env['BEM_TMATRIX_SECTOR_GMRES']='0'
-        elif sym=='d6h':
-            env.update(BEM_TMATRIX_D6H_MESH='1',BEM_TMATRIX_SECTOR_GMRES='1',
-                       BEM_TMATRIX_VERTICAL_PRECONDITIONER='1',BEM_TMATRIX_ORBIT_NODES='50')
-        env.update(BEM_TMATRIX_PRISM_ASPECT=str(p['aspect']),BEM_TMATRIX_RESIDENT_MEMORY_MB=str(max(64,min(2048,int(p['ram_budget_gib']*64)))))
-        if p['ka']<=1:env.update(BEM_FARFIELD_FAST_PHASE='0',BEM_FARFIELD_FP32_ACCUM='0')
-        if p['obj'] and sym=='d6h':env['BEM_TMATRIX_GEOMETRY_D6H']='1'
-        return cmd,env
-    cmd=[str(ROOT/'bin/bem_cuda_fmm'),'--solver','fmm','--system','pmchwt','--ka',str(p['ka']),'--ri',str(m.real),str(m.imag),
-         '--ref',str(p['ref']),'--fmm-digits',str(min(8,max(5,math.ceil(-math.log10(p['tolerance']))))),
-         '--prec','auto','--krylov','gpu-gmres','--gmres-tol',str(p['tolerance']),'--scat-plane','xz','--force-orient',
-         '--ntheta',str(p['ntheta']),'--orient-file',str(Path(p['out'])/'orientation.txt'),'--out',str(out/'result.json')]
-    if p['shape'] in ('sphere','prism'):cmd+=['--shape','sphere' if p['shape']=='sphere' else 'hex_prism','--prism-aspect',str(p['aspect'])]
-    else:cmd+=['--obj',p['obj'] or str(Path(p['out'])/'particle.obj'),'--subdiv',str(p['ref'])]
-    return cmd,env
-
-
-def ensure_build(p,no_build):
-    builds=[]
-    if p['method']=='dirac':
-        output=ROOT/'build/libdirac.so'
-        inputs=[ROOT/'src/dirac_transmission.cpp',ROOT/'src/dirac_transmission.h',ROOT/'src/mesh.cpp',DIRAC/'binding.cpp']
-        if not output.exists() or any(x.stat().st_mtime>output.stat().st_mtime for x in inputs):
-            builds.append([sys.executable,str(DIRAC/'build.py'),'--fast-complex','--output',str(output)])
-        if p['backend']=='fmm-sector':
-            fmm=ROOT/'benchmarks/clifford_fmm_20261115'
-            library=fmm/'FMM3D/lib/libfmm3d.so'
-            manifest=fmm/'native_build_manifest.json'
-            native_build=json.loads(manifest.read_text()) if manifest.exists() else {}
-            revision=native_build.get('scheduling',{}).get('revision')
-            direct=native_build.get('direct_kernel',{})
-            direct_header=hashlib.sha256((fmm/'bem_direct.hpp').read_bytes()).hexdigest()
-            if (not library.exists() or revision!='direct-near-dynamic-1-v1' or
-                direct.get('revision')!='blocked-radial-gradient-fp64-poly-v2' or
-                direct.get('header_sha256')!=direct_header):
-                builds.insert(0,[sys.executable,str(fmm/'build.py'),'--fmm-only','--jobs',str(min(8,p['threads']))])
-    else:
-        target='bin/muller_tmatrix_fmm_server' if p['method']=='muller' else 'bin/bem_cuda_fmm'
-        compiler = os.environ.get('CXX') or ('g++-12' if shutil.which('g++-12') else 'g++')
-        options = ['CXX='+compiler]
-        options += [key+'='+os.environ[key] for key in ('CUDA_HOME','ARCH') if os.environ.get(key)]
-        result = subprocess.run(['make','-q',target,*options],cwd=ROOT)
-        if result.returncode == 1:
-            builds.append(['make',target,*options,'-j2'])
-        else:
-            result.check_returncode()
-    if p['task']=='average' and not (ROOT/'bin/tmatrix_so3_mstm').exists():
-        builds.append(['make','bin/tmatrix_so3_mstm'])
-    if no_build and builds:raise ValueError('Нужна сборка: '+shlex.join(builds[0])+' (уберите --no-build)')
-    for cmd in builds:subprocess.run(cmd,cwd=ROOT,check=True)
-
-
-def write_json(path,data):
-    tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n');tmp.replace(path)
-
-
-def run_plan(p,no_build=False,resume=False):
-    out=Path(p['out'])
-    if not resume and (out/'calculation.json').exists():raise ValueError(f'Каталог занят; используйте ./bem continue {out}')
-    ensure_build(p,no_build)
-    out.mkdir(parents=True,exist_ok=True)
-    (out/'result').mkdir(exist_ok=True)
-    if p['method']=='pmchwt':
-        (out/'orientation.txt').write_text(' '.join(map(str,p['orientation_degrees']))+' 1\n')
-        if p['shape']=='particle':
-            from mbs_particle_geometry import prepare,write_obj
-            v,t,_=prepare(p['particle'],Path(p['particle_file']) if p['particle_file'] else None)
-            write_obj(out/'particle.obj',v,t)
-        elif p['shape']=='tetra':raise ValueError('PMCHWT: используйте OBJ вместо tetra')
-    cmd,settings=command(p,resume)
-    # Reproducibility: a previous experiment's BEM_* environment must not change this plan.
-    env={k:v for k,v in os.environ.items() if not k.startswith('BEM_')}
-    env.update(settings)
-    if not resume:write_json(out/'calculation.json',p)
-    write_json(out/'launch.json',dict(command=cmd,environment=settings,resume=resume))
-    from bounded_bem_run import run
-    def progress(state):
-        detail=''
+def device(requested):
+    if requested != "auto":
+        return requested
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "0") in ("", "-1"):
+        return "cpu"
+    if (ROOT / "build/prism_cuda").is_file() and shutil.which("nvidia-smi"):
         try:
-            v=json.loads((out/'result/progress.json').read_text())
-            if 'completed_columns' in v:
-                detail=f"; столбцы {v['completed_columns']}/{v.get('total_columns',v.get('mode_count','?'))}"
-        except (OSError,ValueError):pass
-        print(f"Выполняется: {state['elapsed_s']/60:.1f} мин; ОЗУ {state['rss_gib']:.2f} GiB{detail}",flush=True)
-    monitor=out/('monitor_resume_'+str(time.time_ns()) if resume else 'monitor')
-    state=run(cmd,monitor,env=env,
-              rss_limit_gib=p['ram_budget_gib'],available_gib=2,disk_reserve_gib=2,progress_callback=progress)
-    result=dict(state=state['state'],method=p['method'],task=p['task'],accuracy_certified=False,
-                target_accuracy_percent=100*p['accuracy_target'],result_directory=str(out/'result'),
-                reason=state.get('reason'),peak_rss_gib=state.get('peak_rss_gib'),elapsed_s=state.get('elapsed_s'))
-    if state['state']=='complete':
-        import numpy as np
-        from scattering_frame import save_mueller
-        if p['task']=='average' and p['method']=='dirac':
-            with np.load(out/'result/solution.npz') as z:save_mueller(out/'result',z['theta'],z['mueller'])
-            if p['shape'] == 'sphere':
-                report = json.loads((out/'result/report.json').read_text())
-                result['mie_max_mueller_error_pct'] = 100 * report['Mie_all16_max_over_M11']
-        elif p['task']=='average' and p['method']=='muller':
-            data=json.loads((out/'result/average.json').read_text())
-            save_mueller(out/'result',np.asarray(data['theta']),np.moveaxis(data['mueller'],-1,0))
-    write_json(out/'result_summary.json',result)
-    if state['state'] == 'complete':
-        print(f"Расчёт завершён за {state['elapsed_s']:.2f} с. Каталог: {out/'result'}")
-        if 'mie_max_mueller_error_pct' in result:
-            print(f"Ошибка по 16 элементам относительно решения Ми: {result['mie_max_mueller_error_pct']:.3g}%"
-                  f" (цель {result['target_accuracy_percent']:g}%).")
-        if p['task'] == 'average':
-            print(f"Матрица Мюллера: {out/'result/mueller.csv'}")
-        if p['task'] != 'fixed':
-            print(f"T-матрица: {out/'result/tmatrix.npy'}")
-    else:
-        print(f"Состояние: {state['state']}. Подробности: {monitor/'worker.log'}", file=sys.stderr)
-    return 0 if state['state']=='complete' else 1
+            if subprocess.check_output(
+                ["nvidia-smi", "-L"], timeout=4, stderr=subprocess.DEVNULL
+            ).startswith(b"GPU "):
+                return "cuda"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "cpu"
 
 
-def show_plan(p):
-    shape = p.get('shape_preset') or p['shape']
-    print(f"Задача: {TASKS[p['task']]}")
-    print(f"Частица: {shape}, ka={p['ka']:g}, радиус равновеликой сферы {p['radius_um']:.6g} мкм")
-    if p['shape'] == 'prism':
-        width = p['radius_um'] * (8*math.pi/(3*math.sqrt(3)*p['aspect']))**(1/3)
-        print(f"Призма: H/Df={p['aspect']:.10g}, высота {width*p['aspect']:.6g} мкм, ширина между гранями {width:.6g} мкм")
-    print(f"Материал: m={p['index'][0]:g}+{p['index'][1]:g}i, длина волны {p['wavelength_um']:g} мкм")
-    device = 'CPU' if p['method'] == 'dirac' else 'GPU'
-    print(f"Метод: {p['method']} ({device}, {p['backend']}), симметрия {p['symmetry_selected']}")
-    discretization = f"ref={p['ref']}, допуск невязки {p['tolerance']:g}"
-    if p['task'] == 'fixed':
-        discretization += ', углы падения ZYZ ' + ' '.join(map(str, p['orientation_degrees'])) + '°'
-    else:
-        discretization += f", L={p['L']}"
-    print(discretization)
-    print(f"Целевая точность {100*p['accuracy_target']:g}%. Проверка сходимости в этот запуск не входит.")
-    print(f"Бюджет ОЗУ {p['ram_budget_gib']:.2f} GiB, оценка места на диске {p['disk_planning_gib']:.2f} GiB")
-    print(f"Каталог: {p['out']}", flush=True)
-
-
-def execute(a):
-    try:
-        p = resolve(a)
-        if a.verbose:
-            cmd, env = command(p)
-            print(json.dumps(p, ensure_ascii=False, indent=2))
-            print('Команда: ' + shlex.join(cmd))
-            print('Окружение запуска: ' + json.dumps(env, ensure_ascii=False, sort_keys=True), flush=True)
-        else:
-            show_plan(p)
-        if a.dry_run:
-            return 0
-        return run_plan(p,a.no_build)
-    except (ValueError,OSError,RuntimeError,subprocess.CalledProcessError) as error:
-        print('bem: '+str(error),file=sys.stderr);return 2
-
-
-def continue_run(a):
-    try:
-        p=json.loads((a.directory/'calculation.json').read_text())
-        p['out']=str(a.directory.resolve())
-        if p.get('schema')!=1:raise ValueError('Неизвестная версия calculation.json')
-        summary=a.directory/'result_summary.json'
-        if summary.exists() and json.loads(summary.read_text()).get('state')=='complete':
-            result=a.directory/'result'
-            required=([result/'tmatrix.npy'] if p['task']!='fixed' else
-                      [result/('result.json' if p['method']=='pmchwt' else 'mueller.npz')])
-            if p['task']=='average':required.append(result/'mueller.npz')
-            if all(path.is_file() and path.stat().st_size>0 for path in required):
-                print('Расчёт уже завершён. Сохранённые результаты: '+str(result.resolve()))
-                print('Повторный расчёт и повторная проверка столбцов не запускались.')
-                return 0
-        return run_plan(p,resume=True)
-    except (ValueError,OSError,RuntimeError,subprocess.CalledProcessError) as error:
-        print('bem: '+str(error),file=sys.stderr);return 2
-
-
-def cuda_available():
-    import ctypes
-    try:
-        driver = ctypes.CDLL('libcuda.so.1')
-        count = ctypes.c_int()
-        return (driver.cuInit(0) == 0 and driver.cuDeviceGetCount(ctypes.byref(count)) == 0
-                and count.value > 0)
-    except (OSError, AttributeError):
-        return False
-
-
-def interactive(parser, dry_run=False):
-    if not sys.stdin.isatty():
-        print('Мастеру нужен терминал. Для запуска из скрипта используйте ./bem solve --help', file=sys.stderr)
-        return 2
-
-    def ask(label, default):
-        return input(f'{label} [{default}]: ').strip() or default
-
-    task = ask('Что посчитать? fixed — одно падение, tmatrix — T-матрица, analytic-average — T-матрица и среднее', 'analytic-average')
-    shape = ask('Форма sphere/prism/sciice-column/tetra/mbs/obj', 'sciice-column')
-    argv = ['--task', task]
-    if shape == 'mbs':
-        argv += ['--particle', *ask('Код MBS и размеры частицы', '2 2 1').split()]
-    elif shape == 'obj':
-        argv += ['--obj', ask('Путь к OBJ', 'particle.obj')]
-    else:
-        argv += ['--shape', shape]
-    if shape == 'prism':
-        argv += ['--aspect', ask('Высота / ширина между гранями', str(10/7))]
-    ka = ask('Размер ka', '3')
-    argv += ['--ka', ka, '--index', ask('Показатель n+iκ', '1.3116'),
-             '--wavelength', ask('Длина волны, мкм', '0.532')]
-    if task == 'fixed':
-        argv += ['--orientation', *ask('Углы Эйлера ZYZ, градусы', '0 0 0').split()]
-    gpu = cuda_available()
-    print('CUDA GPU доступен.' if gpu else 'CUDA GPU не обнаружен.')
-    dirac_shape = shape in ('sphere', 'prism', 'sciice-column')
-    if not dirac_shape and not gpu:
-        print('Для этой формы нужен GPU. План можно посмотреть через ./bem wizard --dry-run.')
-    methods = ['muller']
-    if dirac_shape:
-        methods.append('dirac')
-    if task == 'fixed' and shape != 'tetra':
-        methods.append('pmchwt')
-    prefer_cpu = dirac_shape and (not gpu or float(ka) <= 20)
-    if prefer_cpu and gpu:
-        try:
-            resolve(parser.parse_args([*argv, '--method', 'dirac']))
-        except ValueError:
-            prefer_cpu = False
-    method = ask('Метод ' + '/'.join(methods), 'dirac' if prefer_cpu else 'muller')
-    argv += ['--method', method, '--symmetry', ask('Симметрия auto/none/c6/c6v/d6h', 'auto')]
-    out = ask('Каталог результата (auto создаёт новое имя)', 'auto')
-    if out != 'auto':
-        argv += ['--out', out]
-    if dry_run:
-        argv.append('--dry-run')
-    args = parser.parse_args(argv)
-    print('Команда: ./bem solve ' + shlex.join(argv))
-    return execute(args)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        prog="bem",
-        description="BEM: Muller, Dirac, PMCHWT; fixed incidence, T matrices and analytic SO(3).",
+def angle_args(p):
+    opts = p.add_mutually_exclusive_group()
+    opts.add_argument(
+        "--angles", type=float, nargs="+", help="углы рассеяния в градусах, например 0 90 180"
     )
-    parser.add_argument("--version", action="version", version=f"bem {VERSION}")
-    commands = parser.add_subparsers(dest="command", required=True)
-    register(commands)
-    # Include legacy commands in top-level help and unknown-command diagnostics.
-    if len(sys.argv) < 2 or sys.argv[1] not in commands.choices:
-        from bem_legacy import register as register_legacy
-        register_legacy(commands)
-    args = parser.parse_args()
+    opts.add_argument("--ntheta", type=int, help="число углов от 0 до 180° включительно, обычно 1801")
+    opts.add_argument("--angle-file", type=Path, help="текстовый файл, один угол в градусах на строку")
+
+
+def angles(a):
+    if a.angles is not None:
+        return facets.angles_array(a.angles)
+    if a.angle_file is not None:
+        return facets.angles_array(np.loadtxt(a.angle_file, ndmin=1))
+    if a.ntheta is not None:
+        if not 2 <= a.ntheta <= 100000:
+            raise ValueError("--ntheta от 2 до 100000")
+        return np.linspace(0.0, 180.0, a.ntheta)
+    return THETA
+
+
+def equipment(p):
+    p.add_argument(
+        "--device",
+        choices=("cpu", "cuda", "auto"),
+        default="cpu",
+        help="процессор или процессор с NVIDIA GPU",
+    )
+    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    p.add_argument("-j", "--threads", type=int, default=min(8, n), help="число потоков CPU")
+    p.add_argument("-o", "--out", type=Path, help="новый каталог результата")
+
+
+def common(p, ensemble=False):
+    if ensemble:
+        p.set_defaults(shape="ensemble", method="facets", task="analytic-average")
+        p.add_argument(
+            "--shapes", required=True, nargs="+", help="файлы или встроенные формы равного веса"
+        )
+        p.add_argument(
+            "--so3-threads",
+            type=int,
+            default=0,
+            help="отдельные потоки усреднения одновременно с решением следующей формы, 0 последовательно",
+        )
+        p.add_argument("--keep-members", action="store_true", help="сохранить среднее для каждой формы")
+    else:
+        p.add_argument(
+            "--shape",
+            default="sciice-column",
+            help="sciice-column, prism, sphere, greek или файл OBJ/STL/DAT",
+        )
+        p.add_argument(
+            "--method",
+            choices=("auto", "muller", "d6h", "facets"),
+            default="auto",
+            help="формулировка Мюллера, auto выбирает реализацию",
+        )
+        p.add_argument("--task", choices=TASKS, default="analytic-average")
+    size = p.add_mutually_exclusive_group(required=True)
+    size.add_argument("--ka", type=positive, help="2πa/λ по радиусу равновеликого шара")
+    size.add_argument("--radius-um", type=positive, help="радиус равновеликого шара в мкм")
+    p.add_argument(
+        "--wavelength", type=positive, default=WAVE, help="длина волны в среде, мкм, по умолчанию 0.532"
+    )
+    p.add_argument(
+        "--index", type=material, default=complex(1.3116), help="относительный m, например 1.6+0.002i"
+    )
+    p.add_argument("--loss", type=float, help="положительная мнимая часть m при exp(−iωt)")
+    p.add_argument(
+        "--aspect", type=positive, help="высота призмы / расстояние между параллельными гранями"
+    )
+    p.add_argument("--preset", choices=tuple(prism.PRESETS), default="fast")
+    equipment(p)
+    if ensemble:
+        p.set_defaults(save_t=False)
+    else:
+        p.add_argument("--save-t", action="store_true", help="оставить T-матрицу после усреднения")
+    p.add_argument(
+        "--plan", "--dry-run", dest="plan", action="store_true", help="показать план без расчёта"
+    )
+    p.add_argument("--verbose", action="store_true", help="вывести все показатели")
+    p.add_argument("--fp64", action="store_true", help="двойная точность решения плотной системы")
+    p.add_argument("--memory-gib", type=positive, help="бюджет оперативной памяти в ГиБ")
+    p.add_argument("--scratch", type=Path, help="временные файлы общего решателя")
+    p.add_argument(
+        "--L", "--lmax", dest="order", type=int, help="максимальная степень сферических волн"
+    )
+    p.add_argument(
+        "--check",
+        "--residual-sites",
+        type=prism.site_count,
+        help="число контрольных узлов невязки или all",
+    )
+    angle_args(p)
+    orient = p.add_argument_group("Плоские волны")
+    select = orient.add_mutually_exclusive_group()
+    select.add_argument(
+        "--incident",
+        type=float,
+        nargs=2,
+        metavar=("BETA", "PHI"),
+        help="направление волны в осях тела, градусы",
+    )
+    select.add_argument(
+        "--orientation",
+        type=float,
+        nargs=3,
+        metavar=("A", "B", "G"),
+        help="активный поворот тела ZYZ, градусы",
+    )
+    orient.add_argument(
+        "--roll", type=float, help="поворот плоскости рассеяния вокруг падающего луча, градусы"
+    )
+    orient.add_argument(
+        "--euler",
+        type=int,
+        nargs=3,
+        metavar=("NPHI", "NBETA", "NROLL"),
+        help="узлы прямой квадратуры по азимуту, cos β и вращению вокруг луча",
+    )
+    orient.add_argument("--polar", type=int, help="число положительных узлов cos β для backscatter")
+    orient.add_argument(
+        "--direct-angles",
+        action="store_true",
+        help="numeric-average без интерполяции по углу рассеяния",
+    )
+    orient.add_argument(
+        "--full-orbit", action="store_true", help="numeric-average без сокращения по отражениям призмы"
+    )
+    az = orient.add_mutually_exclusive_group()
+    az.add_argument("--azimuth", type=int, help="узлы на сектор 30° для backscatter")
+    az.add_argument("--azimuth-tail", type=float, help="порог адаптивной сетки backscatter")
+    mesh = p.add_argument_group("Произвольная форма")
+    mesh.add_argument("--ref", type=int, help="число разбиений каждого треугольника на четыре")
+    mesh.add_argument(
+        "--strict-mesh",
+        action="store_true",
+        help="отклонить вырожденные грани и исправление ориентации",
+    )
+    nodes = mesh.add_mutually_exclusive_group()
+    nodes.add_argument(
+        "--degree", type=int, choices=(0, 1, 2), help="степень интерполяции на треугольнике"
+    )
+    nodes.add_argument("--density", type=positive, help="порядок квадратуры на единицу длины k₀x")
+    mesh.add_argument("--padding", type=float, help="добавочный порядок для переменной сетки")
+    mesh.add_argument("--quad", type=int, help="порядок ближней квадратуры или добавка к спектральной")
+    mesh.add_argument(
+        "--reach",
+        type=positive,
+        help="радиус коррекции в единицах 1/k₀ для --density, иначе в диаметрах грани",
+    )
+    js = p.add_argument_group("Призма D6h")
+    js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
+    js.add_argument("--mmax", type=int, help="ограничение азимутального порядка")
+    js.add_argument("--raw", action="store_true", help="пропустить симметризацию T по взаимности")
+    js.add_argument("--low-memory", action="store_true", help="раздельная сборка чётностей")
+    js.add_argument(
+        "--mixed-assembly",
+        action="store_true",
+        help="смешанная точность CUDA без парной сборки, в том числе для блочного LU",
+    )
+    js.add_argument(
+        "--paired-assembly",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="парная сборка CUDA",
+    )
+    js.add_argument(
+        "--gpu-weights",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="ближняя квадратура CUDA для призмы или треугольников переменного порядка",
+    )
+    js.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
+    modes = js.add_mutually_exclusive_group()
+    modes.add_argument("--block-lu", action="store_true", help="блочная LU-факторизация CUDA")
+    modes.add_argument("--schur-stream", action="store_true", help="потоковое исключение Шура на CUDA")
+    js.add_argument("--lu-scratch", type=Path)
+    js.add_argument("--lu-cache-gib", type=float)
+    js.add_argument("--weight-storage", choices=("auto", "stream", "resident", "grouped"))
+    js.add_argument("--pinned-transfer", action="store_true")
+    js.add_argument("--batch", type=int, help="пакет углового интеграла или прямого расчёта назад")
+    for key, dtype in (("step", positive), ("near", positive), ("margin", int), ("edge", positive)):
+        js.add_argument("--" + key, type=dtype)
+    if ensemble:
+        # Share defaults with solve, keep the ensemble help focused on usable flags.
+        omit = {
+            "aspect",
+            "engine",
+            "full_orbit",
+            "direct_angles",
+            "polar",
+            "incident",
+            "orientation",
+            "roll",
+            "euler",
+            "azimuth",
+            "azimuth_tail",
+            "step",
+            "near",
+            "margin",
+            "mmax",
+            "raw",
+            "batch",
+            "low_memory",
+            "mixed_assembly",
+            "gpu_tile",
+            "block_lu",
+            "schur_stream",
+            "lu_scratch",
+            "lu_cache_gib",
+            "weight_storage",
+            "paired_assembly",
+            "pinned_transfer",
+        }
+        for action in p._actions:
+            if action.dest in omit:
+                action.help = argparse.SUPPRESS
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        prog="bem",
+        description=__doc__,
+        epilog="Пример  ./bem solve --shape greek --ka 1.1 --index 1.6+0.002i --wavelength 1.064",
+    )
+    p.add_argument("--version", action="version", version=f"BEM-CPP {VERSION}")
+    sub = p.add_subparsers(dest="action", required=True)
+    sub.add_parser("methods", help="формы, методы и виды результатов")
+    common(sub.add_parser("solve", help="рассеяние, T-матрица или среднее по ориентациям"))
+    common(sub.add_parser("plan", help="размер системы, память и число направлений"))
+    common(
+        sub.add_parser("ensemble", help="равновесовое среднее по формам и ориентациям"), ensemble=True
+    )
+    mesh = sub.add_parser("mesh", help="проверить геометрию, ориентацию и размер")
+    mesh.add_argument("shape")
+    mesh.add_argument("--ka", type=positive, default=1.0)
+    mesh.add_argument("--aspect", type=positive)
+    mesh.add_argument("--ref", type=int, default=0)
+    mesh.add_argument("--strict-mesh", action="store_true")
+    mesh.add_argument("--write-obj", type=Path, help="записать нормализованную границу в единицах 1/k₀")
+    avg = sub.add_parser(
+        "average", help="повторить усреднение по T или вычислить среднее на новых углах"
+    )
+    avg.add_argument("source", type=Path)
+    angle_args(avg)
+    equipment(avg)
+    orient = sub.add_parser("project", help="получить амплитуды для новой ориентации из сохранённой T")
+    orient.add_argument("source", type=Path)
+    group = orient.add_mutually_exclusive_group()
+    group.add_argument("--incident", type=float, nargs=2, metavar=("BETA", "PHI"))
+    group.add_argument("--orientation", type=float, nargs=3, metavar=("A", "B", "G"))
+    group.add_argument("--incident-file", type=Path, help="строки β φ ψ [вес], углы в градусах")
+    orient.add_argument(
+        "--keep-members", action="store_true", help="сохранить результат каждого падения"
+    )
+    orient.add_argument(
+        "--direct-angles", action="store_true", help="вычислить все углы без интерполяции"
+    )
+    orient.add_argument("--roll", type=float)
+    orient.add_argument("-o", "--out", type=Path, required=True)
+    orient.add_argument("-j", "--threads", type=int, default=2)
+    angle_args(orient)
+    comp = sub.add_parser("compare", help="сравнить два результата по всем 16 элементам")
+    comp.add_argument("calculation", type=Path)
+    comp.add_argument("reference", type=Path)
+    series = sub.add_parser("series", help="свести результаты из подкаталогов в CSV")
+    series.add_argument("root", type=Path)
+    return p
+
+
+def column_aspect(a):
+    if a.aspect is not None and a.shape not in COLUMNS:
+        raise ValueError("--aspect относится к призмам, геометрия файла задаётся его координатами")
+    return a.aspect or (10.0 / 7.0 if a.shape == "prism" else ASPECT)
+
+
+def validate(a):
+    a.plan = a.plan or a.action == "plan"
+    a.ka = a.ka or 2 * np.pi * a.radius_um / a.wavelength
+    a.aspect = column_aspect(a)
+    if a.loss is not None:
+        if a.index.imag or not (np.isfinite(a.loss) and a.loss >= 0):
+            raise ValueError("задайте поглощение либо в --index, либо через --loss ≥ 0")
+        a.index = complex(a.index.real, a.loss)
+    a.loss = a.index.imag
+    a.index = a.index.real
+    a.device = device(a.device)
+    a.bits = 64 if a.fp64 else 32
+    a.theta = angles(a)
+    a.harmonic = a.task in ("tmatrix", "analytic-average")
+    a.generic = a.method == "facets" or a.shape not in COLUMNS or a.loss > 0.0
+    if a.generic and a.method == "d6h":
+        raise ValueError("D6h требует правильной призмы и вещественного показателя")
+    if a.order is not None and (a.order < (1 if a.generic else 3) or not a.harmonic):
+        raise ValueError("--L задаёт порядок только для T-матрицы, от 3 для D6h и от 1 для общей формы")
+    if a.save_t and not a.harmonic:
+        raise ValueError("--save-t требует analytic-average или tmatrix")
+    if a.task in ("tmatrix", "backscatter") and a.theta is not THETA:
+        raise ValueError("список углов не применяется для этой задачи")
+    if a.task != "fixed" and any(v is not None for v in (a.incident, a.roll, a.orientation)):
+        raise ValueError("--incident, --orientation и --roll задают задачу fixed")
+    if a.roll is not None and a.orientation is not None:
+        raise ValueError("--orientation уже задаёт все три поворота")
+    if a.task != "numeric-average" and (a.euler is not None or a.direct_angles):
+        raise ValueError("--euler задаёт сетку для numeric-average")
+    if a.full_orbit and (a.generic or a.task != "numeric-average"):
+        raise ValueError("--full-orbit относится к numeric-average для призмы D6h")
+    if a.task != "backscatter" and any(v is not None for v in (a.polar, a.azimuth, a.azimuth_tail)):
+        raise ValueError("параметры --polar и --azimuth применимы только для backscatter")
+    if a.task != "analytic-average" and a.engine is not None:
+        raise ValueError("--engine задаёт способ аналитического усреднения")
+    if a.generic and a.task == "backscatter":
+        raise ValueError(
+            "используйте --task analytic-average --angles 180 или --task numeric-average --angles 180"
+        )
+    if a.generic and any(
+        v is not None and v is not False
+        for v in (
+            a.step,
+            a.near,
+            a.margin,
+            a.mmax,
+            a.raw,
+            a.batch,
+            a.engine,
+            a.low_memory,
+            a.mixed_assembly,
+            a.paired_assembly,
+            a.gpu_tile,
+            a.block_lu,
+            a.schur_stream,
+            a.lu_scratch,
+            a.lu_cache_gib,
+            a.weight_storage,
+            a.pinned_transfer,
+        )
+    ):
+        raise ValueError("для общей формы выберите --density или --degree и --quad, --reach")
+    if (
+        not a.generic
+        and any(
+            v is not None for v in (a.degree, a.density, a.ref, a.reach, a.padding, a.quad, a.scratch)
+        )
+        or (not a.generic and a.strict_mesh)
+    ):
+        raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.device != "cuda" and (
+        a.paired_assembly
+        or a.mixed_assembly
+        or a.gpu_weights
+        or a.gpu_tile
+        or a.block_lu
+        or a.schur_stream
+        or a.lu_scratch
+        or a.lu_cache_gib is not None
+        or a.weight_storage
+        or a.pinned_transfer
+    ):
+        raise ValueError("параметры CUDA требуют --device cuda")
+    if not a.harmonic and (
+        a.mixed_assembly
+        or a.gpu_tile
+        or a.block_lu
+        or a.schur_stream
+        or a.lu_scratch
+        or a.lu_cache_gib is not None
+        or a.weight_storage
+        or a.pinned_transfer
+        or a.mmax is not None
+        or a.raw
+        or (a.check is not None and not a.generic)
+    ):
+        raise ValueError("параметры сборки T несовместимы с прямой плоской волной")
+    if a.task not in ("analytic-average", "backscatter") and a.batch is not None:
+        raise ValueError("--batch относится к усреднению через T или к backscatter")
+    if a.mmax is not None and a.mmax < 1:
+        raise ValueError("--mmax должен быть положительным")
+    if a.task == "backscatter" and (a.fp64 or a.low_memory or a.index == 1):
+        raise ValueError("для backscatter нужны ненулевой контраст и FP32")
+    a.beam = (
+        direct.body_angles(a.orientation)
+        if a.orientation
+        else (*(a.incident or [0.0, 0.0]), a.roll or 0.0)
+    )
+    if a.paired_assembly is None:
+        a.paired_assembly = (
+            a.device == "cuda"
+            and not a.mixed_assembly
+            and not a.generic
+            and not a.fp64
+            and not a.block_lu
+            and not a.schur_stream
+            and 0.8 <= a.index <= 2.0
+            and abs(a.index - 1.0) >= 0.02
+        )
+    if a.paired_assembly and a.mixed_assembly:
+        raise ValueError("--paired-assembly и --mixed-assembly задают разные режимы сборки")
+    if (a.paired_assembly or a.mixed_assembly) and (
+        a.fp64 or not (0.8 <= a.index <= 2.0 and abs(a.index - 1.0) >= 0.02)
+    ):
+        raise ValueError("смешанная сборка требует FP32, 0.8 ≤ n ≤ 2 и |n−1| ≥ 0.02")
+    if a.gpu_weights is None and not a.generic:
+        a.gpu_weights = (
+            a.device == "cuda"
+            and not a.fp64
+            and 40 <= a.ka <= 160
+            and 0.8 <= a.aspect <= 3
+            and a.index <= 1.7
+            and a.step is None
+            and a.edge is None
+        )
+    if a.out is None:
+        a.out = Path("runs") / f"{Path(a.shape).stem}_ka{a.ka:g}_{a.task}"
+    if not a.plan:
+        empty(a.out)
+
+
+def empty(out):
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise FileExistsError(f"выберите новый или пустой каталог, {out} уже занят")
+
+
+def default_euler(a, outer):
+    if a.euler is not None or a.task != "numeric-average":
+        return a.euler
+    ell = math.ceil(outer + 2 * outer ** (1 / 3) + 1)
+    return (4 * ell // (1 if a.generic else 6) + 1, 2 * ell + 1, 2 * ell + 4)
+
+
+def direct_angles(a, outer):
+    """Opposite rolls make the Mueller sum even in theta. Its high Fourier
+    coefficients are bounded by Bessel tails with argument at most 2*outer.
+    Explicit --direct-angles is an independent full-grid check.
+    """
+    if a.task != "numeric-average" or a.direct_angles or default_euler(a, outer)[2] % 2:
+        return a.theta
+    extent = 2 * outer
+    n = math.ceil(extent + 8 * extent ** (1 / 3) + 10)
+    return np.linspace(0.0, 180.0, n + 1) if n + 1 < len(a.theta) else a.theta
+
+
+def restore_angles(a, result):
+    if a.task != "numeric-average":
+        return
+    result.report.update(
+        radiation_samples=len(result.theta),
+        theta_count=len(a.theta),
+        interpolated=len(result.theta) != len(a.theta),
+    )
+    if result.matrix is None or len(result.theta) == len(a.theta):
+        return
+    from .quadrature import interpolate
+
+    values = result.matrix.reshape(len(result.theta), 16).T
+    table = np.concatenate(
+        [interpolate(values, a.theta[i : i + 1024]) for i in range(0, len(a.theta), 1024)]
+    )
+    result.matrix = table.reshape(len(a.theta), 4, 4)
+    result.theta = a.theta
+    result.report.pop("m11_back", None)
+    result.report.pop("ldr", None)
+    if np.min(result.matrix[:, 0, 0]) < 0.0:
+        raise ArithmeticError("ошибка угловой интерполяции, используйте --direct-angles")
+
+
+def general_inputs(a):
+    ref = (1 if a.shape == "sphere" else 0) if a.ref is None else a.ref
+    m = load_mesh(a.shape, a.ka, aspect=a.aspect, ref=ref, strict=a.strict_mesh)
+    removed = len(m.report["removed_triangles"])
+    changed = m.report["reoriented_triangles"]
+    if removed or changed:
+        print(
+            f"Сетка {m.report['name']}  удалено нулевых граней {removed}, развёрнуто {changed}",
+            file=sys.stderr,
+        )
+    density = a.density
+    ri = abs(complex(a.index, a.loss))
+    sparse = len(m.triangles) < 50 and m.report["max_edge_k"] < 10.0
+    padding = 1.0
+    if (
+        a.degree is None
+        and density is None
+        and (
+            sparse
+            or m.report["max_edge_k"] * max(1.0, ri) > 3.5
+            or a.padding is not None
+            or a.edge is not None
+        )
+    ):
+        density = dict(fast=0.68, standard=0.78, fine=0.90)[a.preset] * max(1.0, ri) / 1.465
+        if sparse:
+            density *= 1.6
+            padding = dict(fast=2.0, standard=3.0, fine=4.0)[a.preset]
+    if density is None and (a.padding is not None or a.edge is not None):
+        raise ValueError("--padding и --edge задают сетку с переменным порядком, уберите --degree")
+    if density is not None:
+        q, reach = dict(fast=(5, 3.2), standard=(6, 3.7), fine=(8, 4.7))[a.preset]
+    else:
+        q, reach = dict(fast=(8, 1.1), standard=(10, 1.35), fine=(14, 1.6))[a.preset]
+    check = 16 if a.check is None else -1 if a.check == 2**31 - 1 else a.check
+    return m, dict(
+        index=a.index,
+        loss=a.loss,
+        wavelength=a.wavelength,
+        degree=2 if a.degree is None else a.degree,
+        order=a.order,
+        density=density,
+        padding=padding if a.padding is None else a.padding,
+        edge=a.edge or 6.0,
+        quad=q if a.quad is None else a.quad,
+        reach=a.reach or reach,
+        bits=a.bits,
+        check=check,
+        gpu_weights=a.gpu_weights,
+        theta=direct_angles(a, m.report["radius_k"]),
+        incident=a.beam,
+        euler=default_euler(a, m.report["radius_k"]),
+    )
+
+
+def build_general(a):
+    binary = ROOT / "build" / ("facets_cuda" if a.device == "cuda" else "facets")
+    prism.build_if_needed(binary, "mstm" if a.task == "analytic-average" else "none")
+
+
+def general(a):
+    m, kw = general_inputs(a)
+    keep = a.task == "tmatrix" or a.save_t
+    if not a.plan:
+        build_general(a)
+    result = facets.solve(
+        m,
+        **kw,
+        task=a.task,
+        threads=a.threads,
+        device=a.device,
+        save_t=a.out / "tmatrix.bin" if keep else None,
+        scratch=a.scratch,
+        memory_gib=a.memory_gib,
+        plan=a.plan,
+    )
+    if a.plan:
+        result.report["keep_t"] = keep
+    return result
+
+
+def ensemble_average(a):
+    from contextlib import closing
+    from . import ensemble
+
+    start = time.monotonic()
+    cases = []
+    for i, shape in enumerate(a.shapes):
+        particle = argparse.Namespace(**vars(a))
+        particle.shape = shape
+        particle.aspect = 10.0 / 7.0 if shape == "prism" else ASPECT
+        m, kw = general_inputs(particle)
+        cases.append((i, m, kw))
+    control = dict(
+        device=a.device, threads=a.threads, angular_threads=a.so3_threads, memory_gib=a.memory_gib
+    )
+    r = dict(
+        task="analytic-average",
+        method="ensemble",
+        device=a.device,
+        members=len(cases),
+        wavelength_um=a.wavelength,
+        averaging="equal weights",
+        shapes=a.shapes,
+        angular_threads=a.so3_threads,
+    )
+    if a.plan:
+        r.update(resources=ensemble.plan(cases, **control))
+        return facets.Result(r, a.theta)
+    build_general(a)
+    rows = []
+    total = np.zeros((len(a.theta), 4, 4))
+    with closing(ensemble.iter_results(cases, **control, scratch=a.scratch)) as results:
+        for i, result in results:
+            rec = result.report
+            rec.update(shape=a.shapes[i], version=VERSION)
+            if a.keep_members:
+                facets.save(result, a.out / "members" / f"{i:05d}", csv=False)
+            row = {
+                k: rec[k]
+                for k in (
+                    "shape",
+                    "points",
+                    "order",
+                    "wall_s",
+                    "residual_max",
+                    "gpu_weights",
+                    "csca",
+                    "cext",
+                )
+                if k in rec
+            }
+            row["sha256"] = rec["mesh"].get("sha256")
+            rows.append(row)
+            total += result.matrix
+            print(f"{i + 1}/{len(cases)}  {row['shape']}  {row['wall_s']:.3f} с", file=sys.stderr)
+    r.update(
+        particles=rows,
+        wall_s=time.monotonic() - start,
+        csca=float(np.mean([row["csca"] for row in rows])),
+        cext=float(np.mean([row["cext"] for row in rows])),
+    )
+    if any("residual_max" in row for row in rows):
+        r["residual_max"] = max(row.get("residual_max", 0) for row in rows)
+    return facets.Result(r, a.theta, total / len(rows))
+
+
+def harmonic_options(a):
+    engine = "none" if a.task == "tmatrix" else a.engine or ("mstm" if a.fp64 else "gauss")
+    argv = [
+        "--ka",
+        a.ka,
+        "--index",
+        a.index,
+        "--aspect",
+        a.aspect,
+        "--wavelength",
+        a.wavelength,
+        "--threads",
+        a.threads,
+        "--out",
+        a.out,
+        "--device",
+        a.device,
+        "--preset",
+        a.preset,
+        "--engine",
+        engine,
+    ]
+    for key in (
+        "fp64",
+        "low_memory",
+        "raw",
+        "mixed_assembly",
+        "paired_assembly",
+        "gpu_weights",
+        "block_lu",
+        "schur_stream",
+        "pinned_transfer",
+    ):
+        if getattr(a, key):
+            argv.append("--" + key.replace("_", "-"))
+    if not a.save_t and a.task != "tmatrix":
+        argv.append("--discard-t")
+    for key in (
+        "mmax",
+        "batch",
+        "gpu_tile",
+        "lu_scratch",
+        "lu_cache_gib",
+        "weight_storage",
+        "memory_gib",
+        "step",
+        "edge",
+        "near",
+        "margin",
+    ):
+        val = getattr(a, key)
+        if val is not None:
+            argv.extend(["--" + key.replace("_", "-"), val])
+    if a.order is not None:
+        argv.extend(["--lmax", a.order])
+    if a.check is not None:
+        argv.extend(["--residual-sites", a.check])
+    opts = prism.parse_args(list(map(str, argv)))
+    opts.theta = a.theta
+    return opts
+
+
+def sector(a):
+    opts = harmonic_options(a)
+    if a.plan:
+        opts.plan = True
+        cmd, _, plan = prism.make_plan(opts)
+        plan.update(
+            method="d6h",
+            task=a.task,
+            keep_t=not opts.discard_t,
+            device=a.device,
+            bits=a.bits,
+            native_command=cmd + ["--out", str(a.out)],
+            gpu_solve_gib=plan["gpu_solver_bytes_min"] / facets.GIB,
+            angular_before_batch_reduction_gib=plan["angular_bytes"] / facets.GIB,
+            output_arrays_gib=plan["file_bytes"] / facets.GIB,
+            t_disk_gib=plan["t_payload_bytes"] / facets.GIB
+            if (not opts.discard_t or opts.engine == "mstm")
+            else 0.0,
+            scratch_gib=plan["block_scratch_bytes"] / facets.GIB,
+        )
+        return facets.Result(plan, a.theta)
+    prism.run(opts)
+    meta = read(a.out / "surface.json")
+    r = read(a.out / "summary.json")
+    r.update(
+        task=a.task,
+        method="d6h",
+        device=a.device,
+        order=meta["order"],
+        max_m=meta["max_m"],
+        residual_mode="phase_coded" if a.check else "off",
+        points=meta["points"],
+        keep_t=bool(meta["keep_t"]),
+        bits=a.bits,
+        threads=a.threads,
+        reciprocity=meta["raw_reciprocity"],
+        ldr=r["ldr_180"],
+        grid={k: meta[k] for k in ("step", "near", "margin", "edge") if k in meta},
+        paired_assembly=bool(meta.get("paired_assembly")),
+        gpu_weights=bool(meta.get("gpu_weights")),
+        gpu_array_bytes=meta.get("gpu_array_bytes"),
+    )
+    for k in ("near_s", "assembly_s", "waves_s", "solve_s", "projection_s", "pack_s", "angular_s"):
+        r[k] = meta[k]
+    matrix = None
+    if a.task != "tmatrix":
+        with np.load(a.out / "mueller.npz") as file:
+            matrix = file["matrix"]
+    return facets.Result(r, a.theta, matrix)
+
+
+def incident(a):
+    grid = {k: getattr(a, k) for k in ("step", "edge", "near", "margin") if getattr(a, k) is not None}
+    width = a.ka * (8 * np.pi / (3 * np.sqrt(3) * a.aspect)) ** (1 / 3)
+    outer = width * np.hypot(1 / np.sqrt(3), 0.5 * a.aspect)
+    return direct.column(
+        a.ka,
+        aspect=a.aspect,
+        index=a.index,
+        wavelength=a.wavelength,
+        threads=a.threads,
+        device=a.device,
+        bits=a.bits,
+        theta=direct_angles(a, outer),
+        incident=a.beam,
+        euler=default_euler(a, outer),
+        preset=a.preset,
+        settings=grid,
+        paired=a.paired_assembly,
+        gpu_weights=a.gpu_weights,
+        fold=not a.full_orbit,
+        low_memory=a.low_memory,
+        memory_gib=a.memory_gib,
+        plan=a.plan,
+    )
+
+
+def backward(a):
+    grid = prism.parameters(a.ka, a.aspect, a.index, a.preset)
+    for k in ("step", "edge", "near", "margin"):
+        if getattr(a, k) is not None:
+            grid[k] = getattr(a, k)
+    nz = a.polar if a.polar is not None else grid["lmax"] + 12
+    na = a.azimuth if a.azimuth is not None else math.ceil(grid["mmax"] / 3) + 6
+    tail = a.azimuth_tail if a.azimuth_tail is not None else 0.0
+    batch = a.batch if a.batch is not None else 256
+    if min(nz, na, batch) < 1 or not 0 <= tail < 1:
+        raise ValueError("недопустимая сетка backscatter")
+    argv = [
+        "--ka",
+        a.ka,
+        "--index",
+        a.index,
+        "--aspect",
+        a.aspect,
+        "--wavelength",
+        a.wavelength,
+        "--threads",
+        a.threads,
+        "--out",
+        a.out / "backscatter.json",
+        "--device",
+        a.device,
+        "--preset",
+        a.preset,
+        "--polar",
+        nz,
+        "--batch",
+        batch,
+    ]
+    argv.extend(["--azimuth-tail", tail] if tail else ["--azimuth", na])
+    if a.paired_assembly:
+        argv.append("--paired-assembly")
+    if a.gpu_weights:
+        argv.append("--gpu-weights")
+    for k in ("step", "edge", "near", "margin"):
+        argv.extend(["--" + k, grid[k]])
+    if a.memory_gib is not None:
+        argv.extend(["--memory-gib", a.memory_gib])
+    if a.plan:
+        return facets.Result(backscatter.main([*map(str, argv), "--plan"]), np.array([180.0]))
+    backscatter.main(list(map(str, argv)))
+    result = read(a.out / "backscatter.json")
+    result.update(
+        method="d6h", task=a.task, device=a.device, ldr=result["ldr_180"], m11_back=result["M11"]
+    )
+    return facets.Result(result, np.array([180.0]))
+
+
+def save_and_print(result, out, verbose=False):
+    r = result.report
+    if result.matrix is not None:
+        if not np.isfinite(result.matrix).all():
+            raise ArithmeticError("нечисловые элементы матрицы")
+        back = np.flatnonzero(result.theta == 180.0)
+        if len(back):
+            m = result.matrix[back[0]]
+            r["m11_back"] = float(m[0, 0])
+            den = m[0, 0] + m[1, 1]
+            if den > 0 and r["task"] not in ("fixed", "weighted-average"):
+                r["ldr"] = float((m[0, 0] - m[1, 1]) / den)
+        r["theta_count"] = len(result.theta)
+    facets.save(result, out)
+    if verbose:
+        show(r)
+    values = [
+        f"{label}={r[key]:.7g}"
+        for key, label in (
+            ("csca", "Csca"),
+            ("cext", "Cext"),
+            ("m11_back", "M11(180°)"),
+            ("ldr", "LDR"),
+            ("residual_max", "невязка"),
+        )
+        if r.get(key) is not None
+    ]
+    print(f"{r['task']}  {r['method']}  {r['device']}  " + "  ".join(values))
+    print(f"{out}   {r['wall_s']:.3f} с")
+
+
+def solve(a, argv):
+    start = time.monotonic()
+    validate(a)
+    if a.action == "ensemble":
+        result = ensemble_average(a)
+    elif a.generic:
+        result = general(a)
+    elif a.harmonic:
+        result = sector(a)
+    elif a.task == "backscatter":
+        result = backward(a)
+    else:
+        result = incident(a)
+    restore_angles(a, result)
+    result.report.update(
+        version=VERSION,
+        shape=a.shape,
+        ka=a.ka,
+        radius_um=a.ka * a.wavelength / (2 * np.pi),
+        wavelength_um=a.wavelength,
+        index=a.index,
+        loss=a.loss,
+        preset=a.preset,
+        threads=a.threads,
+        bits=a.bits,
+        argv=argv,
+    )
+    if a.shape in COLUMNS:
+        result.report["aspect"] = a.aspect
+    if a.orientation:
+        result.report["orientation_zyz_deg"] = a.orientation
+    if a.plan:
+        show(result.report)
+        return
+    result.report["compute_wall_s"] = result.report["wall_s"]
+    result.report["wall_s"] = time.monotonic() - start
+    save_and_print(result, a.out, a.verbose)
+
+
+def average(a):
+    start = time.monotonic()
+    theta = angles(a)
+    out = a.out or a.source.with_name(a.source.name + "_average")
+    empty(out)
+    dev = device(a.device)
+    if not (a.source / "s0p0.bin").is_file() and not (a.source / "tmatrix.bin").is_file():
+        return resample(a, theta, out, start)
+    if (a.source / "s0p0.bin").is_file():
+        if out.exists():
+            raise FileExistsError("для усреднения блоков укажите новый каталог")
+        r = average_t.process(a.source, out, device=dev, threads=a.threads, theta=theta)
+        raw = read(out / "surface.json")
+        with np.load(out / "mueller.npz") as file:
+            matrix = file["matrix"]
+        r.update(method="d6h", order=raw["order"], wavelength_um=raw["wavelength"], ka=raw["ka"])
+        if (a.source / "summary.json").exists():
+            previous = read(a.source / "summary.json")
+            r.update(
+                {
+                    k: previous[k]
+                    for k in ("shape", "index", "loss", "aspect", "radius_um")
+                    if k in previous
+                }
+            )
+    else:
+        r = read(a.source / "summary.json")
+        if r.get("t_file") != "tmatrix.bin" or r.get("method") not in ("facets", "patches"):
+            raise ValueError("нет сохранённой T-матрицы, используйте --save-t или --task tmatrix")
+        if a.device == "cuda":
+            raise ValueError("усреднение плотной T после записи выполняется на CPU")
+        dev = "cpu"
+        L = r["order"]
+        q = 2 * L * (L + 2)
+        avail = facets.available()
+        if not 1 <= L <= 256 or (
+            avail
+            and facets.estimate(0, q, L, 64, a.threads, True, len(theta))["approx_ram_gib"] * facets.GIB
+            > 0.85 * avail
+        ):
+            raise MemoryError("недостаточно памяти для усреднения этой T-матрицы")
+        prism.build_if_needed(ROOT / "build/compact_so3", "none")
+        matrix = facets.mean_from_t(a.source / "tmatrix.bin", L, r["wavelength_um"], theta, a.threads)
+        r = {
+            k: r[k]
+            for k in (
+                "ka",
+                "shape",
+                "index",
+                "loss",
+                "wavelength_um",
+                "radius_um",
+                "method",
+                "order",
+                "csca",
+                "cext",
+            )
+        }
+    r.update(
+        device=dev,
+        keep_t=False,
+        version=VERSION,
+        source=str(a.source),
+        threads=a.threads,
+        task="analytic-average",
+        wall_s=time.monotonic() - start,
+    )
+    save_and_print(facets.Result(r, theta, matrix), out)
+
+
+def resample(a, theta, out, start):
+    """Analytic means have degree <= 2L in cos(theta) for all 16 entries."""
+    from . import quadrature
+
+    r = read(a.source / "summary.json")
+    if r.get("task") != "analytic-average" or not r.get("order"):
+        raise ValueError("нет усреднённого результата или T-матрицы")
+    if a.device == "cuda":
+        raise ValueError("повторная оценка полинома выполняется на CPU")
+    if (a.source / "angular.bin").is_file() and (a.source / "surface.json").is_file():
+        m = np.concatenate(
+            [quadrature.read(a.source, theta[i : i + 1024]) for i in range(0, len(theta), 1024)]
+        )
+    else:
+        u, values = load_angles(a.source)
+        if len(u) < 2 * r["order"] + 1 or not np.array_equal(u, np.linspace(0.0, 180.0, len(u))):
+            raise ValueError(
+                "для новых углов сохраните T или рассчитайте равномерную сетку не менее 2L+1 углов"
+            )
+        # Cosine coefficients on the original Lobatto grid, truncated at the known band limit.
+        from scipy.fft import dct
+
+        L = r["order"]
+        coeff = dct(values.reshape(len(u), 16).T, type=1, axis=-1) / (len(u) - 1)
+        coeff[:, [0, -1]] *= 0.5
+        x = np.cos(np.deg2rad(theta))
+        m = np.polynomial.chebyshev.chebval(x, coeff[:, : 2 * L + 1].T).T.reshape(-1, 4, 4)
+    info = {
+        k: r[k]
+        for k in (
+            "ka",
+            "shape",
+            "index",
+            "loss",
+            "wavelength_um",
+            "radius_um",
+            "method",
+            "order",
+            "csca",
+            "cext",
+        )
+        if k in r
+    }
+    info.update(
+        device="cpu",
+        engine="polynomial",
+        task="analytic-average",
+        keep_t=False,
+        source=str(a.source),
+        version=VERSION,
+        threads=1,
+        wall_s=time.monotonic() - start,
+    )
+    save_and_print(facets.Result(info, theta, m), out)
+
+
+def load_angles(path):
+    if path.is_dir():
+        path = path / "mueller.npz"
+    with np.load(path, allow_pickle=False) as data:
+        if "theta_deg" in data:
+            t, m = data["theta_deg"], data["mueller_um2_per_sr"]
+        else:
+            t, m = data["theta"], data["matrix"]
+    if m.shape != (len(t), 4, 4) or not np.isfinite(m).all():
+        raise ValueError("ожидалась конечная матрица 4×4")
+    return t, m
+
+
+def compare(a):
+    t, m = load_angles(a.calculation)
+    h, r = load_angles(a.reference)
+    if not np.array_equal(t, h):
+        raise ValueError("нужны совпадающие углы рассеяния")
+    if np.min(r[:, 0, 0]) <= 0:
+        raise ValueError("нужен положительный M11 эталона")
+    d = 100 * abs(m - r) / r[:, :1, :1]
+    l, i, j = map(int, np.unravel_index(d.argmax(), d.shape))
+    show(
+        dict(
+            max_percent=float(d.max()),
+            element=f"M{i + 1}{j + 1}",
+            theta_deg=float(t[l]),
+            m11_max_percent=float(d[:, 0, 0].max()),
+            per_element_percent=d.max(axis=0).tolist(),
+        )
+    )
+
+
+def series(folder):
+    if not folder.is_dir():
+        raise FileNotFoundError(folder)
+    cols = [
+        "ka",
+        "radius_um",
+        "task",
+        "shape",
+        "device",
+        "order",
+        "points",
+        "csca",
+        "cext",
+        "m11_back",
+        "ldr",
+        "wall_s",
+    ]
+    writer = csv.writer(sys.stdout)
+    writer.writerow(["path", *cols])
+    for path in sorted(folder.rglob("summary.json")):
+        r = read(path)
+        if r.get("task"):
+            writer.writerow([path.parent, *[r.get(k, "") for k in cols]])
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    p = parser()
+    if not argv:
+        p.print_help()
+        return
+    a = p.parse_args(argv)
     try:
-        return int(args.handler(args))
-    except (EOFError, ValueError) as exc:
-        print(f'bem: {exc}', file=sys.stderr)
-        return 2
-    except KeyboardInterrupt:
-        print("\nbem: interrupted; compatible checkpoints and caches were kept", file=sys.stderr)
-        return 130
+        if hasattr(a, "threads") and not 1 <= a.threads <= 1024:
+            raise ValueError("допустимо от 1 до 1024 потоков")
+        if a.action == "methods":
+            print(METHODS)
+        elif a.action in ("solve", "plan", "ensemble"):
+            solve(a, argv)
+        elif a.action == "mesh":
+            m = load_mesh(a.shape, a.ka, aspect=column_aspect(a), ref=a.ref, strict=a.strict_mesh)
+            if a.write_obj:
+                m.write(a.write_obj)
+            show(m.report)
+        elif a.action == "average":
+            average(a)
+        elif a.action == "project":
+            from .project import evaluate_many
+
+            empty(a.out)
+            if (a.orientation or a.incident_file) and a.roll is not None:
+                raise ValueError("поворот уже задан вместе с остальными углами")
+            if a.keep_members and not a.incident_file:
+                raise ValueError("--keep-members применим вместе с --incident-file")
+            ray = (
+                direct.body_angles(a.orientation)
+                if a.orientation
+                else (*(a.incident or [0.0, 0.0]), a.roll or 0.0)
+            )
+            rays = np.loadtxt(a.incident_file, ndmin=2) if a.incident_file else [ray]
+            result = evaluate_many(
+                a.source,
+                rays,
+                angles(a),
+                a.threads,
+                direct=a.direct_angles,
+                members=a.out / "members" if a.keep_members else None,
+            )
+            result.report.update(argv=argv, version=VERSION)
+            if a.orientation:
+                result.report["orientation_zyz_deg"] = a.orientation
+            save_and_print(result, a.out)
+        elif a.action == "compare":
+            compare(a)
+        elif a.action == "series":
+            series(a.root)
+    except (
+        ValueError,
+        RuntimeError,
+        MemoryError,
+        OSError,
+        ArithmeticError,
+        subprocess.CalledProcessError,
+    ) as exc:
+        p.exit(1, f"bem — {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

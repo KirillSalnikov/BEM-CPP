@@ -1,28 +1,12 @@
-# Contributing
+# Работа с BEM-CPP 2.0
 
-Use a focused branch and keep numerical changes separate from report-only
-changes. Before opening a pull request, run:
+В ветке 2.0 используется уравнение Мюллера и дискретизация Нюстрёма. Начните с [команд пользователя](../docs/manual/MANUAL.md) и [карты формул](../docs/formulas.md). Прежние реализации сохранены в [архивной ветке](https://github.com/KirillSalnikov/BEM-CPP/tree/archive/v1/pre-2.0).
 
-```bash
-scripts/release_audit.sh --host
-```
+Укажите в описании изменения задачу, контрольный пример и команду воспроизведения. Для численных изменений приведите форму и размер, материал, единицы, углы, параметры квадратуры, порядок базиса и тип арифметики. Уточните, какие строки и правые части проверялись при расчёте невязки. Приведите расхождение по всем рассчитанным элементам матрицы Мюллера. Не ограничивайтесь одним интегральным сечением.
 
-Changes to CUDA kernels, quadrature, discretization, preconditioners, Krylov
-logic, symmetry handling, or mixed precision also require:
+Минимальная проверка использует `make -j2 check`. Для изменений CUDA выполните также `make -j2 check-gpu` на видеокарте. При сравнении быстродействия зафиксируйте число потоков, устройство, сборку, сохраняемые данные и границы измеряемого интервала. Для измерения полного времени учитывайте запуск процесса и вывод файлов.
 
-```bash
-scripts/release_audit.sh --gpu
-examples/run_small_sphere_mie_check.sh
-```
-
-A numerical pull request must state:
-
-- the exact command and Git commit;
-- GPU, driver, CUDA, compiler, and precision mode;
-- true full-operator residual, not only projected Krylov residual;
-- setup, solve, far-field, and complete wall times;
-- mesh, quadrature, and FMM convergence controls;
-- changes in all relevant Mueller elements.
-
-Do not commit `runs/`, binaries, caches, checkpoints, or machine-specific
-paths. Add compact deterministic reference data only when a test consumes it.
+- Новые режимы интерфейса проверяйте через `./bem` в отдельном временном каталоге.
+- Обновляйте привязки `@code` после перемещения формул в исходниках.
+- В `results/` оставляйте компактные наблюдаемые величины и сведения об их происхождении. Рабочие каталоги, исполняемые файлы, кэши и T-матрицы не включайте в коммит.
+- Перед выпуском пройдите [проверки версии](../docs/RELEASE_CHECKLIST.md).

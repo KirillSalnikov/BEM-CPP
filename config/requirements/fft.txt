@@ -1,3 +1,0 @@
-# Optional compressed/streamed FFT backend; install the PyTorch build for your device.
--r analysis.txt
-torch

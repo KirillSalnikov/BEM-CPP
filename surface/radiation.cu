@@ -1,0 +1,165 @@
+// Angular integral for fixed illumination and direct orientation quadrature.
+// Each block shares one tile of current samples among detector directions.
+#include "../facets/directions.hpp"
+#include "cuda.hpp"
+
+namespace prism::directions {
+namespace {
+constexpr int threads=128,tile=64;
+template<class T> struct Vec {
+    T x,y,z;
+    __device__ T dot(Vec p) const {return x*p.x+y*p.y+z*p.z;}
+};
+template<class T> __device__ Vec<T> relative(V a,double c,V b,double s) {
+    return {T(a.x*c+b.x*s),T(a.y*c+b.y*s),T(a.z*c+b.z*s)};
+}
+template<class T> struct Value {T x,y;};
+template<class T> struct Sample {
+    V r;
+    Vec<T> a,b;
+    Value<T> source[8];
+};
+struct Response {double x[8];};
+static_assert(sizeof(Response)==sizeof(Jones));
+
+template<class T,class Input>
+__global__ void detect(const Position* geometry,int np,const Value<Input>* current,
+        const Incidence* rays,const double* theta,const double* roll,int nt,
+        long long start,int count,int parts,Response* output) {
+    const int j=threadIdx.x,idx=blockIdx.x*threads+j,u=blockIdx.y;
+    const auto ray=rays[u];
+    const long long detector=start+min(idx,count-1);
+    double st,ct,s,c;
+    sincos(theta[detector%nt],&st,&ct);
+    sincos(roll[detector/nt],&s,&c);
+    const auto a=relative<double>(ray.a,c,ray.b,s);
+    const auto b=relative<T>(ray.b,c,ray.a,-s);
+    const V uvec{a.x,a.y,a.z};
+    const auto det=relative<double>(ray.d,ct,uvec,st);
+    const auto polar=relative<T>(uvec,ct,ray.d,-st);
+    __shared__ Sample<T> shared[tile];
+    Response total{};
+    for(int offset=blockIdx.z*tile;offset<np;offset+=tile*parts) {
+        const int n=min(tile,np-offset);
+        if(j<n) {
+            const int pos=offset+j;
+            const auto& g=geometry[pos];
+            auto& out=shared[j];
+            out.r=g.r;
+            out.a={T(g.a.x),T(g.a.y),T(g.a.z)};
+            out.b={T(g.b.x),T(g.b.y),T(g.b.z)};
+            #pragma unroll
+            for(int col=0;col<2;++col) {
+                #pragma unroll
+                for(int l=0;l<4;++l) {
+                    const auto v=current[(size_t(u*2+col)*np+pos)*4+l];
+                    out.source[4*col+l]={T(g.area*v.x),T(g.area*v.y)};
+                }
+            }
+        }
+        __syncthreads();
+        if(idx<count) {
+            T sum[8]{};
+            #pragma unroll 2
+            for(int i=0;i<n;++i) {
+                const auto& p=shared[i];
+                const double phase=det.x*p.r.x+det.y*p.r.y+det.z*p.r.z;
+                T sn,cs;
+                if constexpr(std::is_same_v<T,float>) {
+                    // Range-reduce in double before the single precision sine.
+                    const double reduced=phase-(2*pi)*nearbyint(phase/(2*pi));
+                    __sincosf(float(reduced),&sn,&cs);
+                } else sincos(phase,&sn,&cs);
+                const T pa=polar.dot(p.a),pb=polar.dot(p.b),qa=b.dot(p.a),qb=b.dot(p.b);
+                #pragma unroll
+                for(int k=0;k<2;++k) {
+                    const auto* v=p.source+4*k;
+                    const T ar=pa*v[0].x+pb*v[1].x+qa*v[2].x+qb*v[3].x;
+                    const T ai=pa*v[0].y+pb*v[1].y+qa*v[2].y+qb*v[3].y;
+                    const T br=qa*v[0].x+qb*v[1].x-pa*v[2].x-pb*v[3].x;
+                    const T bi=qa*v[0].y+qb*v[1].y-pa*v[2].y-pb*v[3].y;
+                    sum[2*k]+=sn*ar-cs*ai;sum[2*k+1]+=cs*ar+sn*ai;
+                    sum[4+2*k]+=sn*br-cs*bi;sum[5+2*k]+=cs*br+sn*bi;
+                }
+            }
+            #pragma unroll
+            for(int l=0;l<8;++l)total.x[l]+=double(sum[l]);
+        }
+        __syncthreads();
+    }
+    if(idx<count)output[(size_t(u)*parts+blockIdx.z)*count+idx]=total;
+}
+
+template<class Input>
+void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Input>* data,
+              bool mixed,double wave,const std::string& dir) {
+    const int np=int(pts.size()),nt=int(grid.angles.size());
+    const int nr=int(grid.rays.size()),ng=int(grid.rolls.size());
+    const long long total=static_cast<long long>(nt)*ng;
+    DeviceBuffer<Position> geometry;
+    DeviceBuffer<Incidence> rays;
+    DeviceBuffer<double> theta,roll;
+    DeviceBuffer<Value<Input>> input;
+    DeviceBuffer<Response> output;
+    geometry.put(pts.data(),pts.size());
+    theta.put(grid.angles.data(),nt);roll.put(grid.rolls.data(),ng);
+    std::vector<Mueller> table(nt);
+    std::vector<Jones> amplitude(grid.single()?nt:0);
+    const double scale=wave/(8*pi*pi);
+    const int obs_limit=int(std::min(262144LL,total));
+    const auto words=size_t(8)*np;
+    const int ray_limit=std::min({nr,512,524288/obs_limit,
+                   int(std::max<size_t>(1,(96ULL<<20)/(sizeof(Value<Input>)*words)))});
+    for(int first=0;first<nr;first+=ray_limit) {
+        const int count=std::min(nr-first,ray_limit);
+        rays.put(grid.rays.data()+first,count);
+        input.put(data+words*first,words*count);
+        for(long long base=0;base<total;base+=obs_limit) {
+            const int n=int(std::min(total-base,static_cast<long long>(obs_limit)));
+            const int blocks=(n+threads-1)/threads;
+            const int parts=std::max(1,std::min({32,512/(count*blocks),np/512}));
+            const size_t size=size_t(parts)*n*count;
+            output.reserve(size);
+            const dim3 shape(blocks,count,parts);
+            if(mixed)
+                detect<float><<<shape,threads>>>(geometry.ptr,np,input.ptr,rays.ptr,theta.ptr,roll.ptr,
+                                                  nt,base,n,parts,output.ptr);
+            else
+                detect<double><<<shape,threads>>>(geometry.ptr,np,input.ptr,rays.ptr,theta.ptr,roll.ptr,
+                                                   nt,base,n,parts,output.ptr);
+            checked(cudaGetLastError(),"plane wave radiation");
+            std::vector<Response> partial(size);
+            output.get(partial.data(),size);
+            #pragma omp parallel for schedule(static)
+            for(int h=0;h<nt;++h) {
+                const int begin=int((h+nt-base%nt)%nt);
+                for(int i=begin;i<n;i+=nt) {
+                    const double psi=grid.rolls[(base+i)/nt],c=std::cos(psi),s=std::sin(psi);
+                    for(int u=0;u<count;++u) {
+                        Jones z{},rotated;
+                        for(int part=0;part<parts;++part) {
+                            const auto& p=partial[(size_t(u)*parts+part)*n+i];
+                            for(int j=0;j<4;++j)z[j]+=Z(p.x[2*j],p.x[2*j+1]);
+                        }
+                        for(int j=0;j<4;j+=2) {
+                            rotated[j]=scale*(c*z[j]+s*z[j+1]);
+                            rotated[j+1]=scale*(c*z[j+1]-s*z[j]);
+                        }
+                        accumulate(table[h],rotated,grid.rays[first+u].weight/ng);
+                        if(grid.single())amplitude[h]=rotated;
+                    }
+                }
+            }
+        }
+    }
+    dump(dir+"/mean.bin",table.data(),nt);
+    if(grid.single())dump(dir+"/jones.bin",amplitude.data(),nt);
+}
+} // namespace
+
+void device_radiation(const Grid& grid,const std::vector<Position>& pts,const void* input,
+                      bool input32,bool mixed,double wave,const std::string& dir) {
+    if(input32)evaluate(grid,pts,static_cast<const Value<float>*>(input),mixed,wave,dir);
+    else evaluate(grid,pts,static_cast<const Value<double>*>(input),mixed,wave,dir);
+}
+} // namespace prism::directions

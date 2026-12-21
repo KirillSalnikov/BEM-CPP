@@ -1,0 +1,210 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#ifdef __CUDACC__
+#define PRISM_HD __host__ __device__
+#else
+#define PRISM_HD
+#endif
+
+namespace prism {
+using Z = std::complex<double>;
+using C = std::complex<float>;
+constexpr double pi = 3.141592653589793238462643383279502884;
+constexpr double sqrt3 = 1.7320508075688772935;
+constexpr Z I = {0, 1};
+constexpr int parity(int i) { return (i & 1) ? -1 : 1; }
+PRISM_HD inline double sq(double x) { return x*x; }
+inline double clamp(double x, double lower, double upper) {
+    return std::min(upper, std::max(lower, x));
+}
+
+struct V {
+    double x, y, z;
+    PRISM_HD V operator+(V v) const { return {x+v.x, y+v.y, z+v.z}; }
+    PRISM_HD V operator-(V v) const { return {x-v.x, y-v.y, z-v.z}; }
+    PRISM_HD V operator*(double a) const { return {x*a, y*a, z*a}; }
+    PRISM_HD double dot(V v) const { return x*v.x+y*v.y+z*v.z; }
+    PRISM_HD double norm2() const { return dot(*this); }
+    V cross(V b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
+};
+constexpr V ex{1,0,0}, ey{0,1,0}, ez{0,0,1};
+inline V rotate(V p, int step) {
+    static constexpr double c[6] = {1, .5, -.5, -1, -.5, .5};
+    static constexpr double s[6] = {0, sqrt3/2, sqrt3/2, 0, -sqrt3/2, -sqrt3/2};
+    return {p.x*c[step]-p.y*s[step], p.x*s[step]+p.y*c[step], p.z};
+}
+
+// Coordinates are in units of 1/k0. Each patch has a right-handed frame.
+struct Frame {
+    V a,b,n;
+    V point(double u, double v, double dist) const { return a*u+b*v+n*dist; }
+    PRISM_HD V local(V p) const { return {a.dot(p), b.dot(p), n.dot(p)}; }
+};
+inline Frame frame(bool cap, int rot = 0, int sign = 1) {
+    if (cap) return {rotate(ex,rot), rotate(ey,rot)*sign, ez*sign};
+    return {rotate(ex,rot), ez, rotate(ey,rot)*(-1)};
+}
+
+struct Rule {
+    int n = 0;
+    std::vector<double> x,w;
+    explicit Rule(int count = 0): n(count), x(n), w(n) {
+        for (int i=0; i<(n+1)/2; ++i) {
+            double t = std::cos(pi*(i+.75)/(n+.5));
+            for (int k=0; k<=25; ++k) {
+                double a=1., b=0.;
+                for (int j=1; j<=n; ++j) {
+                    const double v=((2*j-1)*t*a-(j-1)*b)/j;
+                    b=a; a=v;
+                }
+                const double slope = n*(b-t*a)/(1-t*t);
+                if (std::abs(a/slope)<4.e-16) {
+                    if (i==n-1-i) t=0.;
+                    x[i]=-t; x[n-1-i]=t;
+                    w[i]=w[n-1-i]=2/((1-t*t)*slope*slope);
+                    break;
+                }
+                t -= a/slope;
+                if (k==25) throw std::runtime_error("Gauss root did not converge");
+            }
+        }
+    }
+};
+inline const Rule& gauss(int n) {
+    static thread_local std::map<int, Rule> cache;
+    return cache.try_emplace(n, n).first->second;
+}
+
+// Gauss-Legendre on s followed by x=asin(beta*s)/asin(beta).
+// This approaches a constant spacing away from edges as the degree grows.
+struct Axis {
+    int n;
+    double beta, angle, width;
+    std::vector<double> x, w, bary;
+    explicit Axis(int count, double edge) : n(count), beta(1/std::cosh(edge/n)),
+        angle(std::asin(beta)), width(0.), x(n), w(n), bary(n) {
+        const auto &r=gauss(n);
+        for(int i=0; i<n; ++i) {
+            x[i]=std::asin(beta*r.x[i])/angle;
+            w[i]=r.w[i]*beta/(angle*std::sqrt(1-sq(beta*r.x[i])));
+            bary[i]=parity(i)*std::sqrt((1-sq(r.x[i]))*r.w[i]);
+            if (i>0) width=std::max(width,(x[i]-x[i-1])/2);
+        }
+    }
+    double param(double u) const { return std::sin(u*angle)/beta; }
+    void interpolate(double u, double* out) const {
+        const auto &g=gauss(n);
+        const double t=param(u);
+        double norm=0.;
+        for(int i=0; i<n; ++i) {
+            const double d=t-g.x[i];
+            if (std::abs(d)<2e-15) {
+                std::fill_n(out,n,0.);
+                out[i]=1.;
+                return;
+            }
+            out[i]=bary[i]/d;
+            norm+=out[i];
+        }
+        const double scale=1/norm;
+        for(int i=0; i<n; ++i) out[i]*=scale;
+    }
+    static int choose(double length, double step, double edge, int base) {
+        int n=(base+1)/2*2;
+        while (Axis(n,edge).width * length > step) {
+            n+=2;
+            if (n>1500) throw std::runtime_error("increase the grid spacing");
+        }
+        return n;
+    }
+};
+
+struct Site {
+    V r;                 // point on the top or representative vertical patch
+    double weight;
+    int row, col, id;
+    bool cap;
+};
+struct Row {
+    double y, w, half;
+    Axis x;
+    int offset;
+};
+struct Patch {
+    bool cap;
+    double length, height, normal, mid, half;
+    Axis v;
+    std::vector<Row> rows;
+    int count=0, full=0, max_u=0;
+    double width(double y) const { return cap ? -y/sqrt3 : length/2; }
+    Patch(bool cap, double radius, double h, double step, double edge, int base,
+          double cap_scale) : cap(cap),length(radius),height(h),
+        normal(cap ? h/2 : radius*sqrt3/2),mid(cap ? -radius*sqrt3/4 : 0),
+        half(cap ? radius*sqrt3/4 : h/2),
+        v(Axis::choose(cap ? radius : h,cap ? cap_scale*step : step,edge,base),edge) {
+        for (int j=0; j<v.n; ++j) {
+            double y=mid+half*v.x[j], a=width(y);
+            const int nu=Axis::choose(2*a,cap ? cap_scale*step : step,edge,base);
+            rows.push_back({y,half*v.w[j],a,Axis(nu,edge),full});
+            full+=nu;
+            if (cap || y>0) count+=nu/2;
+            max_u=std::max(max_u,nu);
+        }
+    }
+    // Squared Euclidean distance to the finite polygon in the local frame.
+    double dist2(V p) const {
+        const double x=std::abs(p.x), y=p.y;
+        if(!cap) return sq(std::max(0.,x-length/2))+sq(std::max(0.,std::abs(y)-half))
+                      +sq(p.z-normal);
+        if (y>=-2*half && y<=0 && x<=-y/sqrt3) return sq(p.z-normal);
+        const double u=clamp(.5*(x-sqrt3*y),0.,length);
+        const double diag=sq(x-.5*u)+sq(y+sqrt3*.5*u);
+        const double base=sq(y+2*half)+sq(std::max(x-length/2,0.));
+        return std::min(diag,base)+sq(p.z-normal);
+    }
+};
+struct Mesh {
+    double ka,aspect,width,radius,h;
+    std::array<Patch,2> patches;
+    std::vector<Site> points; // x>0, z>0 within representative patches
+    int n;
+    double area=0.;
+    Mesh(double x,double aspect,double step,double edge,int base,double cap_scale=1.)
+        : ka(x),aspect(aspect),width(x*std::cbrt(8*pi/(3*sqrt3*aspect))),
+          radius(width/sqrt3),h(width*aspect),
+          patches{Patch(false,radius,h,step,edge,base,cap_scale),
+                  Patch(true,radius,h,step,edge,base,cap_scale)} {
+        for(const Patch &p:patches) {
+            for(int j=p.cap ? 0 : p.v.n/2; j<p.v.n; ++j) {
+                const auto &r=p.rows[j];
+                for(int i=r.x.n/2; i<r.x.n; ++i) {
+                    const V xyz=frame(p.cap).point(r.half*r.x.x[i],r.y,p.normal);
+                    const double weight=r.half*r.x.w[i]*r.w;
+                    points.push_back({xyz,weight,j,i,r.offset+i,p.cap});
+                    area+=24*weight;
+                }
+            }
+        }
+        n=int(points.size());
+    }
+    double exact_area() const { return 6*radius*h+sqrt3*width*width; }
+    int source_id(int i, int sx, int sz) const {
+        const auto &s=points[i];
+        const Patch &p=patches[s.cap];
+        const int row=(sz>0 || s.cap) ? s.row : p.v.n-1-s.row;
+        const auto &r=p.rows[row];
+        return r.offset+(sx>0 ? s.col : r.x.n-1-s.col);
+    }
+};
+} // namespace prism

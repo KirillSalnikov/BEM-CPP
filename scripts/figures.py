@@ -1,0 +1,387 @@
+"""Reproducible plots for the Russian method guide."""
+
+import argparse
+from pathlib import Path
+import numpy as np
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Polygon, Rectangle
+
+from .cases import ASPECT
+
+NAVY = "#173554"
+BLUE = "#2162a1"
+ORANGE = "#c45d20"
+TEAL = "#087c79"
+LIGHT = "#d4e5e9"
+STYLE = {
+    "font.size": 10,
+    "font.family": "DejaVu Sans",
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.labelcolor": NAVY,
+    "axes.edgecolor": NAVY,
+    "axes.titleweight": "bold",
+    "axes.titlecolor": NAVY,
+    "text.color": NAVY,
+    "ytick.color": NAVY,
+    "xtick.color": NAVY,
+    "lines.linewidth": 1.45,
+    "pdf.fonttype": 42,
+}
+plt.rcParams.update(STYLE)
+
+
+def save(fig, folder, name):
+    folder.mkdir(exist_ok=True, parents=True)
+    for ext in ["png", "pdf"]:
+        fig.savefig(
+            folder / f"{name}.{ext}", dpi=210, facecolor="white", bbox_inches="tight", pad_inches=0.05
+        )
+    plt.close(fig)
+
+
+def mesh_plot(folder, run):
+    # Read actual positions and normals from the native plane-wave check.
+    with (run / "traces.bin").open("rb") as f:
+        n, probes = map(int, np.fromfile(f, "<u8", 2))
+        f.seek(16 + probes * 6 * 8)
+        cloud = np.fromfile(f, "<f8", 13 * n).reshape(n, 13)
+    x, y, z = cloud[:, :3].T
+    nx, ny, nz = cloud[:, 9:12].T
+    side = ny == -1
+    cap = nz == 1
+    w = 2 * abs(y[side][0])
+    h = w * ASPECT
+    r = w / np.sqrt(3)
+    phi = np.arange(6) * np.pi / 3
+    verts = np.array([r * np.cos(phi), r * np.sin(phi)]).T
+    fig, ax = plt.subplots(1, 3, figsize=(10.0, 3.8), gridspec_kw={"width_ratios": [1.25, 1.08, 1.35]})
+    for a in ax:
+        a.set_aspect("equal")
+        a.axis("off")
+    norm = np.array([1.0, -0.24])
+
+    def proj(v, t):
+        return np.column_stack((v @ norm, 0.35 * (0.24 * v[:, 0] + v[:, 1]) + t))
+
+    top = proj(verts, h / 2)
+    bottom = proj(verts, -h / 2)
+    for j in (2, 1, 0, 3, 5, 4):
+        k = (j + 1) % 6
+        points = [top[j], top[k], bottom[k], bottom[j]]
+        if j == 4:
+            color = "#c8e7e5"
+        else:
+            color = "#e8f1f5" if j == 5 else "#b8ccda"
+        ax[0].add_patch(Polygon(points, facecolor=color, ec=NAVY, lw=1))
+    ax[0].add_patch(Polygon(top, facecolor="#f4fbfc", ec=NAVY, lw=1))
+    ax[0].add_patch(
+        Polygon(
+            [top[4], top[5], proj(np.zeros((1, 2)), h / 2)[0]], facecolor="#fad2b7", ec=ORANGE, lw=1
+        )
+    )
+    ax[0].annotate(
+        "",
+        xy=(-r - 13, top[3, 1]),
+        xytext=(-r - 13, bottom[3, 1]),
+        arrowprops=dict(arrowstyle="<->", color=NAVY),
+    )
+    ax[0].text(-r - 18, 0, "H", va="center", ha="right", weight="bold")
+    ax[0].text(0, -h / 2 - 41, "6 боковых граней  +  2 торца", ha="center", fontsize=9)
+    ax[0].text(3, h / 2 + 39, "Призма", ha="center", weight="bold", fontsize=12)
+    ax[0].set_xlim(-108, 88)
+    ax[0].set_ylim(-145, 148)
+    a = ax[1]
+    a.add_patch(Rectangle((-r / 2, -h / 2), r, h, ec=NAVY, fc="none", lw=1))
+    a.add_patch(Rectangle((0, 0), r / 2, h / 2, fc="#d8efed", ec="none"))
+    a.scatter(x[side], z[side], s=0.7, lw=0, c=np.where((x[side] > 0) & (z[side] > 0), TEAL, "#7894a4"))
+    a.plot([0, 0], [-h / 2, h / 2], lw=0.8, color=NAVY)
+    a.plot([-r / 2, r / 2], [0, 0], lw=0.8, color=NAVY)
+    a.text(0, h / 2 + 17, "Боковая грань", ha="center", weight="bold", fontsize=11)
+    a.text(0, -h / 2 - 19, f"32 × 86 = {sum(side)} узла", ha="center", fontsize=9)
+    a.set_xlim(-72, 72)
+    a.set_ylim(-122, 127)
+    a = ax[2]
+    a.add_patch(Polygon(verts, fc="none", ec=NAVY, lw=1))
+    ok = cap & (y < 0) & (x > 0) & (x < -y / np.sqrt(3))
+    a.add_patch(Polygon([[0, 0], verts[5], [0, -w / 2]], fc="#fde2d0", ec=ORANGE, lw=0.8))
+    a.scatter(x[cap], y[cap], s=0.7, lw=0, c=np.where(ok[cap], ORANGE, "#63859b"))
+    for X, Y in verts:
+        a.plot([0, X], [0, Y], lw=0.9, c=NAVY)
+    a.text(0, 77, "Торец", ha="center", weight="bold", fontsize=11)
+    a.text(0, -80, f"6 × 578 = {sum(cap)} узлов", ha="center", fontsize=9)
+    a.set_xlim(-76, 76)
+    a.set_ylim(-94, 94)
+    fig.subplots_adjust(wspace=0.05, left=0.01, right=0.99, top=0.99, bottom=0.01)
+    save(fig, folder, "mesh")
+
+
+def grid(ax):
+    ax.grid(axis="y", lw=0.7, color=LIGHT)
+    ax.set_axisbelow(True)
+    ax.tick_params(length=3, pad=4)
+
+
+def convergence_plot(folder, data):
+    import csv
+    from .report import read
+
+    with (data / "rows.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    _, curves = read(data)
+    fig, ax = plt.subplots(1, 2, figsize=(10.0, 3.55), gridspec_kw=dict(width_ratios=[1, 1.3]))
+    a = ax[0]
+    grid(a)
+    for name, color, marker, degree in [
+        ("Весь блок", TEAL, "o", 1),
+        ("Строки l = 90", ORANGE, "s", 90),
+        ("Строки l = 10", BLUE, "^", 10),
+    ]:
+        points = {}
+        for d in rows:
+            l, r, t = map(int, (d["L"], d["nr"], d["nt"]))
+            if int(d.get("ka", 80)) != 80 or int(d["l"]) != degree:
+                continue
+            if (l <= 242 and (r, t) != (256, 768)) or (l >= 264 and t < 4 * l):
+                continue
+            if t == 1536 and l == 320:
+                continue
+            points[l] = float(d["relative_rows" if degree != 1 else "common_error"]) * 100
+        x, y = np.array(sorted(points.items())).T
+        a.plot(x, y, label=name, c=color, marker=marker, ms=4, lw=1.6)
+    a.set_title("T-матрица, блок s0p0", pad=10, fontsize=12)
+    a.set_ylabel("Разность по норме Фробениуса, %")
+    a.set_xlabel("Порядок L в IITM")
+    a.set_xticks([147, 184, 224, 264, 320] + ([384] if x.max() >= 384 else []))
+    a.set_xlim(140, max(328, x.max() + 6))
+    a.set_ylim(0, None)
+    a.legend(frameon=False, loc="upper right", fontsize=9, labelcolor=NAVY)
+    a = ax[1]
+    grid(a)
+    theta = np.linspace(0, 180, 1801)
+    for k, color, title, ls in [
+        ("iitm80", ORANGE, "IITM, L = 147", "-"),
+        ("iitm80_L242", BLUE, "IITM, L = 242", "--"),
+        ("iitm80_L320fine", "#6e508e", "IITM, L = 320", "-"),
+        ("dense80", TEAL, "Нюстрём, 46 848 узлов", ":"),
+    ]:
+        if k not in curves:
+            continue
+        y = curves[k]
+        a.plot(
+            theta, y[:, 5] / y[:, 0], ls=ls, c=color, lw=1.65 if k != "dense80" else 2.4, label=title
+        )
+    a.set_title("Область обратного рассеяния", pad=10, fontsize=12)
+    a.set_xlim(135, 180)
+    a.set_xticks([135, 145, 155, 165, 175, 180])
+    a.set_xlabel("Угол рассеяния, градусы")
+    a.set_ylabel(r"$M_{44}/M_{11}$")
+    v = np.hstack(
+        [curves[k][1350:, 5] / curves[k][1350:, 0] for k in ("iitm80", "iitm80_L242", "dense80")]
+    )
+    delta = v.max() - v.min()
+    a.set_ylim(v.min() - 0.08 * delta, v.max() + 0.43 * delta)
+    a.legend(
+        frameon=False, fontsize=8.5, ncol=2, columnspacing=0.8, loc="upper center", labelcolor=NAVY
+    )
+    fig.subplots_adjust(left=0.085, right=0.995, wspace=0.31, bottom=0.19, top=0.88)
+    save(fig, folder, "convergence")
+
+
+def speed_plot(folder, data, series):
+    from .report import timings
+
+    rows = [r for r in timings(data) if r["series"] == series]
+    if not rows:
+        raise ValueError(f"no timing series {series}")
+    fig, axes = plt.subplots(1, len(rows), figsize=(10, 2.4), squeeze=False)
+    for i, r in enumerate(rows):
+        a = axes[0, i]
+        values = [r[x + "_wall_s"] for x in ("iitm", "surface", "angular")]
+        a.barh([2, 1, 0], values, height=0.55, color=[ORANGE, TEAL, BLUE])
+        a.set_yticks([2, 1, 0], ["IITM", "Нюстрём", "Без записи T"])
+        a.set_title(f"ka = {r['ka']}", fontsize=12)
+        a.tick_params(axis="y", length=0)
+        a.spines["left"].set_visible(False)
+        a.set_xlabel("Секунды")
+        a.set_xlim(0, 1.26 * max(values))
+        a.grid(axis="x", lw=0.7, color=LIGHT)
+        a.set_axisbelow(True)
+        for h, x in enumerate(values):
+            a.text(
+                x + max(values) * 0.025,
+                2 - h,
+                f"{x:.2f}".replace(".", ","),
+                va="center",
+                weight="bold",
+                fontsize=10,
+            )
+    fig.subplots_adjust(wspace=0.48)
+    save(fig, folder, "speed")
+
+
+def grid_plot(folder, data):
+    from .report import read
+
+    cases, curves = read(data)
+    fig, ax = plt.subplots(1, 2, figsize=(10, 3.2))
+    for k, a in zip((80, 100), ax):
+        trial = curves[f"fast{k}"]
+        refkey = (
+            ("precise80y" if "precise80y" in curves else "precise80x") if k == 80 else "precise100x"
+        )
+        if refkey not in curves:
+            refkey = f"dense{k}"
+        ref = curves[refkey]
+        for c, title, color in [
+            (0, r"$M_{11}$", TEAL),
+            (2, r"$M_{22}$", BLUE),
+            (5, r"$M_{44}$", ORANGE),
+        ]:
+            theta = np.linspace(0, 180, 1801)
+            y = 100 * (trial[:, c] - ref[:, c]) / ref[:, 0]
+            a.plot(theta, y, c=color, label=title, lw=1.25)
+        grid(a)
+        a.axhline(0, color=NAVY, lw=0.55)
+        a.set_title(
+            f"ka = {k}    ·    {cases[refkey]['params']['points']:,} узлов для сверки".replace(
+                ",", " "
+            ),
+            fontsize=11,
+        )
+        a.set_xlim(0, 180)
+        a.set_xticks([0, 30, 60, 90, 120, 150, 180])
+        a.set_xlabel("Угол рассеяния, градусы")
+        a.set_ylabel(r"$100\,\Delta M_{ij}/M_{11}^{\rm ref}$, %")
+        a.legend(
+            frameon=False, loc="upper left", ncol=3, fontsize=9, columnspacing=1.0, labelcolor=NAVY
+        )
+    fig.subplots_adjust(wspace=0.32)
+    save(fig, folder, "grid")
+
+
+def resource_plot(folder, data):
+    from .report import scaling
+
+    measured = [
+        v
+        for v in scaling(data)
+        if v["series"] in {"scale", "scale_split", "scale_stream", "scale_block", "scale_limit"}
+        and v["preset"] == "fast"
+        and v["step"] == 2.30
+    ]
+    measured.sort(key=lambda r: r["ka"])
+    points = np.array([v["ka"] for v in measured])
+    times = np.array([v["wall_s"] for v in measured])
+    fig, ax = plt.subplots(1, 2, figsize=(10, 3.0))
+    for a in ax:
+        grid(a)
+        a.set_yscale("log")
+        a.set_xlim(74, points[-1] + 8)
+        a.set_xticks(np.arange(80, points[-1] + 1, 40))
+        a.set_xlabel(r"Размер $ka$")
+        a.tick_params(which="minor", left=False)
+    ax[0].plot(points, times, color=BLUE, marker="o", ms=5)
+    ax[0].set_title("Время с усреднением, с")
+    yt = [v for v in [3, 10, 30, 100, 300, 1000, 3000, 10000, 30000] if v < max(times) * 1.5]
+    ax[0].set_yticks(yt, labels=[str(v) for v in yt])
+    ax[0].set_ylim(2, max(times) * 2)
+    ax[1].set_title("Занятая память, ГиБ")
+    for field, name, color, marker in [
+        ("gpu_gib", "Видеокарта", TEAL, "s"),
+        ("rss_gib", "ОЗУ процесса", ORANGE, "o"),
+    ]:
+        ax[1].plot(points, [v[field] for v in measured], color=color, marker=marker, ms=4.5, label=name)
+    yt = [0.5, 1, 2, 4, 8, 16, 32, 64]
+    ax[1].set_yticks(yt, labels=["0,5"] + [str(v) for v in yt[1:]])
+    ax[1].set_ylim(0.43, 68)
+    ax[1].legend(frameon=False, loc="upper left", labelcolor=NAVY, fontsize=9)
+    fig.subplots_adjust(wspace=0.24)
+    save(fig, folder, "resources")
+
+
+def polarization_plot(folder, data):
+    """Signed changes, binned by degree. Each map sums to ΔM44/M11."""
+    from matplotlib.colors import LinearSegmentedColormap, SymLogNorm
+    from .report import read
+
+    _, curves = read(data)
+    colors = LinearSegmentedColormap.from_list(
+        "contribution", ["#a33712", "#e7a572", "#fbfcfd", "#85c9ca", "#005757"], N=257
+    )
+    norm = SymLogNorm(linthresh=0.005, vmin=-0.5, vmax=0.5)
+    fig, axes = plt.subplots(1, 4, figsize=(11.2, 3.4), sharey=True)
+    for k, peak, offset in [(80, 1508, 0), (100, 1546, 2)]:
+        with np.load(data / f"modes{k}_pair.npz", allow_pickle=False) as archive:
+            coef = archive["data"]
+            names = archive["labels"].tolist()
+        n, l = np.indices(coef.shape[:2])
+        bins = np.arange(31) / 20
+        indices = np.maximum(0, ((n - 1) * 20) // k), np.maximum(0, ((l - 1) * 20) // k)
+        for j, angle in enumerate([peak, 1800]):
+            ax = axes[offset + j]
+            component = coef[:, :, names.index(f"M44_{j}")]
+            z = 100.0 * component / curves[f"modes{k}"][angle, 0]
+            matrix = np.zeros((30, 30))
+            np.add.at(matrix, indices, z)
+            actual = 100.0 * (curves[f"fast{k}"][angle, 5] - curves[f"modes{k}"][angle, 5])
+            np.testing.assert_allclose(matrix.sum(), actual / curves[f"modes{k}"][angle, 0], atol=4e-5)
+            mesh = ax.pcolormesh(bins, bins, matrix, cmap=colors, norm=norm, rasterized=True)
+            ax.set_aspect("equal")
+            ax.set_title(f"ka = {k} · {angle / 10:g}°".replace(".", ","), fontsize=11, pad=9)
+            for axis in (ax.xaxis, ax.yaxis):
+                axis.set_ticks([0, 0.5, 1, 1.5], labels=["0", "0,5", "1", "1,5"])
+            ax.tick_params(length=2.5, labelsize=9)
+            ax.set_xlabel(r"Вход $l/(ka)$")
+            if offset + j == 0:
+                ax.set_ylabel(r"Выход $n/(ka)$")
+            ax.text(
+                0.05,
+                1.30,
+                f"{matrix.sum():+.2f} %".replace(".", ","),
+                fontsize=10,
+                color=NAVY,
+                weight="bold",
+                bbox=dict(facecolor="white", alpha=0.92, edgecolor="none", pad=2),
+            )
+    fig.subplots_adjust(left=0.07, right=0.985, bottom=0.31, top=0.93, wspace=0.14)
+    bar = fig.colorbar(
+        mesh,
+        cax=fig.add_axes((0.20, 0.135, 0.63, 0.039)),
+        orientation="horizontal",
+        extend="both",
+        ticks=[-0.5, -0.05, -0.005, 0, 0.005, 0.05, 0.5],
+    )
+    bar.set_ticklabels(["−0,5", "−0,05", "−0,005", "0", "0,005", "0,05", "0,5"])
+    bar.ax.tick_params(labelsize=9, length=3)
+    bar.ax.set_xlabel(r"Вклад группы в $100\,\Delta M_{44}/M_{11}^{\rm IITM}$")
+    save(fig, folder, "polarization")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mesh", type=Path)
+    parser.add_argument("--out", type=Path, default=Path("doc/figures"))
+    parser.add_argument("--data", type=Path, default=Path("results/surface"))
+    parser.add_argument("--series", default="idle_v2")
+    parser.add_argument("--benchmarks", action="store_true")
+    parser.add_argument("--scaling", action="store_true")
+    parser.add_argument("--polarization", action="store_true")
+    args = parser.parse_args()
+    if args.benchmarks:
+        convergence_plot(args.out, args.data)
+        speed_plot(args.out, args.data, args.series)
+        grid_plot(args.out, args.data)
+    if args.mesh:
+        mesh_plot(args.out, args.mesh)
+    if args.scaling:
+        resource_plot(args.out, args.data)
+    if args.polarization:
+        polarization_plot(args.out, args.data)
+
+
+if __name__ == "__main__":
+    main()

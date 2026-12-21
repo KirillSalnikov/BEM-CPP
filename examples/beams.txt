@@ -1,0 +1,5 @@
+# beta_deg   phi_deg   roll_deg   weight
+       52        35         22        3
+       35        60          0        1
+       90         0         45        2
+        0         0          0        1

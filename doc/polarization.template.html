@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Откуда берётся разница в поляризации</title>
+<style>
+__STYLE__
+.controls{grid-template-columns:repeat(3,minmax(170px,1fr))}
+.kpi{font-size:clamp(20px,2.1vw,26px)}
+.badge{color:var(--blue);font-weight:680}
+.bar{margin:11px 0 0;display:grid;grid-template-columns:70px 1fr 95px;align-items:center;font-size:13px;font-weight:600;gap:7px}
+.track{background:linear-gradient(to right,#f1f5f8 49.8%,#adbeca 49.8% 50.2%,#f1f5f8 50.2%);height:22px;border-radius:4px;position:relative}
+.track i{position:absolute;height:14px;top:4px;border-radius:3px}
+.bar strong{text-align:right;font-size:13px}
+#bars{padding:9px 0 3px}
+#chart{height:auto;max-height:320px}
+.options{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#bands td,#bands th{padding:6px 5px}
+#bands button{font-weight:620;font-size:13px}
+#readout{margin:8px 0 6px;background:var(--frost);padding:10px 12px;border-radius:6px;min-height:44px;font-size:14px}
+#bands{max-height:280px;overflow:auto;scrollbar-gutter:stable}
+thead{position:sticky;top:0;background:#f4f8fa}
+#evidence th,#evidence td{padding:8px 9px}
+#evidence tr.focus{background:#e5f6f1}
+#context{overflow-wrap:anywhere}
+.degreeMap{display:grid;grid-template-columns: minmax(0,1.05fr) minmax(0,1fr);align-items:center;gap:22px}
+#map{width:100%;max-width:510px;margin:auto;display:block;cursor:crosshair}
+#cell{padding:10px 12px;border-radius:6px;background:var(--frost);margin:14px 0}
+.scale{height:11px;width:100%;border-radius:8px;margin:9px 0 2px}
+.axisNotes{font-size:13px;font-variant-numeric:tabular-nums}
+.degreeMap label{margin:11px 0 6px}
+.degreeMap p{font-size:14px}
+@media(max-width:740px){.degreeMap{grid-template-columns:1fr}}
+@media(max-width:860px){.controls{grid-template-columns:1fr 1fr}.controls label:last-child{grid-column:span 2}}
+@media(max-width:495px){.controls{display:flex;flex-direction:column;align-items:stretch;gap:10px}.bar{grid-template-columns:51px 1fr 73px;font-size:12px;gap:4px}.bar strong{font-size:12px}}
+</style></head>
+<body><header>__ICON__<div>
+<div class="eyebrow">Матрица Мюллера · столбик SciIce</div>
+<h1>Откуда берётся разница в поляризации</h1>
+<p>Однородная призма · <i>n</i> = 1,3116 · λ = 0,532 мкм · случайные ориентации</p></div></header>
+<main>
+<section class="panel">
+<div class="controls">
+<label>Размер и внутренний порядок IITM<select id="case"></select></label>
+<label>Что сравниваем<select id="quantity"></select></label>
+<label>Как сгруппировать элементы T<select id="split"></select></label>
+</div>
+<div class="metrics" aria-live="polite">
+<div class="metric"><div class="label" id="aLabel">Поверхность</div><div class="kpi" id="a"></div><p id="aNote"></p></div>
+<div class="metric"><div class="label" id="bLabel">IITM</div><div class="kpi" id="b"></div><p id="bNote"></p></div>
+<div class="metric"><div class="label" id="totalLabel">Разница</div><div class="kpi" id="total"></div><p id="totalNote"></p></div>
+<div class="metric"><div class="label">Наибольший вклад по модулю</div><div class="kpi" id="big"></div><p id="bigValue"></p></div>
+</div>
+</section>
+<div class="grid">
+<section class="panel"><div class="flex"><h2 id="title"></h2><button id="save">Скачать CSV</button></div>
+<p class="note" id="range"></p>
+<div id="bars"></div>
+<svg id="chart" viewBox="0 0 615 302" role="img" aria-label="Вклад групп в разность"></svg>
+<div class="legend"><span style="--swatch:#00746b" id="pos">Положительный</span><span id="neg" style="--swatch:#b34f15">Отрицательный</span></div>
+<div id="readout"></div>
+<label id="selectLabel">Выбрать группу<input type="range" min="0" max="1" value="0" id="slider"></label>
+<div class="flex"><button id="peak">К максимуму по модулю</button><button id="reset">Сбросить</button></div>
+</section>
+<section class="panel">
+<h2>Сумма по группам</h2><p class="note" id="note"></p>
+<div id="bands"><table><thead><tr><th>Группа</th><th id="thVal">Вклад</th><th id="thRel">Доля, %</th><th>Сумма</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="context" class="note"></p>
+</section></div>
+<section class="panel block">
+<div class="flex"><h2 id="mapTitle">Вклад по парам степеней</h2><button id="gridCSV">Скачать CSV</button></div>
+<div class="degreeMap">
+<svg viewBox="0 0 415 400" id="map" role="img" aria-label="Вклад пар степеней падающей и рассеянной волн"></svg>
+<div>
+<p id="mapCaption"></p>
+<div class="scale" id="scale"></div>
+<div class="flex axisNotes"><span id="cold"></span><span id="zero"></span><span id="hot"></span></div>
+<p id="cell"></p>
+<label>Входная степень l<input id="inDegree" type="range" min="0"></label>
+<label>Выходная степень n<input id="outDegree" type="range" min="0"></label>
+<button id="mapPeak">К наибольшему вкладу</button>
+<p class="note" id="compensate"></p>
+</div></div>
+</section>
+<section class="panel block">
+<h2 id="windowTitle">Как меняется расхождение в разных диапазонах углов</h2>
+<p class="note">Здесь используются все элементы, усреднённые по ориентациям. Доля мощности вычислена по M₁₁ из IITM. В остальных столбцах приведены относительные величины с тем же опорным расчётом. Знак у ΔC показывает изменение мощности в пределах диапазона.</p>
+<div class="scroll"><table>
+<thead><tr><th>Углы</th><th>Мощность, %</th><th>ΔC, %</th><th>Норма ΔM₄₄, %</th><th>Вся матрица, %</th><th>Сгущение поверхности, %</th></tr></thead>
+<tbody id="windows"></tbody></table></div>
+<details><summary>Как вычислены нормы по углам</summary>
+<p>Используем квадратный корень интеграла квадрата величины по телесному углу. Для ΔM₄₄ делим норму на норму M₁₁ из IITM. Для матрицы суммируем квадраты всех 16 элементов под интегралом и делим результат после извлечения корня на норму матрицы IITM. В последнем столбце сравниваем две сетки Нюстрёма с тем же знаменателем.</p>
+<p>В каждой строке границы интегрирования одинаковы для числителя и знаменателя. Интеграл по телесному углу сводится к интегралу по косинусу угла, умноженному на 2π. Произведения угловых полиномов проинтегрированы в базисе Чебышёва.</p>
+</details>
+</section>
+<section class="panel block">
+<h2 id="controlsTitle">Что меняется при уточнении одного параметра</h2>
+<p class="note">В двух нижних таблицах собраны все опыты для выбранного размера. В первой показан максимум по шести элементам на сетке из 1801 угла. Разность делится на M₁₁ второго расчёта при том же угле. ΔLDR задана относительно LDR второго расчёта.</p>
+<div class="scroll"><table id="evidence">
+<thead><tr><th>Сравнение</th><th>Максимум, %</th><th>Элемент</th><th>Угол</th><th>ΔLDR, %</th><th id="peakName">M₄₄ в пике</th></tr></thead>
+<tbody id="effects"></tbody></table></div>
+<p class="note" id="gain"></p>
+<details><summary>Как вычислен вклад и что он означает</summary>
+<p>В каждом сравнении A — поверхностный расчёт Нюстрёма, B — IITM. Оба используют один порядок усреднения. Для произвольной группы g выделяем ΔT<sub>g</sub> из разности T<sub>A</sub> − T<sub>B</sub>. Производная элемента M по этому направлению берётся в полусумме двух матриц. Элемент M квадратичен по комплексным амплитудам. Поэтому сумма производных точно воспроизводит полное изменение в точной арифметике. Перекрёстные слагаемые между группами распределены поровну.</p>
+<p>Для LDR складываются вклады в конечную разницу отношений. Каждый вклад равен [Δ(M₁₁ − M₂₂) − LDR<sub>B</sub> Δ(M₁₁ + M₂₂)] / (M₁₁ + M₂₂)<sub>A</sub>. Доля отдельной группы может превышать 100 % при частичной компенсации. Изменение нормы T характеризует разницу между расчётами. Ни один из них заранее не объявлен точным.</p>
+<p id="check"></p></details>
+</section>
+<section class="panel block">
+<h2>Из чего складывается разница при 180°</h2>
+<p class="note" id="backLabel"></p>
+<div class="scroll"><table>
+<thead><tr><th>L</th><th>Слои</th><th>Узлы θ</th><th>LDR IITM</th><th>ΔM₁₁, %</th><th>От M₁₁</th><th>От LDR</th><th>Сумма ΔM₄₄</th></tr></thead>
+<tbody id="back"></tbody></table></div>
+<details><summary>Как разделены два вклада</summary>
+<p>Для случайно ориентированной взаимной призмы в направлении строго назад выполняется M₄₄ = M₁₁ − 2M₂₂. Поэтому отношение r = M₄₄ / M₁₁ = (3d − 1) / (1 + d), где d = LDR = (M₁₁ − M₂₂) / (M₁₁ + M₂₂). Можно отдельно определить вклад общей интенсивности и поляризации.</p>
+<p>Умножаем разность M₁₁ на полусумму r, затем разность r на полусумму M₁₁. Эти два вклада точно дают ΔM₄₄. Здесь r вычислено по M₄₄. <span id="err"></span></p>
+</details>
+</section></main>
+<footer><a href="accuracy.html">Сравнение по углам</a> · <a href="resources.html">Расчёт ресурсов</a> · <a href="method.pdf">Метод и ограничения</a></footer>
+<script>
+"use strict";
+const all=__DATA__;
+const $=id=>document.getElementById(id);
+const fmt=(x,n=4)=>Number(x).toLocaleString("ru-RU",{minimumFractionDigits:n,maximumFractionDigits:n});
+const tiny=(x,n=5)=>x!==0&&Math.abs(x)<.5*10**(-n)?x.toExponential(2).replace(".",","):fmt(x,n);
+const signed=(x,n=5)=>(x>0?"+":"")+tiny(x,n);
+const percent=(x,n=2)=>signed(100*x,n)+" %";
+const kinds={polarization:"Тип волны на входе и выходе",transfer:"Разность азимутальных индексов",max_l:"Большая из степеней n и l",in_l:"Степень падающей волны l",out_l:"Степень рассеянной волны n",max_abs_m:"Максимум |m| и |t|",in_abs_m:"Входной порядок |m|",out_abs_m:"Выходной порядок |t|",sector:"Сектор и чётность по z"};
+const hints={polarization:"M — магнитная мода с касательным электрическим полем. N — электрическая мода с радиальной компонентой. Стрелка идёт от входа к выходу.",transfer:"Вращение на 60° оставляет только пары с |t − m| = 6v. На оси дана разность |t − m|.",sector:"s — остаток азимутального порядка по модулю 6. Зеркальные пары 1 и 5, 2 и 4 объединены. h — чётность относительно поперечной плоскости."};
+const changes={surface_vs_iitm:"Поверхность и быстрый IITM",surface_refinement:"Быстрая и сгущённая поверхность",same_T_prefix:"Одна T, сокращённое усреднение",same_T_complete:"Одна T, все моды",disable_ID_series_growth:"IITM без ускорений слоёв и с ними",polar_nodes:"IITM с более частой полярной сеткой",double_layers:"IITM с удвоенным числом слоёв",internal_L:"IITM с повышенным порядком L",surface_vs_high_L:"Поверхность и IITM с высоким L",surface_vs_doubled_layers:"Поверхность и IITM с удвоением слоёв"};
+let d,q,kind,values,amount,largest,index,quantity;
+function label(code){
+ if(kind==="polarization")return ["M → M","N → M","M → N","N → N"][code];
+ if(kind==="sector")return "s"+(code>>1)+" h"+(code&1);
+ return String(code*(kind==="transfer"?6:1));
+}
+function val(x){return q===5?tiny(x*100,3)+" %":signed(x,q===4?6:5);}
+function jump(i){
+ index=Math.max(0,Math.min(i,values.length-1));$("slider").value=index;
+ const [code,x]=values[index];
+ $("readout").innerHTML="<strong>"+label(code)+"</strong> &nbsp; "+val(x)+(q===5?"":" &nbsp; "+percent(x/amount)+" от суммы");
+ for(const row of $("rows").children)row.classList.toggle("selected",+row.dataset.i===index);
+ if(values.length<=10){
+  $("bars").innerHTML=values.map(([c,y],i)=>{
+    const l=49*Math.abs(y)/Math.abs(values[largest][1]),col=y<0?"#b34f15":"#00746b";
+    return '<div class="bar" data-i="'+i+'"><span>'+label(c)+'</span><div class="track" style="outline:'+(index===i?"1px solid #728596":"none")+'"><i style="left:'+(y<0?50-l:50)+'%;width:'+l+'%;background:'+col+'"></i></div><strong>'+val(y)+'</strong></div>';
+  }).join("");
+ }else{
+  const w=540,h=216,x0=62,y0=20,dx=w/values.length;
+  const max=Math.abs(values[largest][1])*1.05, base=q===5?0:Math.min(...values.map(r=>r[1]),0)*1.05;
+  const y=v=>y0+h*(max-v)/(max-base);
+  let lines="";
+  for(let i=0;i<5;i++){
+   const t=base+i*(max-base)/4;
+   lines+='<path d="M'+x0+' '+y(t)+'h'+w+'" stroke="#d7e2e8"/><text x="54" text-anchor="end" y="'+(y(t)+4)+'">'+tiny(t*(q===5?100:1),q===4?4:3)+'</text>';
+  }
+  lines+='<path d="M'+x0+' '+y(0)+'h'+w+'" stroke="#506376"/>';
+  values.forEach(([c,z],i)=>{
+   const x=x0+i*dx;
+   lines+='<rect x="'+(x+.1)+'" width="'+(dx-.4)+'" y="'+Math.min(y(z),y(0))+'" height="'+Math.max(.15,Math.abs(y(z)-y(0)))+'" fill="'+(z<0?"#b34f15":"#00746b")+'"/>';
+   if(i%Math.ceil(values.length/8)===0)lines+='<text x="'+(x+dx/2)+'" y="256" text-anchor="middle">'+label(c)+'</text>';
+  });
+  const a=x0+index*dx;
+  lines+='<rect x="'+a+'" width="'+dx+'" y="16" height="224" fill="#245aa5" opacity=".22"/><circle cx="'+(a+dx/2)+'" cy="'+y(x)+'" r="4.3" fill="#163a73"/><text x="324" y="289" text-anchor="middle">'+kinds[kind]+'</text>';
+  $("chart").innerHTML=lines;
+ }
+}
+let mat,step,hueMax,bright;
+const metric=x=>q===5?tiny(100*x,5)+" %":signed(x,6)+(q===4?"":" мкм²/ср");
+function bounds(i){return (1+i*step)+"–"+Math.min(d.order,step*(i+1));}
+function focusCell(i,j){
+ const n=mat.length,w=342/n;
+ i=Math.min(n-1,Math.max(0,i));j=Math.min(n-1,Math.max(0,j));
+ $("outDegree").value=i;$("inDegree").value=j;
+ $("cell").innerHTML="Вход l = "+bounds(j)+" · выход n = "+bounds(i)+"<br><b>"+metric(mat[i][j])+"</b> · "+percent(mat[i][j]/amount)+" суммы";
+ $("cursor").setAttribute("x",49+j*w);$("cursor").setAttribute("y",12+(n-i-1)*w);
+}
+function mapPaint(){
+ const h=d.heat.maps[q];mat=h.values;step=d.heat.width;
+ const n=mat.length,w=342/n;hueMax=0;
+ $("outDegree").max=$("inDegree").max=n-1;
+ for(let i=0;i<n;++i)for(let j=0;j<n;++j)if(Math.abs(mat[i][j])>hueMax){hueMax=Math.abs(mat[i][j]);bright=[i,j];}
+ const unit=q>=4?"":" мкм²/ср";
+ $("mapTitle").textContent="Группы степеней · "+quantity;
+ $("mapCaption").textContent="Одна клетка объединяет до "+step+" × "+step+" пар степеней. Нажмите на карту или выберите значения ниже. Цветовая шкала нелинейная, чтобы различать слабые вклады.";
+ $("scale").style.background=q===5?"linear-gradient(90deg, #f8fafb,#006860)":"linear-gradient(90deg, #aa3d12, #f8fafb, #006860)";
+ $("cold").textContent=q===5?"0":signed(-hueMax,5);$("zero").textContent=q===5?"":"0";$("hot").textContent=q===5?fmt(100*hueMax,3)+" %":signed(hueMax,5);
+ $("compensate").textContent=q===5?"Вклады неотрицательны. При смене группировки сумма остаётся равной 100 %.":"До объединения в клетки сумма модулей по всем парам (l, n) равна "+tiny(h.absolute,5)+unit+". Это в "+fmt(h.absolute/Math.abs(amount),2)+" раза больше модуля суммы.";
+ let svg='<g shape-rendering="crispEdges">';
+ for(let i=0;i<n;++i)for(let j=0;j<n;++j){
+   const z=mat[i][j],strength=Math.log1p(100*Math.abs(z)/hueMax)/Math.log(101);
+   const rgb=(z<0?[170,61,18]:[0,104,96]).map((v,k)=>Math.round(v*strength+[248,250,251][k]*(1-strength)));
+   svg+='<rect x="'+(49+j*w)+'" y="'+(12+(n-1-i)*w)+'" width="'+w+'" height="'+w+'" fill="rgb('+rgb.join(",")+')" />';
+ }
+ svg+='</g><g fill="#183451" font-size="12" text-anchor="middle">';
+ for(let i=0;i<=n;i+=5){
+  const label=i===0?1:Math.min(d.order,i*step);
+  svg+='<text x="'+(49+i*w)+'" y="371">'+label+'</text><text x="33" y="'+(358-i*w)+'">'+label+'</text>';
+ }
+ svg+='<text x="220" y="393">Степень падающей волны l</text><text transform="translate(11 183) rotate(-90)">Степень рассеянной волны n</text></g>';
+ $("map").innerHTML=svg+'<rect id="cursor" fill="none" stroke="#101c47" stroke-width="2.1" width="'+w+'" height="'+w+'"/>';
+ focusCell(...bright);
+}
+$("map").onclick=e=>{
+ const x=new DOMPoint(e.clientX,e.clientY).matrixTransform(e.currentTarget.getScreenCTM().inverse());
+ focusCell(mat.length-1-Math.floor((x.y-12)*mat.length/342),Math.floor((x.x-49)*mat.length/342));
+};
+$("mapPeak").onclick=()=>focusCell(...bright);
+$("inDegree").oninput=$("outDegree").oninput=()=>focusCell(+$("outDegree").value,+$("inDegree").value);
+$("gridCSV").onclick=()=>{
+ const rows=["ka,iitm_L,quantity,l_min,l_max,n_min,n_max,value"];
+ const code=["M44_peak","M44_180","M22_180","M11_180","ldr","squared_T_share"][q];
+ mat.forEach((row,i)=>row.forEach((x,j)=>rows.push([d.ka,d.internal,code,1+j*step,Math.min(d.order,(j+1)*step),1+i*step,Math.min(d.order,(i+1)*step),x].join(","))));
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/csv"}));a.download="ka"+d.ka+"-L"+d.internal+"-"+code+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+function draw(){
+ q=+$("quantity").value;kind=$("split").value;quantity=$("quantity").selectedOptions[0].textContent;
+ values=d.groups[kind].map(row=>[row[0],row[1+q]]);
+ largest=values.reduce((best,e,i)=>Math.abs(values[best][1])<Math.abs(e[1])?i:best,0);
+ amount=values.reduce((s,e)=>s+e[1],0);
+ mapPaint();
+ $("aLabel").textContent=q===5?"Расхождение T":"Поверхность";
+ $("bLabel").textContent=q===5?"Сравнение мод":"IITM";
+ $("totalLabel").textContent=q===5?"Сумма долей":"Поверхность − IITM";
+ $("a").textContent=q===5?fmt(100*d.t,3)+" %":fmt(d.left[q],6);
+ $("b").textContent=q===5?"до "+d.order:fmt(d.right[q],6);
+ $("total").textContent=val(amount);
+ $("aNote").textContent=q===5?"Относительная норма Фробениуса":(q===4?"Безразмерное отношение":"мкм²/ср");
+ $("bNote").textContent=q===5?"Общий диапазон степеней":"L = "+d.internal+" · усреднение до "+d.order;
+ $("totalNote").textContent=q===5?"Квадрат нормы разности":q===4?percent(amount/d.right[4])+" от LDR IITM":percent(amount/d.base[q])+" от M₁₁ IITM";
+ $("big").textContent=label(values[largest][0]);$("bigValue").textContent=val(values[largest][1]);
+ $("title").textContent=quantity;
+ $("range").textContent=hints[kind]||"Степени l, n и порядки m, t относятся к падающей и рассеянной волнам соответственно.";
+ $("note").textContent=q===5?"Для каждой группы показана её доля в квадрате нормы разности T.":"Знак показывает направление вклада. Доли вычислены относительно итоговой разности с учётом знака.";
+ $("context").textContent=q===5?"Распределение нормы и вклады в конкретный угол различаются.":"Проверка суммы по всем группам. Отклонение от разности выходных таблиц "+tiny(Math.abs(amount-d.left[q]+d.right[q]),8)+(q===4?"":" мкм²/ср")+".";
+ $("thVal").textContent=q===5?"Доля, %":"Вклад";$("thRel").textContent=q===5?"":"Доля, %";
+ $("neg").hidden=q===5;$("pos").textContent=q===5?"Доля квадрата нормы, %":"Положительный";
+ let running=0;
+ $("rows").innerHTML=values.map(([c,z],i)=>{
+  running+=z;return '<tr data-i="'+i+'"><td><button data-i="'+i+'">'+label(c)+'</button></td><td>'+val(z)+'</td><td>'+(q===5?"":tiny(100*z/amount,2))+'</td><td>'+val(running)+'</td></tr>';
+ }).join("");
+ $("bands").scrollTop=0;
+ $("chart").style.display=values.length>10?"block":"none";$("bars").style.display=values.length>10?"none":"block";
+ $("slider").max=values.length-1;
+ jump(largest);
+ $("peakName").textContent="M₄₄ при "+fmt(d.peak,1)+"°";
+ $("controlsTitle").textContent="Что меняется при уточнении одного параметра · ka = "+d.ka;
+ const effect=d.controls.find(e=>e.change==="internal_L");
+ $("gain").textContent=effect?"При неизменном числе слоёв и полярных узлов увеличение L сократило разницу M₄₄ при "+fmt(d.peak,1)+"° на "+fmt(effect.fraction_closed*100,1)+" %. Это оценка для одного угла.":"";
+ $("backLabel").textContent="Вычитаем IITM из быстрого поверхностного расчёта при ka = "+d.ka+", LDR = "+fmt(d.backward[0].ldr_left,6)+". Последние три столбца даны в мкм²/ср. Первая строка соответствует ускоренному IITM.";
+ $("back").innerHTML=d.backward.map(r=>"<tr><td>"+r.L+"</td><td>"+r.nr+"</td><td>"+r.nt+"</td><td>"+fmt(r.ldr_right,6)+"</td><td>"+signed(r.m11_rel*100,4)+"</td><td>"+signed(r.contribution_m11)+"</td><td>"+signed(r.contribution_ratio)+"</td><td>"+signed(r.m44_change)+"</td></tr>").join("");
+ $("err").textContent="Максимальное отклонение от выражения через LDR в этих строках составило "+tiny(Math.max(...d.backward.map(r=>r.backscatter_identity)),10)+".";
+ $("effects").innerHTML=d.controls.map(e=>'<tr class="'+(e.change==="internal_L"?"focus":"")+'"><td>'+(changes[e.change]||e.change)+'</td><td>'+tiny(100*e.max_over_m11,6)+'</td><td>'+e.component+'</td><td>'+fmt(e.theta_deg,1)+'°</td><td>'+signed(100*e.ldr_rel,6)+'</td><td>'+fmt(e.fixed_m44_trial,4)+' / '+fmt(e.fixed_m44_reference,4)+'</td></tr>').join("");
+ $("check").textContent="На выбранных углах контрольное расхождение суммы вкладов с разностью расчётов для M₁₁, M₂₂ и M₄₄ не превышает "+tiny(100*d.closure,6)+" % от M₁₁. Указана погрешность воспроизведения разности, без оценки абсолютной физической точности.";
+}
+function loadCase(){
+ d=all[$("case").value];const i=$("quantity").selectedIndex;
+ $("windowTitle").textContent="Диапазоны углов · ka = "+d.ka+" · L = "+d.internal;
+ $("windows").innerHTML=d.windows.map(r=>"<tr><td>"+r.theta_min+"–"+r.theta_max+"°</td><td>"+tiny(100*r.csca_ref_fraction,4)+"</td><td>"+signed(100*r.csca_rel,4)+"</td><td>"+tiny(100*r.m44_l2_over_m11,4)+"</td><td>"+tiny(100*r.mueller_l2,4)+"</td><td>"+tiny(100*r.surface_refinement_l2,4)+"</td></tr>").join("");
+ $("quantity").innerHTML=["M₄₄ при "+fmt(d.peak,1)+"°","M₄₄ при 180°","M₂₂ при 180°","M₁₁ при 180°","LDR при 180°","Квадрат нормы разности T"].map((s,k)=>'<option value="'+k+'">'+s+'</option>').join("");
+ $("quantity").selectedIndex=Math.max(0,i);draw();
+}
+for(const [id,r] of Object.entries(all))$("case").add(new Option("ka = "+r.ka+" · L = "+r.internal,id));
+for(const [id,s] of Object.entries(kinds))$("split").add(new Option(s,id));
+$("case").onchange=loadCase;$("split").onchange=$("quantity").onchange=draw;
+$("rows").onclick=$("bars").onclick=e=>{const el=e.target.closest("[data-i]");if(el)jump(+el.dataset.i);};
+$("slider").oninput=()=>jump(+$("slider").value);$("peak").onclick=()=>jump(largest);
+$("reset").onclick=()=>{$("case").selectedIndex=$("quantity").selectedIndex=$("split").selectedIndex=0;loadCase();};
+$("chart").onclick=e=>{const a=e.currentTarget,coord=new DOMPoint(e.clientX,e.clientY).matrixTransform(a.getScreenCTM().inverse());jump(Math.floor((coord.x-62)*values.length/540));};
+$("save").onclick=()=>{
+ const rows=["ka,iitm_L,contract,group,bin,delta_M44_peak,delta_M44_back,delta_M22_back,delta_M11_back,delta_LDR,squared_T_share"];
+ for(const row of d.groups[kind])rows.push([d.ka,d.internal,d.order,kind,...row].join(","));
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/csv"}));a.download="ka"+d.ka+"-L"+d.internal+"-"+kind+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+loadCase();
+</script></body></html>

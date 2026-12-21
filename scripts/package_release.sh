@@ -1,29 +1,50 @@
 #!/usr/bin/env bash
+# Source and Linux binary packages are built from the same commit.
 set -euo pipefail
-
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-cd "$ROOT"
-
-if [[ -n "$(git status --short)" ]]; then
-  echo "Refusing to package a dirty worktree." >&2
-  exit 2
-fi
-
-version=$(<VERSION)
-tag="v$version"
-if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-  echo "Missing release tag $tag." >&2
-  exit 2
-fi
-if [[ "$(git rev-list -n1 "$tag")" != "$(git rev-parse HEAD)" ]]; then
-  echo "$tag does not point to HEAD." >&2
-  exit 2
-fi
-
+cd "$(dirname "$0")/.."
+mode="${1:-source}"
+case "$mode" in
+    source|cpu|cuda) ;;
+    *) echo "usage: scripts/package_release.sh [source|cpu|cuda]" >&2; exit 2 ;;
+esac
+git diff --quiet HEAD -- || { echo "Tracked files changed since HEAD" >&2; exit 1; }
+python3 scripts/release_checks.py
+version=$(cat VERSION)
+folder="BEM-CPP-$version"
 mkdir -p dist
-archive="dist/BEM-CPP-$version.tar.gz"
-git archive --format=tar.gz --prefix="BEM-CPP-$version/" \
-  --output="$archive" "$tag"
-sha256sum "$archive" > "$archive.sha256"
-printf 'Created %s\n' "$archive"
-cat "$archive.sha256"
+stage=$(mktemp -d)
+trap 'python3 -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$stage"' EXIT
+git archive --prefix="$folder/" HEAD | tar -xf - -C "$stage"
+label="$mode"
+if [ "$mode" != source ]; then
+    label="linux-x86_64-$mode"
+    mkdir "$stage/$folder/build"
+    bins=(prism facets fixed post backscatter compact_so3 far)
+    if [ "$mode" = cuda ]; then
+        bins+=(prism_cuda facets_cuda fixed_cuda post_cuda backscatter_cuda)
+    fi
+    for exe in "${bins[@]}"; do
+        install -m755 "build/$exe" "$stage/$folder/build/$exe"
+    done
+    {
+        printf 'BEM-CPP %s, %s\n' "$version" "$label"
+        git rev-parse HEAD
+        grep PRETTY_NAME /etc/os-release
+        uname -m
+        "${CXX:-g++}" --version | sed -n 1p
+        "${FC:-gfortran}" --version | sed -n 1p
+        if [ "$mode" = cuda ]; then
+            "${NVCC:-nvcc}" --version | tail -n 2
+            printf '%s\n' "${NVCC_ARCH:-${ARCH:-native}}"
+        fi
+        printf 'CXXFLAGS=%s\nFFLAGS=%s\n' "${CXXFLAGS:-Makefile}" "${FFLAGS:-Makefile}"
+    } > "$stage/$folder/PREBUILT.txt"
+    (cd "$stage/$folder" && ./bem --version && examples/run_small_sphere_mie_check.sh > /dev/null)
+fi
+bundle="$folder-$label.tar.gz"
+stamp=$(git show -s --format=%ct HEAD)
+tar --sort=name --mtime="@$stamp" --owner=0 --group=0 --numeric-owner \
+    -C "$stage" -cf - "$folder" | gzip -n -7 > "dist/$bundle.tmp"
+mv "dist/$bundle.tmp" "dist/$bundle"
+python3 scripts/release_checks.py --archive "dist/$bundle"
+(cd dist && sha256sum "$bundle" > "$bundle.sha256" && sha256sum --check "$bundle.sha256")

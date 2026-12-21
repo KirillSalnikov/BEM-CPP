@@ -1,0 +1,105 @@
+"""Reproduce the external Greek OBJ comparison. Use a separate CPU IITM checkout."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+import numpy as np
+from .facets import environment
+from .mesh import load_mesh
+from .validate_shapes import ADDA
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("iitm", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--ka", type=float, nargs="+", default=[1.1, 3.03, 5.23])
+    parser.add_argument("--case", type=int, nargs=3, action="append", metavar=("L", "NR", "NT"))
+    parser.add_argument("-j", "--threads", type=int, default=2)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    with np.load(ADDA) as d:
+        theta = d["theta_deg"]
+        reference = d["mueller_um2_per_sr"]
+        sizes = d["ka"]
+    exe = args.iitm.resolve() / "iitm"
+    for order, nr, nt in args.case or [(12, 96, 128), (18, 136, 182), (24, 190, 256)]:
+        for x in args.ka:
+            ref = reference[int(np.flatnonzero(sizes == x)[0])]
+            tag = f"k{x:g}_L{order}r{nr}t{nt}"
+            if (args.out / (tag + ".npz")).is_file():
+                continue
+            print(tag, flush=True)
+            with tempfile.TemporaryDirectory(prefix="bem-check-iitm-") as directory:
+                temp = Path(directory)
+                mesh = load_mesh("greek", 1.0)
+                mesh.write(temp / "body.obj")
+                run = temp / "test"
+                cmd = [
+                    exe,
+                    "-k",
+                    x,
+                    "-w",
+                    1.064,
+                    "-n",
+                    "1.6+0.002i",
+                    "--shape",
+                    temp / "body.obj",
+                    "--symmetry",
+                    "none",
+                    "--case",
+                    order,
+                    nr,
+                    nt,
+                    "-d",
+                    "cpu",
+                    "-j",
+                    args.threads,
+                    "-o",
+                    run,
+                ]
+                start = time.monotonic()
+                proc = subprocess.run(
+                    list(map(str, cmd)),
+                    env=environment(args.threads),
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                )
+                if proc.returncode:
+                    raise RuntimeError(f"IITM {proc.returncode} {proc.stdout[-1000:]}")
+                elapsed = time.monotonic() - start
+                path = run / json.loads((run / "status.json").read_text())["output"]
+                with np.load(path / "mueller.npz") as data:
+                    positions = np.rint(theta * 10.0).astype(int)
+                    np.testing.assert_allclose(data["theta_deg"][positions], theta, atol=1.0e-12)
+                    matrix = data["mueller_um2_per_sr"][positions]
+                d = 100 * abs(matrix - ref) / ref[:, :1, :1]
+                row = dict(
+                    ka=x,
+                    order=order,
+                    nr=nr,
+                    nt=nt,
+                    threads=args.threads,
+                    elapsed_s=elapsed,
+                    vs_adda_percent=float(d.max()),
+                    m11_back=float(matrix[-1, 0, 0]),
+                    ldr=float(
+                        (matrix[-1, 0, 0] - matrix[-1, 1, 1]) / (matrix[-1, 0, 0] + matrix[-1, 1, 1])
+                    ),
+                )
+                print(json.dumps(row), flush=True)
+                np.savez_compressed(
+                    args.out / (tag + ".npz"),
+                    theta_deg=theta,
+                    mueller_um2_per_sr=matrix,
+                    report=json.dumps(row),
+                )
+
+
+if __name__ == "__main__":
+    main()

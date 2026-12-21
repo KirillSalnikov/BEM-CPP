@@ -1,0 +1,2732 @@
+{
+  "codes-double": {
+    "params": {
+      "ka": 8,
+      "step": 1.521538461538461,
+      "max_m": 14,
+      "bits": 64,
+      "order": 19,
+      "points": 1008,
+      "cuda": 0,
+      "reduced_weights": 0,
+      "residual_s": 0.01153002597857267,
+      "residual_max": 1.531661759825908e-15,
+      "total_s": 0.04697781603317708
+    },
+    "sites": 42,
+    "total_sites": 42,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 32,
+        "relative": [
+          1.158179806974923e-15,
+          1.168177542117165e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 31,
+        "relative": [
+          8.297823844531604e-16,
+          1.304701641463805e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 31,
+        "relative": [
+          7.947484980093667e-16,
+          8.36130920429246e-16
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 32,
+        "relative": [
+          8.847440770588031e-16,
+          9.53348840415098e-16
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.181230575739287e-15,
+          1.531661759825908e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.411935108218276e-15,
+          1.215189339611539e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.104897906136233e-15,
+          1.213106634068681e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.327292127828609e-15,
+          1.238869933319582e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.123134160112932e-15,
+          1.091253722405827e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.081927808837481e-15,
+          9.321600802806638e-16
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.043086681241427e-15,
+          9.722539357424187e-16
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          9.348079517287022e-16,
+          9.236203567659026e-16
+        ]
+      }
+    ],
+    "max_relative": 1.531661759825908e-15
+  },
+  "codes-single": {
+    "params": {
+      "ka": 8,
+      "step": 1.521538461538461,
+      "max_m": 14,
+      "bits": 32,
+      "order": 19,
+      "points": 1008,
+      "cuda": 0,
+      "reduced_weights": 0,
+      "residual_s": 0.01192917197477072,
+      "residual_max": 5.257965499378405e-07,
+      "total_s": 0.04567365790717304
+    },
+    "sites": 42,
+    "total_sites": 42,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 32,
+        "relative": [
+          5.257965499378405e-07,
+          4.75486596924795e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 31,
+        "relative": [
+          3.598376605970732e-07,
+          4.373084017218001e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 31,
+        "relative": [
+          2.896162006812072e-07,
+          3.367135377608803e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 32,
+        "relative": [
+          3.301545242591089e-07,
+          3.40023577416377e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          4.614199513025532e-07,
+          4.739785810578343e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          4.239215381301554e-07,
+          4.21010727411658e-07
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          3.67231931901989e-07,
+          3.951764821013863e-07
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          4.63381096659382e-07,
+          4.212349519822913e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          4.355254080148276e-07,
+          4.549158984384677e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          5.148654975008129e-07,
+          3.773824995507766e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          3.753068819925555e-07,
+          4.160044232085644e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          3.436453759697049e-07,
+          3.469768834647765e-07
+        ]
+      }
+    ],
+    "max_relative": 5.257965499378405e-07
+  },
+  "cfast100": {
+    "params": {
+      "ka": 100,
+      "step": 2.3,
+      "max_m": 93,
+      "bits": 32,
+      "order": 148,
+      "points": 35856,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 150654720,
+      "schur": 1,
+      "schur_stream": 0,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.3248189460136928,
+      "residual_max": 1.503425402118613e-06,
+      "total_s": 6.897296386014204
+    },
+    "sites": 128,
+    "total_sites": 1494,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1589,
+        "relative": [
+          1.355845825940829e-06,
+          1.503425402118613e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1589,
+        "relative": [
+          1.346966617241536e-06,
+          1.388261091199877e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1589,
+        "relative": [
+          1.436430304611872e-06,
+          1.460678017142198e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1589,
+        "relative": [
+          1.376191266538873e-06,
+          1.282957903844848e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 3178,
+        "relative": [
+          1.378737254706599e-06,
+          1.340449505484537e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 3178,
+        "relative": [
+          1.337360314279256e-06,
+          1.365989931781696e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 3177,
+        "relative": [
+          1.362066888720134e-06,
+          1.392698417989813e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 3177,
+        "relative": [
+          1.446858355944885e-06,
+          1.328153008879827e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1616,
+        "relative": [
+          1.437075284986414e-06,
+          1.397456187709809e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1616,
+        "relative": [
+          1.339239496060735e-06,
+          1.398716398788563e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1616,
+        "relative": [
+          1.395288083019407e-06,
+          1.378360711056147e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1616,
+        "relative": [
+          1.405254419400574e-06,
+          1.429640426349684e-06
+        ]
+      }
+    ],
+    "max_relative": 1.503425402118613e-06
+  },
+  "cfast25": {
+    "params": {
+      "ka": 25,
+      "step": 1.822307692307692,
+      "max_m": 31,
+      "bits": 32,
+      "order": 47,
+      "points": 4560,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 6280304,
+      "schur": 1,
+      "schur_stream": 1,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.1273763189674355,
+      "residual_max": 1.178722509675287e-06,
+      "total_s": 3.079609906999394
+    },
+    "sites": 190,
+    "total_sites": 190,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 174,
+        "relative": [
+          9.502177558998002e-07,
+          8.257911570190533e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 173,
+        "relative": [
+          9.730337292316731e-07,
+          9.942558462235225e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 173,
+        "relative": [
+          1.083819785660563e-06,
+          9.931068750438057e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 174,
+        "relative": [
+          9.419347737790805e-07,
+          8.957996295715921e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.127574206382202e-06,
+          1.122636074238437e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.053981381089823e-06,
+          1.125868536029332e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.117448780298127e-06,
+          1.062397899571261e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.053408350361068e-06,
+          1.178722509675287e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          9.936218609748146e-07,
+          1.036345783498443e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          9.689048950665472e-07,
+          9.269954769327307e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          9.786401840221657e-07,
+          9.891078155464994e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          1.09414680212795e-06,
+          1.03009494273335e-06
+        ]
+      }
+    ],
+    "max_relative": 1.178722509675287e-06
+  },
+  "cfast25b": {
+    "params": {
+      "ka": 25,
+      "step": 1.822307692307692,
+      "max_m": 31,
+      "bits": 32,
+      "order": 47,
+      "points": 4560,
+      "cuda": 1,
+      "geometry_resident": 0,
+      "geometry_uploads": 96,
+      "geometry_transfer_bytes": 301965312,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 14616320,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.1201085899956524,
+      "residual_max": 1.257423073263089e-06,
+      "total_s": 3.233621613006108
+    },
+    "sites": 190,
+    "total_sites": 190,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 174,
+        "relative": [
+          1.010591099256923e-06,
+          9.279780289345843e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 173,
+        "relative": [
+          1.013558307118136e-06,
+          1.060877513784082e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 173,
+        "relative": [
+          1.167607574959212e-06,
+          1.14482510064669e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 174,
+        "relative": [
+          1.037427579038784e-06,
+          9.89041477727376e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.202378289395981e-06,
+          1.191318310146402e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.109011273860561e-06,
+          1.154935745003876e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.204955715468232e-06,
+          1.124085773683883e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.117685689584737e-06,
+          1.257423073263089e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          1.063368329117138e-06,
+          1.06487966222686e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          1.105206163699629e-06,
+          1.010647267285726e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          1.066839520082624e-06,
+          1.094792072593563e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          1.173924739855777e-06,
+          1.086933529309372e-06
+        ]
+      }
+    ],
+    "max_relative": 1.257423073263089e-06
+  },
+  "cfast7w": {
+    "params": {
+      "ka": 100,
+      "step": 2.3,
+      "max_m": 93,
+      "bits": 32,
+      "order": 148,
+      "points": 35856,
+      "cuda": 1,
+      "geometry_resident": 0,
+      "geometry_grouped": 1,
+      "gpu_weights": 0,
+      "direct_weights": 0,
+      "geometry_uploads": 96,
+      "geometry_transfer_bytes": 2530760448,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 517197288,
+      "lu_pinned_bytes": 33554432,
+      "lu_transfer_to_gpu_bytes": 19018548288,
+      "lu_transfer_from_gpu_bytes": 8104748720,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.3660126290051267,
+      "residual_max": 1.588203781883193e-06,
+      "total_s": 13.97064333799062
+    },
+    "sites": 128,
+    "total_sites": 1494,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1589,
+        "relative": [
+          1.387729119894547e-06,
+          1.588203781883193e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1589,
+        "relative": [
+          1.436279739408805e-06,
+          1.403701116339654e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1589,
+        "relative": [
+          1.429489629505305e-06,
+          1.482583305547263e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1589,
+        "relative": [
+          1.422766245719902e-06,
+          1.428145333682551e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 3178,
+        "relative": [
+          1.380399437436661e-06,
+          1.436062217368537e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 3178,
+        "relative": [
+          1.458580131149642e-06,
+          1.511698120050065e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 3177,
+        "relative": [
+          1.436562630465696e-06,
+          1.439305495676139e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 3177,
+        "relative": [
+          1.447335484459189e-06,
+          1.430777889890433e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1616,
+        "relative": [
+          1.567639576905271e-06,
+          1.47404597925367e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1616,
+        "relative": [
+          1.483794538127027e-06,
+          1.504020092202153e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1616,
+        "relative": [
+          1.483594913860339e-06,
+          1.39920355132896e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1616,
+        "relative": [
+          1.487982656215629e-06,
+          1.496896534686072e-06
+        ]
+      }
+    ],
+    "max_relative": 1.588203781883193e-06
+  },
+  "cfast7x": {
+    "params": {
+      "ka": 80,
+      "step": 2.3,
+      "max_m": 76,
+      "bits": 32,
+      "order": 119,
+      "points": 23448,
+      "cuda": 1,
+      "geometry_resident": 0,
+      "geometry_grouped": 1,
+      "gpu_weights": 0,
+      "direct_weights": 0,
+      "geometry_uploads": 96,
+      "geometry_transfer_bytes": 1265821056,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 394714536,
+      "lu_pinned_bytes": 33554432,
+      "lu_transfer_to_gpu_bytes": 8138033984,
+      "lu_transfer_from_gpu_bytes": 3467126272,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 1.328834260988515,
+      "residual_max": 1.618331705911289e-06,
+      "total_s": 8.532010067021474
+    },
+    "sites": 977,
+    "total_sites": 977,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1032,
+        "relative": [
+          1.515865873799121e-06,
+          1.49118066111817e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1031,
+        "relative": [
+          1.554379602223991e-06,
+          1.577033280752021e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1031,
+        "relative": [
+          1.574656788531778e-06,
+          1.512644301543875e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1032,
+        "relative": [
+          1.524208042828408e-06,
+          1.519966274744401e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.540650989250587e-06,
+          1.547601865298938e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.514996236159004e-06,
+          1.593719718651716e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.567430124694391e-06,
+          1.557229075896841e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.563268926786284e-06,
+          1.602780886489115e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.563887452869167e-06,
+          1.618331705911289e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.591255436566643e-06,
+          1.579049252466343e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.529627075520094e-06,
+          1.579637234007016e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.572154153812489e-06,
+          1.556252010143448e-06
+        ]
+      }
+    ],
+    "max_relative": 1.618331705911289e-06
+  },
+  "cfast7y": {
+    "params": {
+      "ka": 25,
+      "step": 1.822307692307692,
+      "max_m": 31,
+      "bits": 32,
+      "order": 47,
+      "points": 4560,
+      "cuda": 1,
+      "geometry_resident": 0,
+      "geometry_grouped": 1,
+      "gpu_weights": 0,
+      "direct_weights": 0,
+      "geometry_uploads": 96,
+      "geometry_transfer_bytes": 115782144,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 0,
+      "lu_pinned_bytes": 33554432,
+      "lu_transfer_to_gpu_bytes": 288240640,
+      "lu_transfer_from_gpu_bytes": 120597824,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.08371586300199851,
+      "residual_max": 1.179871209999589e-06,
+      "total_s": 2.520656580978539
+    },
+    "sites": 190,
+    "total_sites": 190,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 174,
+        "relative": [
+          1.02978683695776e-06,
+          9.21996067880772e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 173,
+        "relative": [
+          1.036999415867483e-06,
+          1.042818647584887e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 173,
+        "relative": [
+          1.178009184994711e-06,
+          1.134105694837692e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 174,
+        "relative": [
+          1.029629547243977e-06,
+          9.868380719018825e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.065044537853904e-06,
+          1.05433323026173e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          9.6800952533902e-07,
+          1.014406974705142e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.056258070729279e-06,
+          9.739307950960488e-07
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          9.95613305603097e-07,
+          1.100769416179429e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          1.038633156986849e-06,
+          1.062466214316919e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          1.089604119663355e-06,
+          1.015828268866048e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          1.067709629935699e-06,
+          1.109348065528105e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          1.179871209999589e-06,
+          1.119385135726102e-06
+        ]
+      }
+    ],
+    "max_relative": 1.179871209999589e-06
+  },
+  "cfast7z": {
+    "params": {
+      "ka": 8,
+      "step": 1.521538461538461,
+      "max_m": 14,
+      "bits": 64,
+      "order": 19,
+      "points": 1008,
+      "cuda": 1,
+      "geometry_resident": 0,
+      "geometry_grouped": 1,
+      "gpu_weights": 0,
+      "direct_weights": 0,
+      "geometry_uploads": 96,
+      "geometry_transfer_bytes": 37882368,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 1021904,
+      "lu_pinned_bytes": 33554432,
+      "lu_transfer_to_gpu_bytes": 26498304,
+      "lu_transfer_from_gpu_bytes": 10900672,
+      "paired_assembly": 0,
+      "mixed_assembly": 0,
+      "reduced_weights": 0,
+      "residual_s": 0.01564778905594721,
+      "residual_max": 4.99988609651791e-15,
+      "total_s": 2.624832921021152
+    },
+    "sites": 42,
+    "total_sites": 42,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 32,
+        "relative": [
+          4.06201260251699e-15,
+          4.374121148713317e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 31,
+        "relative": [
+          3.22943793397929e-15,
+          3.204012336260418e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 31,
+        "relative": [
+          3.589257374162471e-15,
+          4.467229198581855e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 32,
+        "relative": [
+          4.953094713850161e-15,
+          4.99988609651791e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.831966842360633e-15,
+          1.723614382945283e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.767080975585387e-15,
+          1.492900259727684e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.423522401701569e-15,
+          1.545210703843727e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.564643678885488e-15,
+          1.532002409958844e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.259669533012836e-15,
+          1.45473518690379e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.437071138176984e-15,
+          1.4113059154109e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.200980225360344e-15,
+          1.065090204502643e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.258109741523696e-15,
+          1.188539450609564e-15
+        ]
+      }
+    ],
+    "max_relative": 4.99988609651791e-15
+  },
+  "cfast8": {
+    "params": {
+      "ka": 8,
+      "step": 1.521538461538461,
+      "max_m": 14,
+      "bits": 32,
+      "order": 19,
+      "points": 1008,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 1112592,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "paired_assembly": 1,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.01333918201271445,
+      "residual_max": 1.056231431665226e-06,
+      "total_s": 1.477431045961566
+    },
+    "sites": 42,
+    "total_sites": 42,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 32,
+        "relative": [
+          8.565978701263411e-07,
+          7.470161192870386e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 31,
+        "relative": [
+          6.914987803893282e-07,
+          6.271554061782203e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 31,
+        "relative": [
+          5.843406469775e-07,
+          5.563249180982815e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 32,
+        "relative": [
+          4.830366158870435e-07,
+          4.708506840875438e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.056231431665226e-06,
+          1.024569101300912e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          9.261062623576648e-07,
+          9.367625047288924e-07
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          7.163060098496134e-07,
+          7.980831734698303e-07
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          8.208771040609168e-07,
+          8.236087374277214e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          7.784778934480332e-07,
+          8.934591304926813e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          7.231239068273169e-07,
+          6.322754296542092e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          5.684854101575346e-07,
+          6.291171974865801e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          6.519623242082711e-07,
+          5.943052607501491e-07
+        ]
+      }
+    ],
+    "max_relative": 1.056231431665226e-06
+  },
+  "cfast80": {
+    "params": {
+      "ka": 80,
+      "step": 2.3,
+      "max_m": 76,
+      "bits": 32,
+      "order": 119,
+      "points": 23448,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 74197552,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "paired_assembly": 1,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 1.293776338978205,
+      "residual_max": 1.578732343934997e-06,
+      "total_s": 4.139385935035534
+    },
+    "sites": 977,
+    "total_sites": 977,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1032,
+        "relative": [
+          1.439334504388899e-06,
+          1.433095405914363e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1031,
+        "relative": [
+          1.470596742666378e-06,
+          1.434090984110698e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1031,
+        "relative": [
+          1.464854803251863e-06,
+          1.454001775701893e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1032,
+        "relative": [
+          1.430026511249781e-06,
+          1.46645851453379e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.514901249173627e-06,
+          1.527062994107603e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.471207109683817e-06,
+          1.540723497412541e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.547671263955299e-06,
+          1.578732343934997e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.54785690213866e-06,
+          1.573221126228255e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.453623195883821e-06,
+          1.54597616802727e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.503881343551737e-06,
+          1.481829009475165e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.495488843111227e-06,
+          1.501122073575444e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.48606093857177e-06,
+          1.492450161636121e-06
+        ]
+      }
+    ],
+    "max_relative": 1.578732343934997e-06
+  },
+  "cfast80b": {
+    "params": {
+      "ka": 80,
+      "step": 2.3,
+      "max_m": 76,
+      "bits": 32,
+      "order": 119,
+      "points": 23448,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 74197552,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 0,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.1590982140041888,
+      "residual_max": 1.647473639468633e-06,
+      "total_s": 6.052873505977914
+    },
+    "sites": 128,
+    "total_sites": 977,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1032,
+        "relative": [
+          1.584544751569597e-06,
+          1.562476052800334e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1031,
+        "relative": [
+          1.582661328182975e-06,
+          1.590713714608532e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1031,
+        "relative": [
+          1.582995170826789e-06,
+          1.554803663716161e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1032,
+        "relative": [
+          1.511327599095033e-06,
+          1.517733046282365e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.51574514303467e-06,
+          1.544162447524318e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.480833539977847e-06,
+          1.623112387221601e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.529252803957848e-06,
+          1.497202945121032e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.630844137876227e-06,
+          1.559826693362742e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.558429439479528e-06,
+          1.577443827251173e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.647473639468633e-06,
+          1.521174372011436e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.572761183718262e-06,
+          1.509416718240026e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.550902984602112e-06,
+          1.588941176755486e-06
+        ]
+      }
+    ],
+    "max_relative": 1.647473639468633e-06
+  },
+  "cfast8a": {
+    "params": {
+      "ka": 8,
+      "step": 1.521538461538461,
+      "max_m": 14,
+      "bits": 64,
+      "order": 19,
+      "points": 1008,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_grouped": 0,
+      "gpu_weights": 1,
+      "direct_weights": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 68880,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "lu_pinned_bytes": 0,
+      "lu_transfer_to_gpu_bytes": 0,
+      "lu_transfer_from_gpu_bytes": 0,
+      "paired_assembly": 0,
+      "mixed_assembly": 0,
+      "reduced_weights": 0,
+      "residual_s": 0.00914566102437675,
+      "residual_max": 5.053878918882254e-15,
+      "total_s": 2.566077616997063
+    },
+    "sites": 42,
+    "total_sites": 42,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 32,
+        "relative": [
+          4.234332356450797e-15,
+          4.476406663047088e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 31,
+        "relative": [
+          3.448122519273652e-15,
+          3.423363067585382e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 31,
+        "relative": [
+          3.625309754784218e-15,
+          4.501155930898476e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 32,
+        "relative": [
+          5.053878918882254e-15,
+          5.04339151251091e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          2.444820585267093e-15,
+          2.390024509147228e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          2.300557886718627e-15,
+          1.996056961974606e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.876449448983883e-15,
+          2.249589625210995e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          2.21424710184413e-15,
+          2.03358465225565e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.690498783115791e-15,
+          1.771390257675717e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.760763792634965e-15,
+          1.476376123316924e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.230536981215624e-15,
+          1.353349610037915e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.420110215172477e-15,
+          1.512617266894808e-15
+        ]
+      }
+    ],
+    "max_relative": 5.053878918882254e-15
+  },
+  "cfast8b": {
+    "params": {
+      "ka": 25,
+      "step": 1.822307692307692,
+      "max_m": 31,
+      "bits": 32,
+      "order": 47,
+      "points": 4560,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_grouped": 0,
+      "gpu_weights": 1,
+      "direct_weights": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 311600,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "lu_pinned_bytes": 0,
+      "lu_transfer_to_gpu_bytes": 0,
+      "lu_transfer_from_gpu_bytes": 0,
+      "paired_assembly": 1,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.05937815399374813,
+      "residual_max": 1.195232482973561e-06,
+      "total_s": 1.096115810039919
+    },
+    "sites": 190,
+    "total_sites": 190,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 174,
+        "relative": [
+          9.502177558998002e-07,
+          8.257911570190533e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 173,
+        "relative": [
+          9.730337292316731e-07,
+          9.942558462235225e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 173,
+        "relative": [
+          1.083819785660563e-06,
+          9.931068750438057e-07
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 174,
+        "relative": [
+          9.419347737790805e-07,
+          8.957996295715921e-07
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.195232482973561e-06,
+          1.166256448931658e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 347,
+        "relative": [
+          1.149131458085954e-06,
+          1.164372887477075e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.179525101698258e-06,
+          1.081235843794219e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 330,
+        "relative": [
+          1.091192781329562e-06,
+          1.179063687685423e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          9.936218609748146e-07,
+          1.036345783498443e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          9.689048950665472e-07,
+          9.269954769327307e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 165,
+        "relative": [
+          9.786401840221657e-07,
+          9.891078155464994e-07
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 165,
+        "relative": [
+          1.09414680212795e-06,
+          1.03009494273335e-06
+        ]
+      }
+    ],
+    "max_relative": 1.195232482973561e-06
+  },
+  "cfast8c": {
+    "params": {
+      "ka": 80,
+      "step": 2.3,
+      "max_m": 76,
+      "bits": 32,
+      "order": 119,
+      "points": 23448,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_grouped": 0,
+      "gpu_weights": 1,
+      "direct_weights": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 1602280,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 0,
+      "block_spill_bytes": 0,
+      "lu_pinned_bytes": 0,
+      "lu_transfer_to_gpu_bytes": 0,
+      "lu_transfer_from_gpu_bytes": 0,
+      "paired_assembly": 1,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 1.30877199198585,
+      "residual_max": 1.486039146237679e-06,
+      "total_s": 4.342815794982016
+    },
+    "sites": 977,
+    "total_sites": 977,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1032,
+        "relative": [
+          1.411712149481933e-06,
+          1.378530360959028e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1031,
+        "relative": [
+          1.428953472936005e-06,
+          1.439984274345982e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1031,
+        "relative": [
+          1.411081856156991e-06,
+          1.447594419158253e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1032,
+        "relative": [
+          1.416960581955239e-06,
+          1.368661387498727e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.301479053273105e-06,
+          1.314043597599614e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2063,
+        "relative": [
+          1.287718302627701e-06,
+          1.304736189623666e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.301123287122817e-06,
+          1.314472614037661e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 2106,
+        "relative": [
+          1.270673655161526e-06,
+          1.298881190377303e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.415543415856606e-06,
+          1.453956693318999e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.486039146237679e-06,
+          1.460891469558348e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1053,
+        "relative": [
+          1.432993692640651e-06,
+          1.431698688279954e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1053,
+        "relative": [
+          1.432801400682123e-06,
+          1.446881378329108e-06
+        ]
+      }
+    ],
+    "max_relative": 1.486039146237679e-06
+  },
+  "cfast8d": {
+    "params": {
+      "ka": 100,
+      "step": 2.3,
+      "max_m": 93,
+      "bits": 32,
+      "order": 148,
+      "points": 35856,
+      "cuda": 1,
+      "geometry_resident": 0,
+      "geometry_grouped": 1,
+      "gpu_weights": 1,
+      "direct_weights": 0,
+      "geometry_uploads": 96,
+      "geometry_transfer_bytes": 2530760448,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 517197288,
+      "lu_pinned_bytes": 33554432,
+      "lu_transfer_to_gpu_bytes": 19018548288,
+      "lu_transfer_from_gpu_bytes": 8104748720,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.3881538309506141,
+      "residual_max": 1.577279135440318e-06,
+      "total_s": 16.17820970801404
+    },
+    "sites": 128,
+    "total_sites": 1494,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1589,
+        "relative": [
+          1.400814566316231e-06,
+          1.577279135440318e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1589,
+        "relative": [
+          1.407157386875505e-06,
+          1.379795311191129e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1589,
+        "relative": [
+          1.478525201447416e-06,
+          1.51075711779613e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1589,
+        "relative": [
+          1.438477904342935e-06,
+          1.40944679401231e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 3178,
+        "relative": [
+          1.419376833386065e-06,
+          1.416419964107684e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 3178,
+        "relative": [
+          1.419770058018173e-06,
+          1.458479144940983e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 3177,
+        "relative": [
+          1.413802882318252e-06,
+          1.441615149494198e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 3177,
+        "relative": [
+          1.472075931985161e-06,
+          1.428501816819018e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 1616,
+        "relative": [
+          1.576052602776964e-06,
+          1.455843375475916e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 1616,
+        "relative": [
+          1.438131323904919e-06,
+          1.504112635793876e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 1616,
+        "relative": [
+          1.500249999743177e-06,
+          1.414486060943221e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 1616,
+        "relative": [
+          1.495103328491837e-06,
+          1.472765447107622e-06
+        ]
+      }
+    ],
+    "max_relative": 1.577279135440318e-06
+  },
+  "cfast8z": {
+    "params": {
+      "ka": 8,
+      "step": 1.521538461538461,
+      "max_m": 14,
+      "bits": 64,
+      "order": 19,
+      "points": 1008,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 2156304,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 1021904,
+      "paired_assembly": 0,
+      "mixed_assembly": 0,
+      "reduced_weights": 0,
+      "residual_s": 0.007243777043186128,
+      "residual_max": 4.99988609651791e-15,
+      "total_s": 1.943493305006996
+    },
+    "sites": 42,
+    "total_sites": 42,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 32,
+        "relative": [
+          4.06201260251699e-15,
+          4.374121148713317e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 31,
+        "relative": [
+          3.22943793397929e-15,
+          3.204012336260418e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 31,
+        "relative": [
+          3.589257374162471e-15,
+          4.467229198581855e-15
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 32,
+        "relative": [
+          4.953094713850161e-15,
+          4.99988609651791e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.831966842360633e-15,
+          1.723614382945283e-15
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 63,
+        "relative": [
+          1.767080975585387e-15,
+          1.492900259727684e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.423522401701569e-15,
+          1.545210703843727e-15
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 62,
+        "relative": [
+          1.564643678885488e-15,
+          1.532002409958844e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.259669533012836e-15,
+          1.45473518690379e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.437071138176984e-15,
+          1.4113059154109e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 28,
+        "relative": [
+          1.200980225360344e-15,
+          1.065090204502643e-15
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 28,
+        "relative": [
+          1.258109741523696e-15,
+          1.188539450609564e-15
+        ]
+      }
+    ],
+    "max_relative": 4.99988609651791e-15
+  },
+  "scale_block_k250": {
+    "params": {
+      "ka": 250,
+      "step": 2.3,
+      "max_m": 221,
+      "bits": 32,
+      "order": 366,
+      "points": 201816,
+      "cuda": 1,
+      "geometry_resident": 1,
+      "geometry_uploads": 1,
+      "geometry_transfer_bytes": 3134220744,
+      "schur": 0,
+      "schur_stream": 0,
+      "block_lu": 1,
+      "block_spill_bytes": 0,
+      "paired_assembly": 0,
+      "mixed_assembly": 1,
+      "reduced_weights": 1,
+      "residual_s": 0.8718116930103861,
+      "residual_max": 1.986945863652177e-06,
+      "total_s": 3253.435438427958
+    },
+    "sites": 64,
+    "total_sites": 8409,
+    "codes": 2,
+    "systems": [
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 9399,
+        "relative": [
+          1.783728591512834e-06,
+          1.809942718901247e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 9399,
+        "relative": [
+          1.848034384023222e-06,
+          1.834459528147133e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 9399,
+        "relative": [
+          1.986945863652177e-06,
+          1.777006854696377e-06
+        ]
+      },
+      {
+        "sector": 0,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 9399,
+        "relative": [
+          1.954655129145722e-06,
+          1.781119025024485e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 18944,
+        "relative": [
+          1.887088610236971e-06,
+          1.724892783938326e-06
+        ]
+      },
+      {
+        "sector": 1,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 18944,
+        "relative": [
+          1.921355073347002e-06,
+          1.751714665863406e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 0,
+        "mirror": 0,
+        "modes": 18944,
+        "relative": [
+          1.882435835100022e-06,
+          1.711660388841882e-06
+        ]
+      },
+      {
+        "sector": 2,
+        "parity": 1,
+        "mirror": 0,
+        "modes": 18944,
+        "relative": [
+          1.81724684134128e-06,
+          1.765903147144188e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": 1,
+        "modes": 9472,
+        "relative": [
+          1.885833365620912e-06,
+          1.914656169785744e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 0,
+        "mirror": -1,
+        "modes": 9472,
+        "relative": [
+          1.778724856441179e-06,
+          1.733782689206223e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": 1,
+        "modes": 9472,
+        "relative": [
+          1.845890815772253e-06,
+          1.876594663822641e-06
+        ]
+      },
+      {
+        "sector": 3,
+        "parity": 1,
+        "mirror": -1,
+        "modes": 9472,
+        "relative": [
+          1.935146352906827e-06,
+          1.686348699552544e-06
+        ]
+      }
+    ],
+    "max_relative": 1.986945863652177e-06
+  }
+}

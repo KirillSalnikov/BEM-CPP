@@ -1,0 +1,176 @@
+"""Independent field, SO(3), flux and accuracy checks on a general boundary."""
+
+from pathlib import Path
+import tempfile
+
+import numpy as np
+import pytest
+from scipy.special import roots_legendre
+
+from scripts import direct, facets, mesh, project
+from scripts.direct_so3 import mueller
+from scripts.validate_shapes import check_sphere
+
+
+@pytest.fixture
+def tmp_path():
+    with tempfile.TemporaryDirectory(prefix="bem-shape-test-") as work:
+        yield Path(work)
+
+
+def particle(folder, x=0.83):
+    f = folder / "irregular.obj"
+    f.write_text("""v 0 0 0
+v 1.3 0 0
+v 0.17 1.14 0
+v 0.04 0.2 1.41
+f 1 3 2
+f 1 2 4
+f 2 3 4
+f 3 1 4
+""")
+    return mesh.load_mesh(f, x)
+
+
+def relative(a, b):
+    return float(np.max(abs(a - b) / b[:, :1, :1]))
+
+
+@pytest.mark.parametrize("settings", [dict(degree=2), dict(density=1.5, padding=2.5)])
+def test_full_angular_average_chiral_body(tmp_path, settings):
+    shape = particle(tmp_path)
+    common = dict(
+        index=1.465,
+        loss=0.018,
+        threads=2,
+        bits=64,
+        check=-1,
+        theta=[0.0, 15.0, 74.0, 90.0, 121.0, 171.0, 180.0],
+        scratch=tmp_path,
+        **settings,
+    )
+    analytic = facets.solve(shape, order=13, **common)
+    direct = facets.solve(shape, task="numeric-average", euler=(26, 14, 25), **common)
+    assert analytic.report["residual_max"] < 1.0e-12
+    assert direct.report["residual_max"] < 1.0e-12
+    assert np.max(abs(analytic.matrix[:, 1, 0] - analytic.matrix[:, 0, 1])) > 1.0e-12
+    assert np.max(abs(analytic.matrix[:, 3, 2] + analytic.matrix[:, 2, 3])) > 1.0e-12
+    assert relative(analytic.matrix, direct.matrix) < 1.0e-8
+    assert np.max(abs(analytic.matrix[:, 0, 3])) > 1.0e-12
+    assert not list(tmp_path.glob("bem-*"))
+
+
+def test_raw_projection_irradiance_and_reciprocity(tmp_path):
+    shape = particle(tmp_path, 1.3)
+    x, w = roots_legendre(17)
+    grid = np.rad2deg(np.arccos(x))
+    settings = dict(index=1.48, loss=0.02, threads=2, bits=64, density=1.6, padding=2.5, quad=7)
+    result = facets.solve(shape, theta=grid, order=14, save_t=tmp_path / "tmatrix.bin", **settings)
+    result.report.update(ka=1.3)
+    facets.save(result, tmp_path)
+    assert 2 * np.pi * np.dot(w, result.matrix[:, 0, 0]) == pytest.approx(
+        result.report["csca"], rel=3e-12
+    )
+    assert result.report["cext"] > result.report["csca"] > 0
+    assert result.report["reciprocity"] < 0.035
+    q = 2 * 14 * 16
+    t = np.fromfile(tmp_path / "tmatrix.bin", "<c16").reshape(q, q).T
+    az = np.array([m for l in range(1, 15) for m in range(-l, l + 1) for _ in range(2)])
+    ids = np.arange(q) - 4 * az
+    phases = 1 - 2 * (az % 2)
+    adj = t.T[np.ix_(ids, ids)] * phases[None] * phases[:, None]
+    defect = np.linalg.norm(adj - t) / np.linalg.norm(t)
+    assert defect == pytest.approx(result.report["reciprocity"], rel=1e-12)
+    for inc in ((0.0, 10.0, 20.0), (67.0, 140.0, 30.0), (180.0, 40.0, 35.0)):
+        a = project.evaluate(tmp_path, inc, grid)
+        b = facets.solve(shape, theta=grid, task="fixed", incident=inc, **settings)
+        np.testing.assert_allclose(mueller(b.jones), b.matrix, rtol=1.0e-12, atol=2.0e-18)
+        assert np.linalg.norm(a.jones - b.jones) / np.linalg.norm(b.jones) < 1.0e-9
+
+
+def test_column_cross_formulation():
+    # Identical flat facets, unrelated near-integration maps and no group
+    # reduction on the triangular side. Compare the complex phases as well.
+    x = 1.4
+    m = mesh.load_mesh("sciice-column", x)
+    args = dict(theta=[0, 25, 60, 90, 120, 165, 180], incident=(54, 13, 23), threads=2, bits=64)
+    ref = direct.column(x, settings=dict(step=0.48), **args)
+    result = facets.solve(m, task="fixed", density=1.5, padding=2.0, quad=7, reach=2.5, **args)
+    assert np.linalg.norm(ref.jones - result.jones) / np.linalg.norm(ref.jones) < 1.5e-3
+
+
+def test_mie_sphere_refinement():
+    base = check_sphere(ref=0, bits=64, threads=2, check=-1)
+    fine = check_sphere(ref=1, bits=64, threads=2, check=-1)
+    assert fine.report["mie"]["max_percent"] < 1.0 < base.report["mie"]["max_percent"]
+    assert abs(fine.report["mie"]["csca_percent"]) < 0.3
+    assert abs(fine.report["mie"]["cext_percent"]) < 0.7
+    assert fine.report["residual_max"] < 1.0e-11
+
+
+def test_constant_medium(tmp_path):
+    m = particle(tmp_path)
+    for task in ("analytic-average", "numeric-average", "fixed"):
+        result = facets.solve(m, index=1.0, task=task, theta=[0.0, 35.0, 180.0])
+        assert result.report["no_contrast"]
+        assert not result.matrix.any()
+        assert "ldr" not in result.report
+
+
+def test_resource_guard_and_cleanup(tmp_path, monkeypatch):
+    m = particle(tmp_path)
+    with pytest.raises(MemoryError):
+        facets.solve(m, memory_gib=1.0e-6, scratch=tmp_path)
+    assert not list(tmp_path.glob("bem-facets-*"))
+
+    def fail(work, *_):
+        assert (work / "t.bin").is_file()
+        raise RuntimeError("forced averaging failure")
+
+    monkeypatch.setattr(facets, "angular", fail)
+    with pytest.raises(RuntimeError, match="forced"):
+        facets.solve(m, scratch=tmp_path)
+    assert not list(tmp_path.glob("bem-facets-*"))
+    assert not list(tmp_path.rglob("*.bin"))
+
+
+def test_repeated_surfaces_in_one_context(tmp_path):
+    opts = dict(
+        density=0.65,
+        padding=1.1,
+        quad=5,
+        loss=0.002,
+        theta=[0, 5, 62, 138, 180],
+        scratch=tmp_path,
+        check=-1,
+    )
+    with facets.Session(threads=2) as session:
+        p = session.process.pid
+        for shape, x, bits in (("prism", 1.3, 64), ("sphere", 1.1, 32), ("prism", 0.75, 32)):
+            model = mesh.load_mesh(shape, x)
+            series = session.solve(model, bits=bits, **opts)
+            single = facets.solve(model, bits=bits, threads=2, **opts)
+            assert session.process.pid == p
+            assert np.max(abs(series.matrix - single.matrix) / single.matrix[:, :1, :1]) < 2.0e-6
+            assert series.report["residual_mode"] == "full"
+            assert not list(tmp_path.iterdir())
+        with pytest.raises(ValueError):
+            facets.solve(model, threads=1, session=session)
+    assert session.process is None
+    with pytest.raises(RuntimeError):
+        session.solve(model, **opts)
+    assert not list(tmp_path.iterdir())
+
+
+def test_meridian_matches_nonuniform_detector_angles():
+    rng = np.random.default_rng(202612)
+    for L, inc in [(19, (52, 35, 22)), (33, (0, 270, 5)), (72, (90, 180, 0))]:
+        harmonic = project.Harmonics(L)
+        beam = project.frame(inc)
+        theta = np.sort(np.r_[0.0, rng.uniform(0.0, 180.0, 250), 90.0, 180.0])
+        shape = 2 * L * (L + 2), 2
+        u = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+        a, n = project.meridian(harmonic, *beam, theta, u, 2)
+        b, m = project.meridian(harmonic, *beam, theta, u, 2, True)
+        assert n == 2 * L + 1 and m == len(theta)
+        assert np.linalg.norm(a - b) < 5.0e-12 * np.linalg.norm(b)
