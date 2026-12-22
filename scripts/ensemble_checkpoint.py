@@ -46,10 +46,20 @@ def locked(folder, resume):
 def manifest(args, cases, version):
     """Bind the normalized geometry, original files, angular grid, inputs and binaries."""
     binary = "facets_cuda" if args.device == "cuda" else "facets"
-    files = [f"build/{binary}", "build/compact_so3", "scripts/facets.py", "scripts/ensemble.py"]
+    files = [f"build/{binary}", "scripts/facets.py", "scripts/ensemble.py"]
+    if args.rqmc:
+        import scipy
+
+        files.extend(["scripts/orientation.py", "scripts/quadrature.py", "scripts/bem_cli.py"])
+    else:
+        files.append("build/compact_so3")
     shapes = []
     for i, body, options in cases:
         settings = {k: v for k, v in options.items() if k not in ("theta", "incident", "euler")}
+        if args.rqmc:
+            settings["radiation_angles"] = hashlib.sha256(
+                np.ascontiguousarray(options["theta"], dtype="<f8").tobytes()
+            ).hexdigest()
         corners = np.ascontiguousarray(body.corners, dtype="<f8")
         shapes.append(
             dict(
@@ -69,6 +79,8 @@ def manifest(args, cases, version):
         theta_deg=args.theta.tolist(),
         particles=shapes,
     )
+    if args.rqmc:
+        info.update(numpy=np.__version__, scipy=scipy.__version__, direct_angles=args.direct_angles)
     return json.dumps(info, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
 
 
@@ -109,7 +121,15 @@ class Checkpoint:
                 raise ValueError(f"не совпала контрольная сумма частицы {folder}")
             record = json.loads((folder / "summary.json").read_text())
             with np.load(folder / "mueller.npz", allow_pickle=False) as data:
-                yield i, facets.Result(record, data["theta_deg"], data["mueller_um2_per_sr"])
+                extra = None
+                if "rqmc" in record:
+                    extra = dict(replica_means_um2_per_sr=data["replica_means_um2_per_sr"])
+                yield (
+                    i,
+                    facets.Result(
+                        record, data["theta_deg"], data["mueller_um2_per_sr"], orientation=extra
+                    ),
+                )
 
     def commit(self, i, result):
         target = self.base / f"{i:05d}"

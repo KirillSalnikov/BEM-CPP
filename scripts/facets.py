@@ -481,6 +481,7 @@ def solve(
     gmres_restart=96,
     gmres_limit=1536,
     gmres_rtol=3.0e-6,
+    gmres_window_mib=None,
     verify_gpu=False,
     save_t=None,
     scratch=None,
@@ -549,6 +550,10 @@ def solve(
         q = 2 * len(rays)
     faces = len(mesh.triangles)
     corners = mesh.corners
+    if gmres_window_mib is not None and (
+        not krylov or type(gmres_window_mib) is not int or not 1 <= gmres_window_mib <= 8192
+    ):
+        raise ValueError("--gmres-window-mib needs --krylov and an integer in 1..8192")
     if krylov:
         if (
             (rqmc is None and (task != "fixed" or q != 2))
@@ -690,12 +695,23 @@ def solve(
     )
     stream_rows = None
     if krylov:
-        from .krylov import memory
+        from .krylov import host_memory, memory
 
-        resources.update(memory(corners, layout, edge, reach, gmres_restart, parents))
         resources["gpu_array_budget_gib"] = gpu_arrays_gib or 12.0
+        resources.update(
+            memory(
+                corners,
+                layout,
+                edge,
+                reach,
+                gmres_restart,
+                parents,
+                budget=resources["gpu_array_budget_gib"],
+                window_mib=gmres_window_mib,
+            )
+        )
         resources["dense_equivalent_gib"] = resources.pop("matrix_gib")
-        resources["approx_ram_gib"] += (npnt * 1024 + (256 << 20)) / GIB
+        resources["approx_ram_gib"] = host_memory(resources, faces, q, check)
         if resources["gpu_array_gib"] > resources["gpu_array_budget_gib"] and not plan:
             raise MemoryError(f"GMRES needs about {resources['gpu_array_gib']:.2f} GiB GPU arrays")
     elif stream_lu:
@@ -766,6 +782,8 @@ def solve(
         report.update(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol
         )
+        if gmres_window_mib is not None:
+            report["gmres_window_mib"] = gmres_window_mib
     if density is not None:
         report.update(
             method="patches",
@@ -830,6 +848,8 @@ def solve(
                 + "\n",
                 encoding="ascii",
             )
+            if gmres_window_mib is not None:
+                (work / "gmres_window").write_text(f"{gmres_window_mib}\n", encoding="ascii")
         if stream_rows:
             (work / "stream_lu").write_text(f"{stream_rows} {stream_bits or 32}\n", encoding="ascii")
         if tensor_lu:
@@ -878,6 +898,15 @@ def solve(
             report.update(json.loads((work / "solver.json").read_text()))
             if krylov and "gmres_planar_pairs" not in report:
                 raise RuntimeError("rebuild facets_cuda to enable --krylov")
+            if gmres_window_mib is not None and (
+                report.get("gmres_windows") != resources["gmres_windows"]
+                or report.get("gmres_host_bytes") != round(resources["gmres_host_near_gib"] * GIB)
+                or report.get("gmres_window_bytes") != round(resources["gmres_window_gib"] * GIB)
+                or report.get("gmres_storage_bytes") != round(resources["gmres_near_gib"] * GIB)
+                or report.get("gmres_upload_bytes")
+                != report["gmres_applications"] * report["gmres_host_bytes"]
+            ):
+                raise RuntimeError("inconsistent GMRES storage plan, check the facets_cuda build")
             if stream_lu and (
                 report.get("stream_blocks") != resources["stream_blocks"]
                 or report.get("stream_upper_bytes") != round(resources["stream_upper_gib"] * GIB)
@@ -949,6 +978,21 @@ def save(result, folder, *, csv=True):
                 comments="",
             )
             (folder / "mueller.csv.tmp").replace(folder / "mueller.csv")
+            if result.orientation is not None:
+                uncertainty = result.orientation
+                names = ["theta_deg"]
+                arrays = [result.theta]
+                for key in ("standard_error", "halfwidth95"):
+                    names.extend(f"{label}_{key}_um2_per_sr" for label in ELEMENTS16)
+                    arrays.append(uncertainty[f"{key}_um2_per_sr"].reshape(-1, 16))
+                np.savetxt(
+                    folder / "orientation_error.csv.tmp",
+                    np.column_stack(arrays),
+                    delimiter=",",
+                    header=",".join(names),
+                    comments="",
+                )
+                (folder / "orientation_error.csv.tmp").replace(folder / "orientation_error.csv")
     (folder / "summary.json.tmp").write_text(
         json.dumps(result.report, indent=2, allow_nan=False) + "\n"
     )

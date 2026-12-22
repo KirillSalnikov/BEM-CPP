@@ -21,13 +21,14 @@ void unpack_rows(const unsigned char*,C*,int);
 struct KrylovOptions {
     int restart=0,limit=0;
     double tolerance=0.;
-    size_t budget=0;
+    size_t budget=0,window=0;
     std::vector<int> parent;
 };
 struct KrylovStats {
     int iterations=0,applications=0,cycles=0;
     double residual=0.,assembly=0.,apply=0.;
     size_t peak=0,storage=0,near=0,planar=0;
+    size_t host=0,window=0,windows=0,uploaded=0;
     bool fast=false;
 };
 // One pair of polarizations at a time, reusing the corrected operator.

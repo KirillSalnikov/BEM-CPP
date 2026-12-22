@@ -16,21 +16,39 @@ import numpy as np
 from . import facets
 
 
+def _task(kw):
+    return "numeric-average" if kw.get("rqmc") is not None else "analytic-average"
+
+
 def plan(cases, *, device="cpu", threads=1, angular_threads=0, memory_gib=None):
     if not cases or not 1 <= threads <= 1024 or not 0 <= angular_threads <= 1024:
         raise ValueError("need a nonempty ensemble and valid thread counts")
     reserved = {"device", "threads", "scratch", "save_t", "plan", "task", "session", "memory_gib"}
     rows = []
     peak = disk = previous = previous_t = 0.0
+    quadrature = None
     for key, mesh, kw in cases:
         if reserved.intersection(kw):
             raise ValueError(f"put batch controls outside the case {key}")
+        rule = tuple(kw.get("rqmc") or ())
+        if quadrature is not None and rule != quadrature:
+            raise ValueError("inconsistent ensemble quadrature")
+        quadrature = rule
+        if rule and angular_threads:
+            raise ValueError("SO(3) threads require an analytic ensemble")
         r = facets.solve(
-            mesh, **kw, device=device, threads=threads, memory_gib=memory_gib, plan=True
+            mesh, **kw, task=_task(kw), device=device, threads=threads, memory_gib=memory_gib, plan=True
         ).report
         mem = r["resources"]
         ram = mem["approx_ram_gib"]
         size = mem["temporary_t_gib"]
+        if rule:
+            # Keep one accumulator over shapes and allow the previous
+            # result to stay live as the worker starts the next shape.
+            ram += (
+                128 * (kw.get("output_count") or r["theta_count"]) * (2 * rule[0] + 4) + 24 * r["rays"]
+            ) / facets.GIB
+            disk = max(disk, mem["temporary_rqmc_gib"])
         if angular_threads:
             # At most two T files and one SO(3) reduction are live at once.
             ram += previous
@@ -51,14 +69,17 @@ def plan(cases, *, device="cpu", threads=1, angular_threads=0, memory_gib=None):
                 host_budget_gib=r["host_budget_gib"],
             )
         )
-    return dict(
+    stats = dict(
         members=len(cases),
         approx_ram_gib=peak,
-        temporary_t_gib=disk,
+        temporary_t_gib=0.0 if quadrature else disk,
         gpu_array_gib=max(x["resources"].get("gpu_array_gib", 0.0) for x in rows),
         supported=all(x["supported"] for x in rows),
         cases=rows,
     )
+    if quadrature:
+        stats.update(temporary_rqmc_gib=disk)
+    return stats
 
 
 def finish(result, folder, threads, resources):
@@ -118,7 +139,9 @@ def iter_results(cases, *, device="cpu", threads=1, angular_threads=0, scratch=N
     with facets.Session(device, threads) as worker:
         if not angular_threads:
             for key, mesh, kw in cases:
-                result = worker.solve(mesh, **kw, scratch=scratch, memory_gib=memory_gib)
+                result = worker.solve(
+                    mesh, **kw, task=_task(kw), scratch=scratch, memory_gib=memory_gib
+                )
                 result.report["overlapped"] = False
                 yield key, result
             return

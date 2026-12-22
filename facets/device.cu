@@ -3,6 +3,7 @@
 // kernel differences, integrations and transfers use FP64 on the device.
 #include "device.hpp"
 #include "../surface/cuda.hpp"
+#include <memory>
 
 namespace prism::facets {
 namespace mapped {

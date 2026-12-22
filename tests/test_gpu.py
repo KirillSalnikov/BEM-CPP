@@ -573,3 +573,54 @@ def test_randomized_matrix_free(tmp_path, rolls):
             gap = np.max(abs(exact.orientation[key] - other.orientation[key]) / exact.matrix[:, :1, :1])
             assert gap < 2.0e-4
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("extra,sampled", [(1.0, False), (1.7, True), (24.0, False)])
+def test_gmres_host_bands(tmp_path, extra, sampled):
+    """Streaming whole corrected targets must preserve the discrete surface operator."""
+    from scripts import facets, mesh
+
+    shape = mesh.load_mesh("sphere", 5.7, ref=0)
+    opts = dict(
+        task="numeric-average" if sampled else "fixed",
+        index=1.465,
+        loss=0.009653489,
+        density=0.58,
+        reach=2.7,
+        quad=6,
+        check=32,
+        max_patch_edge=4.0,
+        krylov=True,
+        gmres_restart=24,
+        theta=[0.0, 25.0, 71.0, 177.0, 180.0],
+        scratch=tmp_path,
+    )
+    if sampled:
+        opts.update(rqmc=(4, 1, 6), seed=773)
+    with facets.Session(device="cuda", threads=2) as session:
+        full = session.solve(shape, **opts)
+        budget = full.report["resources"]["gmres_fixed_gib"] + extra / 1024
+        trial = session.solve(shape, **opts, gmres_window_mib=1, gpu_arrays_gib=budget)
+    r = trial.report
+    mem = r["resources"]
+    assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB <= budget * facets.GIB
+    assert r["gmres_storage_bytes"] == full.report["gmres_storage_bytes"]
+    assert r["gmres_residual"] <= 3e-6 and r["residual_max"] < 5e-5
+    assert r["gmres_upload_bytes"] == r["gmres_host_bytes"] * r["gmres_applications"]
+    if extra == 1:
+        assert r["gmres_host_bytes"] == r["gmres_storage_bytes"] and r["gmres_windows"] > 1
+    elif sampled:
+        assert 0 < r["gmres_host_bytes"] < r["gmres_storage_bytes"] and r["gmres_windows"] > 1
+        np.testing.assert_array_equal(
+            full.orientation["incident_frames_deg"], trial.orientation["incident_frames_deg"]
+        )
+        np.testing.assert_allclose(
+            full.orientation["replica_means_um2_per_sr"],
+            trial.orientation["replica_means_um2_per_sr"],
+            rtol=2e-6,
+            atol=1e-10,
+        )
+    else:
+        assert r["gmres_host_bytes"] == r["gmres_windows"] == r["gmres_window_bytes"] == 0
+    np.testing.assert_allclose(full.matrix, trial.matrix, rtol=2e-6, atol=1e-10)
+    assert not list(tmp_path.iterdir())

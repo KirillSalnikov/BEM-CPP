@@ -640,5 +640,9 @@ def test_stream_and_krylov_cli(capsys):
     fail("plan", *opts, "--stream-bits", 22)
     fail("plan", *opts, "--task", "fixed", "--stream-lu")
     fail("plan", *opts, "--krylov")
+    call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-window-mib", 32)
+    assert json.loads(capsys.readouterr().out)["gmres_window_mib"] == 32
+    fail("plan", *opts, "--task", "fixed", "--gmres-window-mib", 12)
+    fail("plan", *opts, "--task", "fixed", "--krylov", "--gmres-window-mib", 0)
     fail("plan", *opts, "--task", "fixed", "--gmres-limit", 23)
     fail("plan", *opts, "--task", "fixed", "--krylov", "--fp64")

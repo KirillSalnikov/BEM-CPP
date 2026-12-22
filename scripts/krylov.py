@@ -37,7 +37,32 @@ def subdivide_patches(corners, density, padding, scale, *, max_edge=None, with_p
     return np.array(result)
 
 
-def memory(corners, layout, edge, reach, restart, parents):
+def bands(rows, capacity, window):
+    """Keep a prefix on device and stream whole target rows through one window.
+
+    All arguments are in bytes. Use the same greedy cuts as the native solver.
+    """
+    ends = np.cumsum(rows, dtype=np.int64)
+    total = int(ends[-1])
+    if total <= capacity:
+        return total, 0, 0
+    largest = int(np.max(rows))
+    if largest > window:
+        raise ValueError(f"--gmres-window-mib must hold a complete target row ({largest} bytes)")
+    first = int(np.searchsorted(ends, max(0, capacity - window), side="right"))
+    resident = int(ends[first - 1]) if first else 0
+    start = resident
+    peak = count = 0
+    while start < total:
+        last = int(np.searchsorted(ends, start + window, side="right"))
+        stop = int(ends[last - 1])
+        peak = max(peak, stop - start)
+        count += 1
+        start = stop
+    return resident, peak, count
+
+
+def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, window_mib=None):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
     from scipy.spatial import cKDTree
@@ -64,6 +89,7 @@ def memory(corners, layout, edge, reach, restart, parents):
     tree = cKDTree(xyz)
     site_parent = np.repeat(parents, counts)
     near = packed = intervals = start = planar = 0
+    by_target = np.repeat(np.asarray(counts, dtype=np.int64), counts) if window_mib else None
     for tri, count, parent in zip(corners, counts, parents):
         a, b, c = tri
         center = tri.mean(axis=0)
@@ -86,17 +112,55 @@ def memory(corners, layout, edge, reach, restart, parents):
         gap[inside] = ((pts[inside] - a) @ normal) ** 2
         mask = gap < reach**2
         close = int(np.count_nonzero(mask))
-        same = int(np.count_nonzero(site_parent[rows[mask]] == parent))
+        targets = rows[mask]
+        flat = site_parent[targets] == parent
+        same = int(np.count_nonzero(flat))
+        if by_target is not None:
+            by_target[targets] += count * np.where(flat, 1, 3)
         planar += count * (same + count)
         intervals += close + count
         near += count * (close + count)
         packed += count * (3 * close - 2 * same + count) * 32
-    tables = packed + n * (40 + 24) + 12 * intervals
+    tables = n * (40 + 24) + 12 * intervals
     basis = 8 * ((restart + 3) * n * 8 + restart) + n * 128
+    # Reserve quadrature work plus the per-patch interpolation tables. The
+    # Arnoldi vectors and the quadrature scratch space are never live together.
+    maps = sum(
+        32 + 16 * int(rule[1]) + 8 * int(rule[1]) * int(rule[1:][rule[1:] != rule[1]].sum())
+        for rule in rules
+    )
+    fixed = tables + max(basis, (256 << 20) + maps)
+    resident, stage, windows = packed, 0, 0
+    if by_target is not None:
+        by_target *= 32
+        if int(by_target.sum()) != packed:
+            raise ArithmeticError("inconsistent GMRES row lengths")
+        resident, stage, windows = bands(by_target, int(budget * 2**30) - fixed, window_mib << 20)
     return dict(
         gmres_near_pairs=near,
         gmres_planar_pairs=planar,
         gmres_near_gib=packed / 2**30,
+        gmres_intervals=intervals,
+        gmres_maps_bytes=maps,
+        gmres_fixed_gib=fixed / 2**30,
+        gmres_resident_gib=resident / 2**30,
+        gmres_window_gib=stage / 2**30,
+        gmres_host_near_gib=(packed - resident) / 2**30,
+        gmres_windows=windows,
         gmres_vectors_gib=basis / 2**30,
-        gpu_array_gib=(tables + max(basis, 256 << 20)) / 2**30,
+        gpu_array_gib=(fixed + resident + stage) / 2**30,
     )
+
+
+def host_memory(resources, patches, q, check):
+    """Approximate host peak over assembly, solve, FP64 audit and radiation."""
+    n = resources["points"]
+    # Input / solution block, host geometry, patch axes, incoming FP64 probes.
+    common = n * (32 * q + 512) + patches * 1536 + resources["gmres_maps_bytes"]
+    # Reuse the near list memory by releasing each band after assembly.
+    prepare = 160 * resources["gmres_intervals"] + n * 96
+    solve = round(resources["gmres_host_near_gib"] * 2**30)
+    # Krylov checks run in batches of at most eight sites, after the operator
+    # and its host coefficient cache have been released.
+    audit = 16 * (32 * 4 * n + (8 * n * q if check < 0 else 8 * n) + 32 * q)
+    return (1.10 * (common + max(prepare, solve, audit)) + (512 << 20)) / 2**30

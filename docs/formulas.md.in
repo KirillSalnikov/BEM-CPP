@@ -159,6 +159,9 @@ $\|D^{-1}(B-AX)\|_F$ для двух поляризаций. Невязка на
 одинаковые нормали. У таких пар касательная часть ротора исчезает.
 Остаются четыре комплексных коэффициента для матрицы в двух локальных
 базисах. На разных исходных треугольниках используются все 12.
+При `--gmres-window-mib` часть этих коэффициентов хранится в ОЗУ. Для каждого
+целевого узла передаются все его близкие взаимодействия одним блоком.
+Каждый узел входит ровно в один блок, поэтому разбиение сохраняет порядок суммы.
 
 При достаточно большом радиусе ближней коррекции дальние фазы можно
 вычислять в FP32 с компенсацией. Положим $R=\max_i|\mathbf r_i|$,
@@ -176,11 +179,13 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 
 @code scripts/krylov.py | def subdivide_patches(
 @code scripts/krylov.py | def memory(
+@code scripts/krylov.py | def bands(
 @code facets/krylov.cuh | __global__ void expand_currents(
 @code facets/krylov.cuh | __global__ void distant_field(
 @code facets/krylov.cuh | __global__ void corrected_field(
 @code facets/krylov.cuh | KrylovStats krylov_solve(
 @code tests/test_gpu.py | def test_matrix_free_two_polarizations(
+@code tests/test_gpu.py | def test_gmres_host_bands(
 
 ## От токов к наблюдаемым величинам
 
@@ -252,6 +257,15 @@ $$
 
 Программа приводит приближённую точечную полуширину $t_{0.975,R-1}s_{\bar F}$. Для LDR сохраняется ковариация элементов благодаря исключению одной целой сетки за раз.
 
+В ансамбле из $P$ тел сначала вычисляем $F_r=P^{-1}\sum_{p=1}^P F_{pr}$.
+При сравнении двух сеток с общими направлениями подставляем $F_r^{(1)}-F_r^{(2)}$
+вместо $F_r$. Интервал разности относится к разности средних со знаком.
+Для контроля поверхности отдельно вычисляем средний модуль изменения по телам.
+
+@code scripts/orientation.py | def member_seed(
+@code scripts/orientation.py | def paired(
+@code scripts/bem_cli.py | def ensemble_average(
+@code tests/test_checkpoint.py | def test_resume_scrambled_ensemble(
 @code scripts/orientation.py | def grid(
 @code scripts/orientation.py | def estimate(
 

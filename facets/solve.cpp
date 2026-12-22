@@ -79,6 +79,13 @@ struct Job {
                 if(!(input>>gmres.parent[j]) || gmres.parent[j]<0 ||
                    gmres.parent[j]>j || (j && gmres.parent[j]<gmres.parent[j-1]))
                     throw std::invalid_argument("invalid patch hierarchy");
+            if(std::filesystem::exists(dir+"/gmres_window")) {
+                std::ifstream window(dir+"/gmres_window");
+                int mib;
+                if(!(window>>mib)||mib<1||mib>8192)
+                    throw std::invalid_argument("invalid GMRES near window");
+                gmres.window=size_t(mib)<<20;
+            }
             krylov=true;
 #else
             throw std::invalid_argument("matrix-free GMRES requires CUDA");
@@ -296,7 +303,9 @@ Verification residual(const Job& job,const Mesh& mesh,Matrix<Z>& source,const Ma
     } else if(!x.nc)x=reduce(b);
     std::vector<double> b2(x.nc),r2(x.nc);
     const int ns=int(mesh.points.size());
-    const int batch=64;
+    // At several million sites a 64-site FP64 check alone can exceed RAM.
+    // Keep every selected target and reduce only the working set.
+    const int batch=job.krylov?8:64;
     for(int first=0;first<ncheck;first+=batch) {
         const int count=std::min(batch,ncheck-first);
         Matrix<Z> matrix(4*count,b.nr),computed(4*count,x.nc);
@@ -560,6 +569,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
         field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);
         field("gmres_near_pairs",iterative.near);field("gmres_planar_pairs",iterative.planar);
+        field("gmres_host_bytes",iterative.host);field("gmres_window_bytes",iterative.window);
+        field("gmres_windows",iterative.windows);field("gmres_upload_bytes",iterative.uploaded);
     }
     field("gpu_array_bytes",device.peak);
     field("gpu_weights",accelerated?"true":"false");

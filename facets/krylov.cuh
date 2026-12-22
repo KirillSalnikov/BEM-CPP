@@ -192,9 +192,9 @@ __global__ void distant_field(Layout g,F* result,int first=0) {
     }
 }
 
-__global__ void corrected_field(Layout g,const F* in,F* out) {
-    const int i=blockDim.y*blockIdx.x+threadIdx.y,lane=threadIdx.x;
-    if(i>=g.nodes)return;
+__global__ void corrected_field(Layout g,const F* in,F* out,int first,int end) {
+    const int i=first+blockDim.y*blockIdx.x+threadIdx.y,lane=threadIdx.x;
+    if(i>=end)return;
     const auto t=g.sites[i];
     F val[2][4]{};
     for(int p=t.start;p<t.end;++p) {
@@ -245,6 +245,11 @@ struct Operator {
     DeviceBuffer<float4> source;
     bool fast=false;
     DeviceBuffer<float2> saved;
+    // Each band owns entire targets. Slot indices restart at zero per band.
+    struct Band {int first,end;size_t offset,items;};
+    std::vector<Band> bands;
+    std::unique_ptr<float2[]> host;
+    size_t resident=0;
     KrylovStats& stats;
 
     Operator(const Products& g,const KrylovOptions& opts,QuadratureStats& info,KrylovStats& stats)
@@ -285,59 +290,113 @@ struct Operator {
                 if(self || (x-foot).norm2()<sq(g.reach))near[i].push_back({x,foot,i,j,self});
             }
         }
+        // Once the intervals are known, build bands from the same byte
+        // counts as the external planner. Keeping whole targets in one
+        // band preserves both the accumulation order and diagonal term.
+        constexpr size_t unit=4*sizeof(float2);
+        std::vector<size_t> lengths(np);
+        size_t used=0,nranges=0,maps=0;
+        for(const auto& tri:g.triangles) {
+            maps+=sizeof(mapped::Details)+sizeof(mapped::Node)*tri.width;
+            for(const auto& row:tri.transfer)maps+=sizeof(double)*row.size();
+        }
+        for(int i=0;i<np;++i) {
+            nranges+=near[i].size();
+            for(const auto& k:near[i]) {
+                const auto& s=g.triangles[k.patch];
+                const bool flat=parent[i]==opts.parent[k.patch];
+                lengths[i]+=(flat?1:3)*s.count;
+                stats.near+=s.count;
+                if(flat)stats.planar+=s.count;
+            }
+            used+=lengths[i];
+        }
+        if(nranges>2147483647ULL)
+            throw std::runtime_error("too many near intervals for GMRES");
+        stats.storage=used*unit;
+        const size_t metadata=size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range);
+        const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+size_t(np)*8*sizeof(float4);
+        const size_t scratch=std::max(arnoldi,(size_t(256)<<20)+maps);
+        const size_t fixed=metadata+scratch;
+        size_t limit=used;
+        if(opts.window && fixed+stats.storage>opts.budget) {
+            limit=opts.budget>fixed+opts.window?(opts.budget-fixed-opts.window)/unit:0;
+        }
+        int first=0;
+        while(first<np && resident+lengths[first]<=limit)resident+=lengths[first++];
+        if(resident)bands.push_back({0,first,0,resident});
+        size_t offset=resident;
+        while(first<np) {
+            const int begin=first;
+            size_t items=0;
+            while(first<np && items+lengths[first]<=opts.window/unit)items+=lengths[first++];
+            if(!items)throw std::runtime_error("a GMRES near target exceeds the window");
+            bands.push_back({begin,first,offset,items});
+            offset+=items;
+            stats.window=std::max(stats.window,items*unit);
+            ++stats.windows;
+        }
+        stats.host=stats.storage-resident*unit;
+        const size_t tables=metadata+resident*unit+stats.window;
+        size_t available,total;
+        checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
+        const size_t need=tables+scratch;
+        std::cerr<<"packed "<<stats.near<<" corrected pairs, "<<stats.storage<<" bytes, "
+                 <<stats.host<<" on host, "<<need<<" total required on GPU\n";
+        if(need>opts.budget || need+(128ULL<<20)>available)
+            throw std::runtime_error("insufficient GPU memory for near interactions and GMRES basis");
         std::vector<Range> offsets;
         std::vector<PointData> coordinates;
         std::vector<Plane> frames;
-        size_t used=0;
-        for(int i=0;i<np;++i) {
-            const auto& p=g.points[i];
-            const int start=int(offsets.size());
-            bool diagonal=false;
-            for(auto& k:near[i]) {
-                const auto& s=g.triangles[k.patch];
-                if(used+3ULL*s.count>2147483647ULL)
-                    throw std::runtime_error("near field exceeds packed indexing limit");
-                const bool flat=parent[i]==opts.parent[k.patch];
-                if(flat)stats.planar+=s.count;
-                k.slot=flat?-1-int(used):int(used);
-                diagonal|=k.self;
-                offsets.push_back({s.first,s.first+s.count,k.slot});
-                used+=(flat?1:3)*s.count;
-                stats.near+=s.count;
+        coordinates.reserve(np);frames.reserve(np);offsets.reserve(nranges);
+        for(const auto& band:bands) {
+            if(band.items>2147483647ULL)throw std::runtime_error("GMRES band exceeds packed indexing limit");
+            size_t slot=0;
+            for(int i=band.first;i<band.end;++i) {
+                const auto& p=g.points[i];
+                const int start=int(offsets.size());
+                bool diagonal=false;
+                for(auto& k:near[i]) {
+                    const auto& s=g.triangles[k.patch];
+                    const bool flat=parent[i]==opts.parent[k.patch];
+                    k.slot=flat?-1-int(slot):int(slot);
+                    diagonal|=k.self;
+                    offsets.push_back({s.first,s.first+s.count,k.slot});
+                    slot+=(flat?1:3)*s.count;
+                }
+                if(!diagonal)throw std::runtime_error("missing self interaction");
+                coordinates.push_back({p.r.x,p.r.y,p.r.z,float(p.area/(4*pi)),start,int(offsets.size())});
+                const auto a=p.f.a,b=p.f.b;
+                frames.push_back({{float(a.x),float(a.y),float(a.z)},{float(b.x),float(b.y),float(b.z)}});
             }
-            if(!diagonal)throw std::runtime_error("missing self interaction");
-            coordinates.push_back({p.r.x,p.r.y,p.r.z,float(p.area/(4*pi)),start,int(offsets.size())});
-            const auto a=p.f.a,b=p.f.b;
-            frames.push_back({{float(a.x),float(a.y),float(a.z)},{float(b.x),float(b.y),float(b.z)}});
+            if(slot!=band.items)throw std::logic_error("inconsistent GMRES near band");
         }
-        stats.storage=used*4*sizeof(float2);
-        const size_t tables=stats.storage+coordinates.size()*sizeof(PointData)+frames.size()*sizeof(Plane)
-                           +offsets.size()*sizeof(Range);
-        const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+size_t(np)*8*sizeof(float4);
-        size_t available,total;
-        checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
-        const size_t need=tables+std::max(arnoldi,size_t(256)<<20);
-        std::cerr<<"packed "<<stats.near<<" corrected pairs, "<<stats.storage<<" bytes, "
-                 <<need<<" total required\n";
-        if(need>opts.budget || need+(128ULL<<20)>available)
-            throw std::runtime_error("insufficient GPU memory for near interactions and GMRES basis");
         mapped::upload(sites,coordinates);mapped::upload(planes,frames);mapped::upload(intervals,offsets);
-        saved.reserve(used*4);
+        std::vector<Range>().swap(offsets);
+        std::vector<Plane>().swap(frames);
+        std::vector<PointData>().swap(coordinates);
+        saved.reserve(4*resident+stats.window/sizeof(float2));
+        if(stats.host)host.reset(new float2[stats.host/sizeof(float2)]);
         mapped::Engine engine;
         engine.setup(g);
         std::vector<mapped::JobPair> jobs;
-        auto flush=[&]() {
-            engine.near<float>(g,nullptr,mat,jobs,info,0,np,saved.ptr);
-            jobs.clear();
-        };
-        for(auto& list:near) {
-            for(const auto& job:list) {
-                jobs.push_back(job);
-                if(jobs.size()>=2048)flush();
+        for(const auto& band:bands) {
+            const bool streamed=band.offset>=resident;
+            float2* dst=saved.ptr+(streamed?4*resident:0);
+            auto flush=[&]() {
+                engine.near<float>(g,nullptr,mat,jobs,info,0,np,dst);
+                jobs.clear();
+            };
+            for(int i=band.first;i<band.end;++i) {
+                for(const auto& job:near[i]) {
+                    jobs.push_back(job);
+                    if(jobs.size()>=2048)flush();
+                }
+                std::vector<mapped::JobPair>().swap(near[i]);
             }
-            std::vector<mapped::JobPair>().swap(list);
+            if(!jobs.empty())flush();
+            if(streamed)saved.get(host.get()+4*(band.offset-resident),4*band.items,4*resident);
         }
-        if(!jobs.empty())flush();
         stats.peak=tables+std::max(info.temporary_bytes,arnoldi);
         if(stats.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget");
         stats.assembly=seconds()-tic;
@@ -365,7 +424,21 @@ struct Operator {
             if(fast)distant_field<true><<<blocks,dim3(32,4)>>>(view,b,first);
             else distant_field<false><<<blocks,dim3(32,4)>>>(view,b,first);
         }
-        corrected_field<<<(n+3)/4,dim3(32,4)>>>(view,a,b);
+        for(const auto& band:bands) {
+            Layout local=view;
+            if(band.offset>=resident) {
+                float2* dst=saved.ptr+4*resident;
+                const auto* src=host.get()+4*(band.offset-resident);
+                const size_t bytes=band.items*4*sizeof(float2);
+                // Copy and kernel use the same default stream. Reuse this
+                // staging memory only after its previous targets are done.
+                checked(cudaMemcpy(dst,src,bytes,cudaMemcpyHostToDevice),"upload GMRES near band");
+                stats.uploaded+=bytes;
+                local.saved=reinterpret_cast<F*>(dst);
+            }
+            const int blocks=(band.end-band.first+3)/4;
+            corrected_field<<<blocks,dim3(32,4)>>>(local,a,b,band.first,band.end);
+        }
         checked(cudaGetLastError(),"matrix-free surface operator");
         checked(cudaDeviceSynchronize(),"matrix-free evaluation");
         stats.apply+=seconds()-tic;

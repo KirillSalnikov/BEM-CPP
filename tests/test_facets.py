@@ -435,3 +435,42 @@ def test_krylov_subdivision_and_large_index_range():
     for bound in (np.nan, 0.0, -1.0, np.inf):
         with pytest.raises(ValueError, match="edge bound"):
             facets.solve(body, **{**opts, "max_patch_edge": bound})
+
+
+def test_gmres_band_boundaries():
+    from scripts.krylov import bands
+
+    row = np.array([4, 3, 5, 1, 2, 1], dtype=np.int64)
+    assert bands(row, 16, 5) == (16, 0, 0)
+    assert bands(row, 12, 5) == (7, 5, 2)
+    assert bands(row, 11, 5) == (4, 5, 3)
+    assert bands(row, 5, 5) == (0, 5, 4)
+    assert bands(row, -1, 5) == (0, 5, 4)
+    with pytest.raises(ValueError, match="complete target row"):
+        bands(row, 10, 4)
+
+
+def test_gmres_window_planning():
+    body = mesh.load_mesh("sphere", 6.4, ref=0)
+    opts = dict(device="cuda", density=0.58, reach=2.7, task="fixed", krylov=True)
+    full = facets.solve(body, **opts, plan=True).report["resources"]
+    fixed = full["gmres_fixed_gib"]
+    assert full["gmres_host_near_gib"] == full["gmres_windows"] == 0
+    assert full["gpu_array_gib"] == fixed + full["gmres_near_gib"]
+    for room in (1, 1.8, 2.5):
+        budget = fixed + room / 1024
+        stats = facets.solve(body, **opts, gmres_window_mib=1, gpu_arrays_gib=budget, plan=True).report[
+            "resources"
+        ]
+        assert 1 <= stats["gmres_windows"] and 0 < stats["gmres_window_gib"] <= 1 / 1024
+        assert stats["gmres_near_gib"] == full["gmres_near_gib"]
+        assert stats["gmres_host_near_gib"] + stats["gmres_resident_gib"] == stats["gmres_near_gib"]
+        assert stats["gpu_array_gib"] == fixed + stats["gmres_resident_gib"] + stats["gmres_window_gib"]
+        assert stats["gpu_array_gib"] <= budget
+    with pytest.raises(MemoryError, match="GMRES needs"):
+        facets.solve(body, **opts, gmres_window_mib=1, gpu_arrays_gib=fixed)
+    for mib in (-1, 0, 1.5, True, 8193):
+        with pytest.raises(ValueError, match="window"):
+            facets.solve(body, **opts, gmres_window_mib=mib, plan=True)
+    with pytest.raises(ValueError, match="window"):
+        facets.solve(body, task="fixed", gmres_window_mib=2, plan=True)

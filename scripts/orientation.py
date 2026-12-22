@@ -4,6 +4,16 @@ import math
 import numpy as np
 
 
+def member_seed(seed, index):
+    """Distinct reproducible scrambles by member index, stable across refinements.
+
+    The first member also reproduces a standalone solve with the input seed.
+    """
+    if not 0 <= seed < 2**64 or not 0 <= index < 2**64:
+        raise ValueError("invalid seed or ensemble member")
+    return (seed + 0x9E3779B97F4A7C15 * index) % 2**64
+
+
 def settings(rqmc, seed=0, skip=0):
     """Check the three counts before allocating directions or a native job."""
     reps, directions, rolls = rqmc
@@ -125,3 +135,49 @@ def attach(result, samples):
     result.matrix = mean
     result.orientation.update(arrays)
     result.report["orientation_error"] = info
+
+
+def paired(first, reference, theta):
+    """Pointwise uncertainty of the *signed* difference under common scrambles."""
+    from scipy.stats import t
+
+    a, b = np.asarray(first), np.asarray(reference)
+    theta = np.asarray(theta)
+    count = len(a)
+    if a.shape != b.shape or a.shape != (count, len(theta), 4, 4) or count < 4:
+        raise ValueError("unmatched orientation replicas")
+    den = b.mean(axis=0)[:, :1, :1]
+    if not np.isfinite(a).all() or not np.isfinite(b).all() or not (den > 0).all():
+        raise ValueError("invalid paired reference")
+    critical = float(t.ppf(0.975, count - 1))
+    se = (a - b).std(axis=0, ddof=1) / math.sqrt(count)
+    relative = 100.0 * critical * se / den
+    j, u, v = np.unravel_index(relative.argmax(), relative.shape)
+    stats = dict(
+        replicas=count,
+        pointwise=True,
+        simultaneous=False,
+        confidence=0.95,
+        quantity="signed difference of ensemble means",
+        max_halfwidth95_percent_m11=float(relative[j, u, v]),
+        element=f"M{u + 1}{v + 1}",
+        theta_deg=float(theta[j]),
+        per_element_halfwidth95_percent_m11=relative.max(axis=0).tolist(),
+    )
+    back = np.flatnonzero(theta == 180.0)
+    if len(back):
+        j = back[0]
+        stats["m11_back_halfwidth95_percent"] = float(relative[j, 0, 0])
+
+        def leave_out(x):
+            z = x[:, j, (0, 1), (0, 1)]
+            keep = z.sum(axis=0) - z
+            norm = keep[:, 0] + keep[:, 1]
+            if (norm > 0).all():
+                return (keep[:, 0] - keep[:, 1]) / norm
+
+        ldr, baseline = leave_out(a), leave_out(b)
+        if ldr is not None and baseline is not None:
+            err = float((ldr - baseline).std(ddof=0) * math.sqrt(count - 1))
+            stats["ldr_halfwidth95_pp"] = 100 * critical * err
+    return stats

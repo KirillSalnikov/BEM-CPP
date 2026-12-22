@@ -289,6 +289,11 @@ def common(p, ensemble=False):
     gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
     gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
     gpu.add_argument(
+        "--gmres-window-mib",
+        type=int,
+        help="окно для передачи ближних поправок из ОЗУ при нехватке видеопамяти, МиБ",
+    )
+    gpu.add_argument(
         "--gmres-rtol", type=positive, help="относительная невязка GMRES, по умолчанию 3e-6"
     )
     tiles = gpu.add_mutually_exclusive_group()
@@ -330,14 +335,11 @@ def common(p, ensemble=False):
             "aspect",
             "engine",
             "full_orbit",
-            "direct_angles",
             "polar",
             "incident",
             "orientation",
             "roll",
             "euler",
-            "rqmc",
-            "seed",
             "azimuth",
             "azimuth_tail",
             "step",
@@ -436,6 +438,10 @@ def validate(a):
     a.device = device(a.device)
     a.bits = 64 if a.fp64 else 32
     a.theta = angles(a)
+    if a.action == "ensemble" and a.rqmc is not None:
+        if a.so3_threads:
+            raise ValueError("--so3-threads применяется только для ансамбля через T")
+        a.task = "numeric-average"
     a.harmonic = a.task in ("tmatrix", "analytic-average")
     a.generic = a.method == "facets" or a.shape not in COLUMNS or a.loss > 0.0
     if a.generic and a.method == "d6h":
@@ -520,7 +526,9 @@ def validate(a):
         raise ValueError(
             "--krylov требует --method facets, CUDA FP32 и fixed или numeric-average с --rqmc"
         )
-    if not a.krylov and any(v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol)):
+    if not a.krylov and any(
+        v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol, a.gmres_window_mib)
+    ):
         raise ValueError("параметры --gmres-* применяются только с --krylov")
     if a.stream_bits is not None and not a.stream_lu:
         raise ValueError("--stream-bits требует --stream-lu")
@@ -732,7 +740,7 @@ def general_inputs(a):
         **({"max_patch_edge": a.max_patch_edge} if a.max_patch_edge is not None else {}),
         **{
             v: getattr(a, v)
-            for v in ("gmres_restart", "gmres_limit", "gmres_rtol")
+            for v in ("gmres_restart", "gmres_limit", "gmres_rtol", "gmres_window_mib")
             if getattr(a, v) is not None
         },
         theta=direct_angles(a, m.report["radius_k"]),
@@ -772,13 +780,15 @@ def general(a):
 def ensemble_average(a):
     from contextlib import closing
     from itertools import chain
-    from . import ensemble
+    from . import ensemble, orientation
 
     start = time.monotonic()
     cases = []
     for i, shape in enumerate(a.shapes):
         particle = argparse.Namespace(**vars(a))
         particle.shape = shape
+        if a.rqmc:
+            particle.seed = orientation.member_seed(a.seed or 0, i)
         particle.aspect = 10.0 / 7.0 if shape == "prism" else ASPECT
         m, kw = general_inputs(particle)
         cases.append((i, m, kw))
@@ -786,7 +796,7 @@ def ensemble_average(a):
         device=a.device, threads=a.threads, angular_threads=a.so3_threads, memory_gib=a.memory_gib
     )
     r = dict(
-        task="analytic-average",
+        task=a.task,
         method="ensemble",
         device=a.device,
         members=len(cases),
@@ -795,6 +805,19 @@ def ensemble_average(a):
         shapes=a.shapes,
         angular_threads=a.so3_threads,
     )
+    if a.rqmc:
+        reps, directions, turns = a.rqmc
+        r.update(
+            rqmc=list(a.rqmc),
+            seed=a.seed or 0,
+            member_seeds=[kw["seed"] for _, _, kw in cases],
+            rays_per_member=reps * directions,
+            rolls=turns,
+            orientations_per_member=reps * directions * turns,
+            orientations=len(cases) * reps * directions * turns,
+            theta_count=len(a.theta),
+            keep_t=False,
+        )
     if a.plan:
         r.update(resources=ensemble.plan(cases, **control))
         return facets.Result(r, a.theta)
@@ -809,11 +832,27 @@ def ensemble_average(a):
     else:
         done, previous = 0, ()
     rows = []
-    total = np.zeros((len(a.theta), 4, 4))
+    shape = (len(a.theta), 4, 4)
+    total = np.zeros((reps, *shape) if a.rqmc else shape)
     with closing(ensemble.iter_results(cases[done:], **control, scratch=a.scratch)) as results:
         for i, result in chain(previous, results):
             rec = result.report
             rec.update(shape=a.shapes[i], version=VERSION)
+            if a.rqmc:
+                # Different enclosing spheres may give different radiation
+                # grids. Interpolate each replicate before shape averaging.
+                if i >= done:
+                    restore_angles(a, result)
+                if not np.array_equal(a.theta, result.theta) or rec["seed"] != r["member_seeds"][i]:
+                    raise ValueError("изменились углы или параметры ориентаций частицы")
+                samples = result.orientation["replica_means_um2_per_sr"]
+                if samples.shape != total.shape or not np.array_equal(
+                    samples.mean(axis=0), result.matrix
+                ):
+                    raise ValueError("повторы не воспроизводят среднее для частицы")
+                total += samples
+            else:
+                total += result.matrix
             if a.keep_members and i >= done:
                 checkpoint.commit(i, result)
             row = {
@@ -831,6 +870,12 @@ def ensemble_average(a):
                     "stream_rows",
                     "stream_bits",
                     "stream_blocks",
+                    "seed",
+                    "radiation_samples",
+                    "interpolated",
+                    "gmres_iterations",
+                    "gmres_residual",
+                    "gmres_host_bytes",
                     "factor_s",
                     "triangular_s",
                     "csca",
@@ -840,18 +885,27 @@ def ensemble_average(a):
             }
             row["sha256"] = rec["mesh"].get("sha256")
             rows.append(row)
-            total += result.matrix
             timing = "проверено" if i < done else f"{row['wall_s']:.3f} с"
             print(f"{i + 1}/{len(cases)}  {row['shape']}  {timing}", file=sys.stderr)
+    r.update(particles=rows, wall_s=time.monotonic() - start)
+    if any("residual_max" in row for row in rows):
+        r["residual_max"] = max(row.get("residual_max", 0) for row in rows)
+    total /= len(rows)
+    if a.rqmc:
+        # A replicate includes the same fixed population of shapes. Do
+        # not treat individual members or rolls as independent repeats.
+        mean, error, detail = orientation.estimate(total, a.theta)
+        r.update(
+            orientation_error=error,
+            interpolated=any(row["interpolated"] for row in rows),
+            wall_s=time.monotonic() - start,
+        )
+        return facets.Result(r, a.theta, mean, orientation=detail)
     r.update(
-        particles=rows,
-        wall_s=time.monotonic() - start,
         csca=float(np.mean([row["csca"] for row in rows])),
         cext=float(np.mean([row["cext"] for row in rows])),
     )
-    if any("residual_max" in row for row in rows):
-        r["residual_max"] = max(row.get("residual_max", 0) for row in rows)
-    return facets.Result(r, a.theta, total / len(rows))
+    return facets.Result(r, a.theta, total)
 
 
 def harmonic_options(a):
@@ -1106,7 +1160,8 @@ def run_prepared(a, argv, start):
         result = backward(a)
     else:
         result = incident(a)
-    restore_angles(a, result)
+    if a.action != "ensemble":
+        restore_angles(a, result)
     result.report.update(
         version=VERSION,
         shape=a.shape,
@@ -1291,9 +1346,16 @@ def per_shape_change(folders, theta, means):
         raise ValueError("различаются размер, материал, длина волны или число частиц")
     total = np.zeros_like(means[0], dtype=float)
     sums = [np.zeros_like(total), np.zeros_like(total)]
+    rule = meta[0].get("rqmc")
+    matched = bool(
+        rule and rule == meta[1].get("rqmc") and meta[0]["member_seeds"] == meta[1]["member_seeds"]
+    )
+    if matched:
+        accumulated = [np.zeros((rule[0], *total.shape)) for _ in folders]
     for i in range(n):
         samples = []
         identities = []
+        frames = None
         for folder, info, acc in zip(folders, meta, sums):
             root = folder / "members" / f"{i:05d}"
             member = read(root / "summary.json")
@@ -1308,6 +1370,23 @@ def per_shape_change(folders, theta, means):
             angles, m = load_angles(root)
             if not np.array_equal(theta, angles):
                 raise ValueError(f"различаются углы частицы {i}")
+            if matched:
+                with np.load(root / "mueller.npz", allow_pickle=False) as data:
+                    replicas = data["replica_means_um2_per_sr"]
+                    rays = data["incident_frames_deg"]
+                if (
+                    replicas.shape != accumulated[0].shape
+                    or not np.array_equal(replicas.mean(axis=0), m)
+                    or rays.shape != (rule[0], rule[1], 3)
+                    or not np.isfinite(rays).all()
+                    or member["rqmc"] != rule
+                    or member["seed"] != info["member_seeds"][i]
+                ):
+                    raise ValueError(f"не совпадают повторы для частицы {i}")
+                if frames is not None and not np.array_equal(frames, rays):
+                    raise ValueError(f"не совпадают направления для частицы {i}")
+                frames = rays
+                accumulated[len(samples)] += replicas
             samples.append(m)
             acc += m
         if identities[0] != identities[1]:
@@ -1317,7 +1396,14 @@ def per_shape_change(folders, theta, means):
         tolerance = np.abs(mean[:, :1, :1]) * 1.0e-12
         if np.any(abs(acc / n - mean) > tolerance):
             raise ValueError(f"результаты по частицам не воспроизводят среднее в {folder}")
-    return total / n, n
+    uncertainty = None
+    if matched:
+        from .orientation import paired
+
+        for sample in accumulated:
+            sample /= n
+        uncertainty = paired(*accumulated, theta)
+    return total / n, n, uncertainty
 
 
 def compare(a):
@@ -1332,10 +1418,12 @@ def compare(a):
     extra = {}
     if a.per_shape:
         try:
-            delta, n = per_shape_change([a.calculation, a.reference], t, [m, r])
+            delta, n, paired = per_shape_change([a.calculation, a.reference], t, [m, r])
         except (KeyError, TypeError) as exc:
             raise ValueError(f"неполные данные ансамбля в summary.json ({exc})") from exc
         extra.update(members=n, direct_mean_percent=float(d.max()), absolute_before_mean=True)
+        if paired is not None:
+            extra["paired_orientation_error"] = paired
         d = 100 * delta / r[:, :1, :1]
     l, i, j = map(int, np.unravel_index(d.argmax(), d.shape))
     show(
