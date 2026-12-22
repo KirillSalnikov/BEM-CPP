@@ -136,8 +136,8 @@ inline Rows interpolation(int low,int high,bool polar){
     for(int i=0;i<int(rows.size());i++){
         double x=angle(i,high,polar);
         int start=i*low/high;
-        while(angle(start,low,polar)>x)--start;
-        while(angle(start+1,low,polar)<=x)++start;
+        while(polar && angle(start,low,polar)>x)--start;
+        while(polar && angle(start+1,low,polar)<=x)++start;
         start-=d/2-1;
         for(int j=start;j<start+d;j++){
             double w=1,y=angle(j,low,polar);
@@ -146,7 +146,8 @@ inline Rows interpolation(int low,int high,bool polar){
                 w*=(x-z)/(y-z);
             }
             int id=polar?(j>=low?j-2*low:j):(j+2*low)%(2*low);
-            rows[i].push_back({id,float(w)});
+            // Both tangent vectors reverse on crossing a pole.
+            rows[i].push_back({id,float(id<0?-w:w)});
         }
     }
     return rows;

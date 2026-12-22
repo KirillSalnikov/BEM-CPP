@@ -1,0 +1,589 @@
+{
+  "host": "kika RTX 5080, exclusive GPU during timed solves",
+  "index": 1.465,
+  "loss": 0.009653489,
+  "fixed": {
+    "shape": "p0001",
+    "density": 0.51,
+    "padding": 1,
+    "quad": 7,
+    "reach": 4.2,
+    "max_patch_edge": 36,
+    "check": 64,
+    "gmres_restart": 48,
+    "threads": 8,
+    "cart": "727943b",
+    "runs": [
+      {
+        "ka": 80,
+        "seconds": 6.183411731966771,
+        "mode": "direct",
+        "points": 44119,
+        "residual_max": 2.62844107164794e-06,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 2.645700930093881,
+        "gmres_residual": 2.412275911426546e-06,
+        "gpu_array_bytes": 950779460
+      },
+      {
+        "ka": 80,
+        "seconds": 5.807661972998176,
+        "mode": "cart",
+        "points": 44119,
+        "residual_max": 2.613882382489778e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 132990275,
+        "mlfma_bytes": 922604564,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 2.705664812412579,
+        "gmres_residual": 2.412733013672284e-06,
+        "gpu_array_bytes": 1873384024,
+        "jones_gap": 4.335775347396068e-08
+      },
+      {
+        "ka": 80,
+        "seconds": 4.686515200999565,
+        "mode": "new",
+        "points": 44119,
+        "residual_max": 2.613406557587083e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 132990275,
+        "mlfma_bytes": 637412036,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 1.764004258613568,
+        "gmres_residual": 2.412630916678676e-06,
+        "gpu_array_bytes": 1588191496,
+        "jones_gap": 4.511913742196068e-08
+      },
+      {
+        "ka": 80,
+        "seconds": 4.759397725982126,
+        "mode": "new",
+        "points": 44119,
+        "residual_max": 2.613406557587083e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 132990275,
+        "mlfma_bytes": 637412036,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 1.7631980839069,
+        "gmres_residual": 2.412630916678676e-06,
+        "gpu_array_bytes": 1588191496,
+        "jones_gap": 4.511913742196068e-08
+      },
+      {
+        "ka": 80,
+        "seconds": 7.831427204015199,
+        "mode": "cart",
+        "points": 44119,
+        "residual_max": 2.613882382489778e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 132990275,
+        "mlfma_bytes": 922604564,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 2.711730250855908,
+        "gmres_residual": 2.412733013672284e-06,
+        "gpu_array_bytes": 1873384024,
+        "jones_gap": 4.335775347396068e-08
+      },
+      {
+        "ka": 80,
+        "seconds": 8.302081228001043,
+        "mode": "direct",
+        "points": 44119,
+        "residual_max": 2.62844107164794e-06,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 2.627624893386383,
+        "gmres_residual": 2.412275911426546e-06,
+        "gpu_array_bytes": 950779460
+      },
+      {
+        "ka": 96,
+        "seconds": 9.253177291015163,
+        "mode": "direct",
+        "points": 62519,
+        "residual_max": 2.349912845884091e-06,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 5.292128174216487,
+        "gmres_residual": 2.116313521081724e-06,
+        "gpu_array_bytes": 1295396928
+      },
+      {
+        "ka": 96,
+        "seconds": 8.514905414020177,
+        "mode": "cart",
+        "points": 62519,
+        "residual_max": 2.35980747523804e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 184875801,
+        "mlfma_bytes": 1340774164,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 4.25731169199571,
+        "gmres_residual": 2.117082040307839e-06,
+        "gpu_array_bytes": 2636171092,
+        "jones_gap": 4.256298780565747e-08
+      },
+      {
+        "ka": 96,
+        "seconds": 6.873998497030698,
+        "mode": "new",
+        "points": 62519,
+        "residual_max": 2.373536174645402e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 184875801,
+        "mlfma_bytes": 925582788,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 2.832110472023487,
+        "gmres_residual": 2.117653450948385e-06,
+        "gpu_array_bytes": 2220979716,
+        "jones_gap": 4.1824268867381224e-08
+      },
+      {
+        "ka": 96,
+        "seconds": 7.09697504498763,
+        "mode": "new",
+        "points": 62519,
+        "residual_max": 2.373536174645402e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 184875801,
+        "mlfma_bytes": 925582788,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 2.83122721494874,
+        "gmres_residual": 2.117653450948385e-06,
+        "gpu_array_bytes": 2220979716,
+        "jones_gap": 4.1824268867381224e-08
+      },
+      {
+        "ka": 96,
+        "seconds": 8.678359035984613,
+        "mode": "cart",
+        "points": 62519,
+        "residual_max": 2.35980747523804e-06,
+        "mlfma_applications": 66,
+        "mlfma_levels": 2,
+        "mlfma_local_pairs": 184875801,
+        "mlfma_bytes": 1340774164,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 4.254840722074732,
+        "gmres_residual": 2.117082040307839e-06,
+        "gpu_array_bytes": 2636171092,
+        "jones_gap": 4.256298780565747e-08
+      },
+      {
+        "ka": 96,
+        "seconds": 12.896737025002949,
+        "mode": "direct",
+        "points": 62519,
+        "residual_max": 2.349912845884091e-06,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 5.288372187118512,
+        "gmres_residual": 2.116313521081724e-06,
+        "gpu_array_bytes": 1295396928
+      }
+    ]
+  },
+  "sampled": {
+    "gid": 27,
+    "ka": 71.28554626338,
+    "wavelength_um": 0.34,
+    "density": 0.58,
+    "padding": 1,
+    "quad": 8,
+    "reach": 4.7,
+    "threads": 12,
+    "grid": 2,
+    "runs": [
+      {
+        "mode": "direct",
+        "particle": "p0001",
+        "seconds": 28.723983097996097,
+        "points": 43523,
+        "rqmc": [
+          8,
+          1,
+          240
+        ],
+        "iterations": 540,
+        "apply_s": 21.04691811167868,
+        "residual": 2.431695728248722e-06,
+        "gpu_bytes": 1474593392
+      },
+      {
+        "mode": "new",
+        "particle": "p0001",
+        "seconds": 18.12866060604574,
+        "points": 43523,
+        "rqmc": [
+          8,
+          1,
+          240
+        ],
+        "iterations": 542,
+        "apply_s": 12.79858334112214,
+        "residual": 2.989200664364932e-06,
+        "gpu_bytes": 1988101956
+      },
+      {
+        "particle": "p0001",
+        "max_percent": 0.0022796815539118994
+      },
+      {
+        "mode": "new",
+        "particle": "p0108",
+        "seconds": 20.43055098800687,
+        "points": 42684,
+        "rqmc": [
+          8,
+          1,
+          230
+        ],
+        "iterations": 599,
+        "apply_s": 13.46491780428914,
+        "residual": 2.986705787960763e-06,
+        "gpu_bytes": 2154048692
+      },
+      {
+        "mode": "direct",
+        "particle": "p0108",
+        "seconds": 29.167046212009154,
+        "points": 42684,
+        "rqmc": [
+          8,
+          1,
+          230
+        ],
+        "iterations": 598,
+        "apply_s": 22.4664263088489,
+        "residual": 2.302617379771088e-06,
+        "gpu_bytes": 1659371340
+      },
+      {
+        "particle": "p0108",
+        "max_percent": 0.007686061278096871
+      }
+    ]
+  },
+  "plans": [
+    {
+      "ka": 80,
+      "points": 44119,
+      "mlfma_tree": [
+        {
+          "boxes": 499,
+          "links": 49999,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 129,
+          "links": 12392,
+          "shifts": 180,
+          "polar": [
+            74,
+            101
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 132990275,
+      "mlfma_gpu_gib": 0.5936362184584141,
+      "mlfma_host_gib": 0.07294220104813576,
+      "gpu_array_gib": 1.5925590619444847
+    },
+    {
+      "ka": 90,
+      "points": 55752,
+      "mlfma_tree": [
+        {
+          "boxes": 619,
+          "links": 64250,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 150,
+          "links": 17784,
+          "shifts": 210,
+          "polar": [
+            74,
+            101
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 169414120,
+      "mlfma_gpu_gib": 0.7184615842998028,
+      "mlfma_host_gib": 0.08498186990618706,
+      "gpu_array_gib": 1.8923516422510147
+    },
+    {
+      "ka": 96,
+      "points": 62519,
+      "mlfma_tree": [
+        {
+          "boxes": 731,
+          "links": 76810,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 185,
+          "links": 28014,
+          "shifts": 275,
+          "polar": [
+            74,
+            101
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 184875801,
+      "mlfma_gpu_gib": 0.8620161451399326,
+      "mlfma_host_gib": 0.10356730595231056,
+      "gpu_array_gib": 2.124989066272974
+    },
+    {
+      "ka": 100,
+      "points": 67966,
+      "mlfma_tree": [
+        {
+          "boxes": 780,
+          "links": 81337,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 194,
+          "links": 31212,
+          "shifts": 296,
+          "polar": [
+            74,
+            101
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 201245009,
+      "mlfma_gpu_gib": 0.9155544713139534,
+      "mlfma_host_gib": 0.11070079356431961,
+      "gpu_array_gib": 2.2559276781976223
+    },
+    {
+      "ka": 120,
+      "points": 98716,
+      "mlfma_tree": [
+        {
+          "boxes": 1104,
+          "links": 112059,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 279,
+          "links": 29644,
+          "shifts": 140,
+          "polar": [
+            74,
+            101
+          ]
+        },
+        {
+          "boxes": 66,
+          "links": 2460,
+          "shifts": 69,
+          "polar": [
+            133,
+            186
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 295520156,
+      "mlfma_gpu_gib": 1.5587902963161469,
+      "mlfma_host_gib": 0.14264890551567078,
+      "gpu_array_gib": 3.391108449548483
+    },
+    {
+      "ka": 160,
+      "points": 171497,
+      "mlfma_tree": [
+        {
+          "boxes": 1998,
+          "links": 204689,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 509,
+          "links": 52468,
+          "shifts": 140,
+          "polar": [
+            74,
+            101
+          ]
+        },
+        {
+          "boxes": 133,
+          "links": 13098,
+          "shifts": 180,
+          "polar": [
+            133,
+            186
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 497407503,
+      "mlfma_gpu_gib": 2.886637456715107,
+      "mlfma_host_gib": 0.26117242127656937,
+      "gpu_array_gib": 5.853143431246281
+    },
+    {
+      "ka": 200,
+      "points": 265797,
+      "mlfma_tree": [
+        {
+          "boxes": 3129,
+          "links": 319353,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 793,
+          "links": 84060,
+          "shifts": 140,
+          "polar": [
+            74,
+            101
+          ]
+        },
+        {
+          "boxes": 197,
+          "links": 32194,
+          "shifts": 298,
+          "polar": [
+            133,
+            186
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 759628564,
+      "mlfma_gpu_gib": 4.455175369977951,
+      "mlfma_host_gib": 0.39442917704582214,
+      "gpu_array_gib": 8.844478994607925
+    },
+    {
+      "ka": 240,
+      "points": 386874,
+      "mlfma_tree": [
+        {
+          "boxes": 4501,
+          "links": 458416,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 1130,
+          "links": 118028,
+          "shifts": 140,
+          "polar": [
+            74,
+            101
+          ]
+        },
+        {
+          "boxes": 282,
+          "links": 30106,
+          "shifts": 140,
+          "polar": [
+            133,
+            186
+          ]
+        },
+        {
+          "boxes": 66,
+          "links": 2460,
+          "shifts": 69,
+          "polar": [
+            248,
+            354
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 1117477849,
+      "mlfma_gpu_gib": 7.329111967235804,
+      "mlfma_host_gib": 0.5216532088816166,
+      "gpu_array_gib": 13.606442082673311
+    },
+    {
+      "ka": 300,
+      "points": 603705,
+      "mlfma_tree": [
+        {
+          "boxes": 7041,
+          "links": 715891,
+          "shifts": 140,
+          "polar": [
+            44,
+            58
+          ]
+        },
+        {
+          "boxes": 1777,
+          "links": 186468,
+          "shifts": 140,
+          "polar": [
+            74,
+            101
+          ]
+        },
+        {
+          "boxes": 446,
+          "links": 46990,
+          "shifts": 140,
+          "polar": [
+            133,
+            186
+          ]
+        },
+        {
+          "boxes": 119,
+          "links": 9832,
+          "shifts": 142,
+          "polar": [
+            248,
+            354
+          ]
+        }
+      ],
+      "mlfma_local_pairs": 1734291109,
+      "mlfma_gpu_gib": 11.73515397682786,
+      "mlfma_host_gib": 0.8190162815153599,
+      "gpu_array_gib": 20.967238187789917
+    }
+  ]
+}

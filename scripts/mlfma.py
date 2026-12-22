@@ -72,13 +72,17 @@ class Tree:
                     raise MemoryError("MLFMA angular grid limit")
                 row["polar"].append(n)
                 d = 2 * n * n
-                size += 6 * len(cells) * d
+                size += 4 * len(cells) * d
                 tables += 8 * (len(cells) + 1) + 20 * len(owner) + 12 * row["links"]
                 tables += 16 * d + 8 * d * row["shifts"]
                 if h:
                     low = data[h - 1]["polar"][-1]
-                    intermediate = max(intermediate, 12 * len(owner) * low * n)
-                    tables += 4 * (3 * (low + n) + 4) + 16 * 16 * 3 * n
+                    intermediate = max(intermediate, 8 * len(owner) * low * n)
+                    # Longitude taps and their transpose are padded by row.
+                    # A span of 16 low-grid intervals covers at most
+                    # ceil(16*n/low) equispaced high-grid longitudes.
+                    width = (16 * n + low - 1) // low
+                    tables += 4 * (3 * (low + n) + 2) + 8 * (64 * n + 2 * low * width)
             workspace = max(workspace, size)
         size = tables + 8 * (2 * workspace + intermediate)
         return dict(
