@@ -324,3 +324,35 @@ def test_batch_direct_fields(tmp_path, extra):
         with np.load(tmp_path / "cpu" / f) as a, np.load(tmp_path / "cuda" / f) as b:
             j = a["jones_um"]
             assert np.linalg.norm(j - b["jones_um"]) < 1.0e-4 * np.linalg.norm(j)
+
+
+@pytest.mark.parametrize("check,width", [(-1, None), (-1, 81), (32, None), (16, 608), (16, 1300)])
+def test_tensor_lu_and_panels(tmp_path, check, width):
+    """Include partial diagonal tiles, the two RHS widths and a full FP64 check."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 2.4, ref=0 if check < 0 else 1)
+    opts = dict(
+        index=1.465,
+        loss=0.009653489,
+        order=8 if check < 0 else 26,
+        check=check,
+        theta=[0.0, 15.0, 89.0, 171.0, 180.0],
+        scratch=tmp_path,
+    )
+    with facets.Session(device="cuda", threads=2) as session:
+        reference = session.solve(body, **opts)
+        result = session.solve(body, tensor_lu=True, gpu_tile=width, **opts)
+    r = result.report
+    assert r["tensor_lu_requested"] and r["gpu_waves"]
+    assert r["tensor_lu"] != r["lu_fallback"]
+    if r["tensor_lu"]:
+        assert r["lu_block"] == 256
+    assert r["factor_s"] > 0 and r["triangular_s"] > 0
+    assert r["residual_max"] < 5e-5
+    assert r["residual_columns"] == (r["columns"] if check < 0 else 2)
+    assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * 2**30
+    err = np.max(abs(result.matrix - reference.matrix) / reference.matrix[:, :1, :1])
+    print("tensor LU", width, r["tensor_lu"], r["residual_max"], err)
+    assert err < 5e-5
+    assert not list(tmp_path.iterdir())

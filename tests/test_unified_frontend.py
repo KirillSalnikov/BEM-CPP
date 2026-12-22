@@ -609,3 +609,16 @@ def test_wrong_batch_flags_are_rejected(tmp_path):
     ):
         np.savetxt(table, [item])
         fail(*common)
+
+
+def test_tensor_lu_cli(capsys):
+    opts = ("--ka", 5.23, "--device", "cuda", "--L", 36, "--tensor-lu")
+    call("plan", "--shape", "greek", *opts)
+    r = json.loads(capsys.readouterr().out)
+    assert r["tensor_lu_requested"] and r["gpu_waves"]
+    call("ensemble", "--plan", "--shapes", "greek", "sphere", *opts)
+    cases = json.loads(capsys.readouterr().out)["resources"]["cases"]
+    assert all(c["tensor_lu_requested"] for c in cases)
+    fail("plan", "--shape", "prism", *opts)
+    for extra in [("--fp64",), ("--check", 8), ("--no-gpu-weights",), ("--device", "cpu")]:
+        fail("plan", "--shape", "greek", *opts, *extra)

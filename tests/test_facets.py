@@ -264,3 +264,37 @@ def test_meridian_matches_nonuniform_detector_angles():
         b, m = project.meridian(harmonic, *beam, theta, u, 2, True)
         assert n == 2 * L + 1 and m == len(theta)
         assert np.linalg.norm(a - b) < 5.0e-12 * np.linalg.norm(b)
+
+
+def test_tensor_lu_plan_and_guards():
+    body = mesh.load_mesh("greek", 5.23)
+    opts = dict(device="cuda", degree=2, order=36, plan=True, tensor_lu=True)
+    full = facets.solve(body, **opts).report
+    panel = facets.solve(body, gpu_arrays_gib=3.1, **opts).report
+    assert panel["tensor_lu_requested"] and panel["gpu_weights"] and panel["gpu_waves"]
+    assert full["columns"] == panel["columns"] == 2736
+    assert panel["resources"]["gpu_array_gib"] <= 3.1 < full["resources"]["gpu_array_gib"]
+    assert panel["gpu_tile"] and full["gpu_tile"] is None
+    assert full["resources"]["tensor_scratch_gib"] > 36 * 256 * 19248 / facets.GIB
+    assert facets.solve(body, **opts, check=-1).report["gpu_waves"]
+    for changes in (
+        dict(device="cpu"),
+        dict(bits=64),
+        dict(task="fixed", order=None),
+        dict(check=0),
+        dict(check=15),
+        dict(verify_gpu=True),
+        dict(gpu_weights=False),
+    ):
+        with pytest.raises(ValueError, match="tensor-lu"):
+            facets.solve(body, **{**opts, **changes})
+
+
+@pytest.mark.parametrize("n,block", [(39996, 256), (40000, 128), (43244, 128)])
+def test_tensor_lu_scratch_budget(n, block):
+    size = {"matrix_gib": n * n * 8 / facets.GIB}
+    width, estimate = facets._device_arrays(size, n // 4, 54, 32, 16, True, None, 14.25, True)
+    assert width is not None and estimate <= 14.25
+    assert estimate >= (n * n * 8 + 36 * block * n) / facets.GIB
+    with pytest.raises(MemoryError):
+        facets._device_arrays(size, n // 4, 54, 32, 16, True, None, size["matrix_gib"], True)

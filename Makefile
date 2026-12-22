@@ -61,8 +61,9 @@ check-exact: $(BUILD)/check_exact
 check: cpu $(BUILD)/check_tiles $(BUILD)/attribution
 	$(BUILD)/check_tiles
 	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m pytest -q tests --ignore=tests/test_gpu.py
-check-gpu: cpu cuda $(BUILD)/check_product_cuda
+check-gpu: cpu cuda $(BUILD)/check_product_cuda $(BUILD)/check_tensor_cuda
 	$(BUILD)/check_product_cuda
+	$(BUILD)/check_tensor_cuda
 	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 BEM_TEST_CUDA=1 python3 -m pytest -q -s tests/test_gpu.py
 
 $(BUILD)/angular.o: surface/angular.cpp surface/angular.hpp surface/waves.hpp surface/geometry.hpp | $(BUILD)
@@ -101,5 +102,9 @@ $(BUILD)/facets: $(FACETS) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< $(BLAS) -o $@
 $(BUILD)/triangles.o: facets/device.cu $(wildcard facets/*.hpp) $(wildcard surface/*.hpp) | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -Xcompiler=-fopenmp -c $< -o $@
-$(BUILD)/facets_cuda: $(FACETS) $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o | $(BUILD)
-	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o $(BLAS) $(CUDA_LIBS) -o $@
+$(BUILD)/check_tensor_cuda: tests/check_tensor.cpp facets/tensor_lu.hpp $(wildcard surface/*.hpp) $(BUILD)/fast_update.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/fast_update.o $(BLAS) $(CUDA_LIBS) -o $@
+$(BUILD)/fast_update.o: facets/fast_update.cu | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -c $< -o $@
+$(BUILD)/facets_cuda: $(FACETS) $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o $(BUILD)/fast_update.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o $(BUILD)/fast_update.o $(BLAS) $(CUDA_LIBS) -o $@

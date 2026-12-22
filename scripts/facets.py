@@ -308,7 +308,7 @@ def estimate(
     )
 
 
-def _device_arrays(resources, points, L, bits, check, gpu_weights, width, budget):
+def _device_arrays(resources, points, L, bits, check, gpu_weights, width, budget, tensor_lu=False):
     """Choose storage without changing the surface or the set of T modes.
 
     Library workspace, the driver and other clients are outside this model.
@@ -322,7 +322,16 @@ def _device_arrays(resources, points, L, bits, check, gpu_weights, width, budget
         q = 2 * L * (L + 2)
         pairs = (L + 1) * (L + 2) // 2
         seeds = (72 + 48 * (L + 1) + 8 * pairs) * points + 16 * (q + pairs)
-        if check >= 0:
+        if tensor_lu:
+            # During LU the mode tables have been released. Tiled solves
+            # borrow the observer for updates after releasing LU scratch.
+            block = 128 if n >= 40000 else 256
+            scratch = 36 * n * block + 4 * (1 + (n + block - 1) // block)
+            resources["tensor_scratch_gib"] = scratch / GIB
+            assembly = max(assembly, (n * n * size + scratch) / GIB)
+            codes = 32 * (n + q) if check > 0 else 0
+            full = max(full, ((n * n + 2 * n * q) * size + scratch + codes) / GIB)
+        if check >= 0 or tensor_lu:
             full = max(full, ((n * n + 2 * n * q) * size + seeds) / GIB)
 
         def panel(w):
@@ -399,6 +408,7 @@ def solve(
     gpu_weights=None,
     gpu_tile=None,
     gpu_arrays_gib=None,
+    tensor_lu=False,
     verify_gpu=False,
     save_t=None,
     scratch=None,
@@ -466,6 +476,22 @@ def solve(
     else:
         npnt = faces * (degree + 1) * (degree + 2) // 2
         gpu_ok = device == "cuda" and npnt <= 65535
+    if tensor_lu:
+        if (
+            device != "cuda"
+            or not harmonic
+            or bits != 32
+            or gpu_weights is False
+            or verify_gpu
+            or not gpu_ok
+            or 4 * npnt > 65535
+            or (0 <= check < 16)
+        ):
+            raise ValueError(
+                "--tensor-lu requires a harmonic FP32 CUDA solve with GPU quadrature, "
+                "<=65535 rows, --check >=16 or all, and no verify_gpu"
+            )
+        gpu_weights = True
     if gpu_arrays_gib is not None:
         if (
             not math.isfinite(gpu_arrays_gib)
@@ -522,11 +548,11 @@ def solve(
     )
     if device == "cuda":
         gpu_tile, resources["gpu_array_gib"] = _device_arrays(
-            resources, npnt, L, bits, check, gpu_weights, gpu_tile, gpu_arrays_gib
+            resources, npnt, L, bits, check, gpu_weights, gpu_tile, gpu_arrays_gib, tensor_lu
         )
         if gpu_arrays_gib is not None:
             resources["gpu_array_budget_gib"] = gpu_arrays_gib
-    gpu_waves = bool(gpu_weights and L and (check >= 0 or gpu_tile))
+    gpu_waves = bool(gpu_weights and L and (check >= 0 or gpu_tile or tensor_lu))
     if members is not None:
         extra = 64 * len(theta) * len(rays) / GIB
         resources["approx_ram_gib"] += 1.1 * extra
@@ -548,6 +574,7 @@ def solve(
         gpu_weights=gpu_weights,
         gpu_waves=gpu_waves,
         gpu_tile=gpu_tile,
+        tensor_lu_requested=tensor_lu,
         task=task,
         device=device,
         threads=threads,
@@ -613,6 +640,8 @@ def solve(
             (work / "patches").write_text(layout)
         if gpu_weights:
             (work / "gpu_weights").touch()
+        if tensor_lu:
+            (work / "tensor_lu").touch()
         if gpu_tile:
             (work / "gpu_tile").write_text(f"{gpu_tile}\n", encoding="ascii")
         if verify_gpu:
@@ -646,6 +675,8 @@ def solve(
                         f"{binary.name} exited with {process.returncode} {process.stderr or ''}"
                     )
             report.update(json.loads((work / "solver.json").read_text()))
+            if tensor_lu and not (report.get("tensor_lu") or report.get("lu_fallback")):
+                raise RuntimeError("rebuild facets_cuda to enable --tensor-lu")
             if task == "analytic-average":
                 before = time.monotonic()
                 matrix = angular(work, L, wavelength, theta, threads)

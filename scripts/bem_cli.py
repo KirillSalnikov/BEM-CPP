@@ -269,6 +269,11 @@ def common(p, ensemble=False):
         default=None,
         help="ближняя квадратура CUDA для призмы или треугольной сетки",
     )
+    js.add_argument(
+        "--tensor-lu",
+        action="store_true",
+        help="ускорить LU на треугольниках с проверкой невязки (CUDA FP32, T-матрица)",
+    )
     tiles = js.add_mutually_exclusive_group()
     tiles.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
     tiles.add_argument(
@@ -456,6 +461,8 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.tensor_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
+        raise ValueError("--tensor-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
     if a.gpu_arrays_gib is not None and not a.generic:
         raise ValueError("--gpu-arrays-gib применяется на треугольниках, выберите --method facets")
     if a.device != "cuda" and (
@@ -641,6 +648,7 @@ def general_inputs(a):
         gpu_weights=a.gpu_weights,
         gpu_tile=a.gpu_tile,
         gpu_arrays_gib=a.gpu_arrays_gib,
+        **({"tensor_lu": True} if a.tensor_lu else {}),
         theta=direct_angles(a, m.report["radius_k"]),
         incident=a.beam,
         euler=default_euler(a, m.report["radius_k"]),
@@ -731,6 +739,10 @@ def ensemble_average(a):
                     "residual_max",
                     "gpu_weights",
                     "gpu_tile",
+                    "tensor_lu",
+                    "lu_fallback",
+                    "factor_s",
+                    "triangular_s",
                     "csca",
                     "cext",
                 )

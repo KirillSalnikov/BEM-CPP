@@ -6,6 +6,7 @@
 #ifdef PRISM_CUDA
 #include "../surface/cuda.hpp"
 #include "device.hpp"
+#include "tensor_lu.hpp"
 #endif
 
 namespace prism::facets {
@@ -13,6 +14,8 @@ struct Job {
     std::string dir;
     double m,loss,wavelength,reach;
     int faces,degree,order,quadrature,threads,bits,check,tile=0;
+    bool tensor_lu=false,lu_fallback=false;
+    double retry_s=0.;
     std::vector<V> corners;
     std::unique_ptr<directions::Grid> grid;
     explicit Job(const std::string& path):dir(path) {
@@ -33,6 +36,17 @@ struct Job {
                 throw std::invalid_argument("invalid GPU wave panel");
 #else
             throw std::invalid_argument("GPU wave panels require CUDA");
+#endif
+        }
+        if(std::filesystem::exists(dir+"/tensor_lu")) {
+#ifdef PRISM_CUDA
+            if(bits!=32 || !order || (check>=0 && check<16) ||
+               !std::filesystem::exists(dir+"/gpu_weights") ||
+               std::filesystem::exists(dir+"/verify_gpu"))
+                throw std::invalid_argument("invalid tensor LU configuration");
+            tensor_lu=true;
+#else
+            throw std::invalid_argument("tensor LU requires CUDA");
 #endif
         }
         corners.resize(size_t(faces)*3);
@@ -160,7 +174,7 @@ template<class T,class Mesh> double incoming_device(const Job& job,const Mesh& m
 // operands and q*w coefficients of T. No angular mode is discarded.
 struct PanelTimes { double waves=0.,projection=0.; };
 template<class T,class Mesh> PanelTimes panel_solve(
-        const Job& job,const Mesh& mesh,CudaSolver<T>& solver,Matrix<T>& b,Matrix<T>& t,
+        const Job& job,const Mesh& mesh,FacetSolver<T>& solver,Matrix<T>& b,Matrix<T>& t,
         Matrix<Z>& right,Matrix<Z>& compressed) {
     const int n=b.nr,q=t.nc,width=std::min(q,job.tile);
     if(width<=0 || t.nr!=q || (job.check<0 && b.nc!=q))
@@ -186,14 +200,17 @@ template<class T,class Mesh> PanelTimes panel_solve(
     for(int j=0;j<q;j+=width) {
         const int nj=std::min(width,q-j);
         const double wave_start=seconds();
-        dense_waves(solver.waves,nj,solver.modes.ptr+j,solver.b.ptr,solver.obs.ptr,job.bits==64);
+        const bool reuse=solver.fast && width>=576 && nj>=512 && nj<=n;
+        dense_waves(solver.waves,nj,solver.modes.ptr+j,solver.b.ptr,
+                    reuse?nullptr:solver.obs.ptr,job.bits==64);
         if(job.check>0)add(right,j,nj);
         elapsed.waves+=seconds()-wave_start;
-        solver.substitute(n,nj);
+        solver.substitute(n,nj,reuse);
         if(job.check>0)add(compressed,j,nj);
         if(job.check<0)solver.b.get(b.col(j),size_t(n)*nj);
         const double project_start=seconds();
-        // The diagonal panel reuses the already synthesized observer.
+        // Tensor solves can use the observer as scratch until this point.
+        if(reuse)dense_waves(solver.waves,nj,solver.modes.ptr+j,nullptr,solver.obs.ptr,false);
         solver.contract_panel(n,nj,nj,j,q);
         for(int i=0;i<q;i+=width)if(i!=j) {
             const int ni=std::min(width,q-i);
@@ -260,8 +277,12 @@ Verification residual(const Job& job,const Mesh& mesh,Matrix<Z>& source,const Ma
     report.columns=x.nc;
     double numerator=0.,denominator=0.;
     for(int k=0;k<x.nc;++k) {
-        if(!std::isfinite(r2[k]) || !std::isfinite(b2[k]))
+        if(!std::isfinite(r2[k]) || !std::isfinite(b2[k])) {
+#ifdef PRISM_CUDA
+            if(job.tensor_lu)throw TensorRetry("nonfinite FP64 residual");
+#endif
             throw std::runtime_error("nonfinite FP64 residual");
+        }
         report.largest=std::max(report.largest,std::sqrt(r2[k]/std::max(1.e-300,b2[k])));
         numerator+=r2[k];denominator+=b2[k];
     }
@@ -278,8 +299,13 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     double panel_waves=0.,panel_projection=0.;
     Matrix<T> panels(0,0);
 #ifdef PRISM_CUDA
-    CudaSolver<T> device;
-    const size_t need=sizeof(T)*(size_t(n)*n+size_t(width)*n*(job.order?2:1)+(job.order?size_t(width)*q:0));
+    FacetSolver<T> device;
+    device.fast=job.tensor_lu;
+    size_t need=sizeof(T)*(size_t(n)*n+size_t(width)*n*(job.order?2:1)+(job.order?size_t(width)*q:0));
+    if(device.fast) {
+        const size_t rhs=job.tile?0:2*size_t(n)*q;
+        need=std::max(need,sizeof(T)*(size_t(n)*n+rhs)+tensor::bytes(n,tensor::width(n)));
+    }
     if(need+(192ULL<<20)>device.available_bytes())throw std::runtime_error("insufficient free VRAM for dense facets");
 #endif
     const double setup=seconds();
@@ -318,7 +344,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #endif
     if(!accelerated)a=geom.template build<T>(0,np);
     const double assembly=seconds();
-    const bool gpu_waves=accelerated && job.order>0 && (job.check>=0 || job.tile);
+    const bool gpu_waves=accelerated && job.order>0 && (job.check>=0 || job.tile || job.tensor_lu || job.lu_fallback);
     Matrix<T> b(n,gpu_waves && job.check>=0?0:q),obs(job.order && !gpu_waves?q:0,n);
     Matrix<Z> right(0,0),compressed(0,0);
 #ifdef PRISM_CUDA
@@ -328,7 +354,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         panels=Matrix<T>(q,q);
     } else if(gpu_waves) {
         wave_error=incoming_device(job,geom,device,q,compare);
-        if(count)right=reduce_device(device,n,q);
+        if(job.check>0)right=reduce_device(device,n,q);
     } else
 #endif
     {
@@ -345,9 +371,13 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     } else if(gpu_waves) {
         device.decompose(n);
         device.substitute(n,q);
-        if(count)compressed=reduce_device(device,n,q);
+        if(job.check>0)compressed=reduce_device(device,n,q);
+        if(job.check<0)device.b.get(b.raw(),b.data.size());
     } else {
-        device.factor(a,b,0);
+        if(a.nr)device.a.put(a.raw(),a.data.size());
+        device.b.put(b.raw(),b.data.size());
+        device.decompose(n);
+        device.substitute(n,q);
         if(count || !job.order)device.b.get(b.raw(),b.data.size());
     }
     device.record_peak();
@@ -362,12 +392,24 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     const Verification error=count?residual(job,geom,right,b,count,std::move(compressed)):Verification{};
     std::vector<Z>().swap(right.data);
     const double checks=seconds();
+#ifdef PRISM_CUDA
+    if(!(error.largest<=tensor_residual_limit) || !std::isfinite(error.frobenius)) {
+        if(job.tensor_lu)throw TensorRetry("FP64 residual exceeds tolerance");
+        if(job.lu_fallback)throw std::runtime_error("FP64 residual exceeds tolerance after pivoting");
+    }
+#endif
     if(!std::isfinite(error.largest))throw std::runtime_error("invalid residual");
     double csca=0.,cext=0.,reciprocity=0.,column_defect=0.;
     if(job.order) {
         Matrix<T> t=job.tile?std::move(panels):Matrix<T>(q,q);
 #ifdef PRISM_CUDA
-        if(!job.tile)device.project(obs,b,t,q);
+        if(!job.tile) {
+            // In direct GPU mode project() treats host RHS columns as
+            // extra incident beams. A complete audit only needed a copy
+            // of the q solved modes, which has already been checked.
+            if(gpu_waves && b.nc)b=Matrix<T>(n,0);
+            device.project(obs,b,t,q);
+        }
 #else
         multiply(obs,b,t);
 #endif
@@ -398,6 +440,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         reciprocity=std::sqrt(gap/std::max(norm,1.e-300));
         csca=norm*sq(job.wavelength)/(2*pi);
         cext=ext*sq(job.wavelength)/(2*pi);
+#ifdef PRISM_CUDA
+        if(job.tensor_lu && !(std::isfinite(cext) && std::isfinite(csca) && std::isfinite(reciprocity)))
+            throw TensorRetry("nonfinite T-matrix");
+#endif
     } else {
         std::vector<directions::Position> pts;
         pts.reserve(np);
@@ -428,6 +474,11 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("column_defect",column_defect);
     }
 #ifdef PRISM_CUDA
+    field("tensor_lu",job.tensor_lu?"true":"false");
+    field("lu_fallback",job.lu_fallback?"true":"false");
+    field("factor_s",device.factor_s);field("triangular_s",device.triangular_s);
+    if(job.lu_fallback)field("retry_s",job.retry_s);
+    if(job.tensor_lu)field("lu_block",tensor::width(n));
     field("gpu_array_bytes",device.peak);
     field("gpu_weights",accelerated?"true":"false");
     field("gpu_waves",gpu_waves?"true":"false");
@@ -442,7 +493,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         }
     }
 #endif
-    out<<"  \"total_s\": "<<stop-start<<"\n}\n";
+    out<<"  \"total_s\": "<<stop-start+job.retry_s<<"\n}\n";
 }
 template<class T> void run(const Job& job) {
     const double start=seconds();
@@ -459,6 +510,21 @@ template<class T> void run(const Job& job) {
 
 static void execute(const std::string& path) {
     prism::facets::Job job(path);
+#ifdef PRISM_CUDA
+    if(job.tensor_lu) {
+        const double start=prism::seconds();
+        try {
+            prism::facets::run<prism::C>(job);
+            return;
+        } catch(const prism::facets::TensorRetry& e) {
+            // The input remains immutable. Never pivot the partially factored buffer.
+            std::cerr<<e.what()<<", rebuilding with pivoted cuSOLVER\n";
+            job.tensor_lu=false;
+            job.lu_fallback=true;
+            job.retry_s=prism::seconds()-start;
+        }
+    }
+#endif
     if(job.bits==64)prism::facets::run<prism::Z>(job);
     else prism::facets::run<prism::C>(job);
 }

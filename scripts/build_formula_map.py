@@ -1,4 +1,4 @@
-"""Resolve @code markers to versioned line links and render a self-contained map."""
+"""Resolve @code markers against this checkout and render a self-contained map."""
 
 import argparse
 from hashlib import sha256
@@ -12,7 +12,8 @@ DOC = ROOT / "docs"
 TEMPLATE = DOC / "formulas.md.in"
 MARKDOWN = DOC / "formulas.md"
 OUT = DOC / "formulas.html"
-BASE = "https://github.com/KirillSalnikov/BEM-CPP/blob/v" + (ROOT / "VERSION").read_text().strip()
+# Relative links follow both the checked-out branch and a downloaded source tree.
+BASE = ".."
 PATTERN = re.compile(r"^@code (\S+) \| (.+)$", re.M)
 CSS = """<style>
 body{max-width:57rem;padding:2rem;color:#17364a;font:17px/1.53 system-ui,sans-serif}
