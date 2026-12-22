@@ -1,4 +1,4 @@
-<!-- source dc8a62617cd4538bad28da5e057dc5b4ad053db8be9c247a4bc0727f445edd12 | rendered 7e754cceb8468f4e65d9ea6916e8aa8de3e8a3b00f4eef709c99eb27dacec4ed -->
+<!-- source c1ac220f432e611945f73cd4230fa67301de0e38862e296d3823861a5b111573 | rendered cefc70dbfae07b8151c82d02a6a735371cbb5c75c5aadc8ba98d3dc97756b4c6 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -196,6 +196,12 @@ id="toc-квадратура-и-симметрия">Квадратура и си
 <li><a href="#ускоренная-факторизация-для-общей-формы"
 id="toc-ускоренная-факторизация-для-общей-формы">Ускоренная факторизация
 для общей формы</a></li>
+<li><a href="#поточное-исключение-по-блокам-строк"
+id="toc-поточное-исключение-по-блокам-строк">Поточное исключение по
+блокам строк</a></li>
+<li><a href="#одна-плоская-волна-без-плотной-матрицы"
+id="toc-одна-плоская-волна-без-плотной-матрицы">Одна плоская волна без
+плотной матрицы</a></li>
 <li><a href="#от-токов-к-наблюдаемым-величинам"
 id="toc-от-токов-к-наблюдаемым-величинам">От токов к наблюдаемым
 величинам</a></li>
@@ -274,8 +280,8 @@ iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 <code>facets/operator.hpp</code>, строка 114</li>
 <li><a href="../facets/operator.hpp#L192"><code>put</code></a> ·
 <code>facets/operator.hpp</code>, строка 192</li>
-<li><a href="../facets/solve.cpp#L68"><code>incoming</code></a> ·
-<code>facets/solve.cpp</code>, строка 68</li>
+<li><a href="../facets/solve.cpp#L98"><code>incoming</code></a> ·
+<code>facets/solve.cpp</code>, строка 98</li>
 </ul>
 </section>
 <section id="квадратура-и-симметрия" class="level2">
@@ -290,12 +296,12 @@ iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 <ul>
 <li><a href="../facets/operator.hpp#L149"><code>corrected</code></a> ·
 <code>facets/operator.hpp</code>, строка 149</li>
-<li><a href="../facets/device.cu#L427"><code>fan_integral</code></a> ·
-<code>facets/device.cu</code>, строка 427</li>
+<li><a href="../facets/device.cu#L439"><code>fan_integral</code></a> ·
+<code>facets/device.cu</code>, строка 439</li>
 <li><a href="../facets/patches.hpp#L76"><code>near_weights</code></a> ·
 <code>facets/patches.hpp</code>, строка 76</li>
-<li><a href="../facets/device.cu#L114"><code>horizontal</code></a> ·
-<code>facets/device.cu</code>, строка 114</li>
+<li><a href="../facets/device.cu#L115"><code>horizontal</code></a> ·
+<code>facets/device.cu</code>, строка 115</li>
 <li><a href="../surface/weights.hpp#L275"><code>Near</code></a> ·
 <code>surface/weights.hpp</code>, строка 275</li>
 <li><a href="../surface/product.cu#L351"><code>device_product</code></a>
@@ -319,8 +325,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <code>surface/probes.hpp</code>, строка 51</li>
 <li><a href="../surface/solver.hpp#L25"><code>solve</code></a> ·
 <code>surface/solver.hpp</code>, строка 25</li>
-<li><a href="../facets/solve.cpp#L293"><code>compute</code></a> ·
-<code>facets/solve.cpp</code>, строка 293</li>
+<li><a href="../facets/solve.cpp#L326"><code>compute</code></a> ·
+<code>facets/solve.cpp</code>, строка 326</li>
 </ul>
 <p>На треугольной сетке ключ <code>--gpu-tile</code> разбивает множество
 мод на группы
@@ -354,8 +360,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <ul>
 <li><a href="../scripts/facets.py#L311"><code>_device_arrays</code></a>
 · <code>scripts/facets.py</code>, строка 311</li>
-<li><a href="../facets/solve.cpp#L176"><code>panel_solve</code></a> ·
-<code>facets/solve.cpp</code>, строка 176</li>
+<li><a href="../facets/solve.cpp#L206"><code>panel_solve</code></a> ·
+<code>facets/solve.cpp</code>, строка 206</li>
 <li><a href="../surface/cuda.hpp#L432"><code>contract_panel</code></a> ·
 <code>surface/cuda.hpp</code>, строка 432</li>
 </ul>
@@ -397,6 +403,72 @@ href="../facets/fast_update.cu#L47"><code>compensated_update</code></a>
 <code>facets/tensor_lu.hpp</code>, строка 22</li>
 <li><a href="../facets/tensor_lu.hpp#L64"><code>substitute</code></a> ·
 <code>facets/tensor_lu.hpp</code>, строка 64</li>
+</ul>
+</section>
+<section id="поточное-исключение-по-блокам-строк" class="level2">
+<h2>Поточное исключение по блокам строк</h2>
+<p>При <code>--stream-lu</code> на устройстве хранится одна полоса
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><msub><mi>A</mi><mrow><mi>i</mi><mo>,</mo><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>B</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[A_{i,:}\mid B_i]</annotation></semantics></math>.
+Для каждой уже обработанной строки
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>&lt;</mo><mi>i</mi></mrow><annotation encoding="application/x-tex">k&lt;i</annotation></semantics></math>
+из правой части этой полосы вычитается
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><msup><mi>A</mi><mo>′</mo></msup><mrow><mi>i</mi><mi>k</mi></mrow></msub><mo stretchy="false" form="prefix">[</mo><msub><mi>U</mi><mrow><mi>k</mi><mo>,</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>Y</mi><mi>k</mi></msub><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">A&#39;_{ik}[U_{k,k+1:}\mid Y_k]</annotation></semantics></math>.
+Остаток нормируется решением</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><msub><mi>U</mi><mrow><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>Y</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><msup><mi>A</mi><mo>′</mo></msup><mrow><mi>i</mi><mi>i</mi></mrow></msub><msup><mo stretchy="false" form="postfix">)</mo><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="false" form="prefix">[</mo><msub><msup><mi>A</mi><mo>′</mo></msup><mrow><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><msup><mi>B</mi><mo>′</mo></msup><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+[U_{i,i+1:}\mid Y_i]=(A&#39;_{ii})^{-1}[A&#39;_{i,i+1:}\mid B&#39;_i].
+</annotation></semantics></math></p>
+<p>В ОЗУ сохраняются
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>
+без единичной диагонали и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Y</mi><annotation encoding="application/x-tex">Y</annotation></semantics></math>.
+При обратном ходе
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>X</mi><mi>i</mi></msub><mo>=</mo><msub><mi>Y</mi><mi>i</mi></msub><mo>−</mo><msub><mo>∑</mo><mrow><mi>j</mi><mo>&gt;</mo><mi>i</mi></mrow></msub><msub><mi>U</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>X</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">X_i=Y_i-\sum_{j&gt;i}U_{ij}X_j</annotation></semantics></math>,
+а
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>P</mi><mi>i</mi></msub><msub><mi>X</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">T=\sum_iP_iX_i</annotation></semantics></math>.
+Для размеров блоков
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mi>i</mi></msub><annotation encoding="application/x-tex">w_i</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>w</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">n=\sum_i w_i</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
+падающих мод хранилище на CPU занимает
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>−</mo><msub><mo>∑</mo><mi>i</mi></msub><msubsup><mi>w</mi><mi>i</mi><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><mo>+</mo><mi>n</mi><mi>q</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">8[(n^2-\sum_i w_i^2)/2+nq]</annotation></semantics></math>
+байт в комплексном FP32. Выбор ведущего элемента в резервной схеме
+ограничен диагональным блоком.</p>
+<ul>
+<li><a href="../scripts/facets.py#L357"><code>_stream_arrays</code></a>
+· <code>scripts/facets.py</code>, строка 357</li>
+<li><a
+href="../facets/stream_lu.hpp#L32"><code>stream_project</code></a> ·
+<code>facets/stream_lu.hpp</code>, строка 32</li>
+<li><a
+href="../tests/test_gpu.py#L362"><code>test_streamed_matches_resident_lu</code></a>
+· <code>tests/test_gpu.py</code>, строка 362</li>
+</ul>
+</section>
+<section id="одна-плоская-волна-без-плотной-матрицы" class="level2">
+<h2>Одна плоская волна без плотной матрицы</h2>
+<p>Для <code>--krylov</code> хранится список близких треугольников для
+каждого узла. Дальняя часть применяет узловую квадратуру ко всем
+остальным источникам. Ближняя часть применяет сохранённые интегралы с
+поправками. Скачок на диагонали равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mi>d</mi><mo>,</mo><mi>d</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">D=\operatorname{diag}(1,1,d,d)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mi>m</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">d=(1+m^2)/2</annotation></semantics></math>
+в каждом узле. Глобальный GMRES с перезапусками одновременно уменьшает
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><msup><mi>D</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="false" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>A</mi><mi>X</mi><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\|D^{-1}(B-AX)\|_F</annotation></semantics></math>
+для двух поляризаций. Невязка на выходе дополнительно проверяется на CPU
+для исходной системы без предобусловливания.</p>
+<ul>
+<li><a href="../scripts/krylov.py#L32"><code>memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 32</li>
+<li><a href="../facets/krylov.cuh#L72"><code>distant_field</code></a> ·
+<code>facets/krylov.cuh</code>, строка 72</li>
+<li><a href="../facets/krylov.cuh#L128"><code>corrected_field</code></a>
+· <code>facets/krylov.cuh</code>, строка 128</li>
+<li><a href="../facets/krylov.cuh#L384"><code>krylov_solve</code></a> ·
+<code>facets/krylov.cuh</code>, строка 384</li>
+<li><a
+href="../tests/test_gpu.py#L406"><code>test_matrix_free_two_polarizations</code></a>
+· <code>tests/test_gpu.py</code>, строка 406</li>
 </ul>
 </section>
 <section id="от-токов-к-наблюдаемым-величинам" class="level2">
@@ -528,8 +600,8 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
 Остальные два угла падения требуют уточнения.</p>
 <ul>
-<li><a href="../scripts/bem_cli.py#L550"><code>default_euler</code></a>
-· <code>scripts/bem_cli.py</code>, строка 550</li>
+<li><a href="../scripts/bem_cli.py#L569"><code>default_euler</code></a>
+· <code>scripts/bem_cli.py</code>, строка 569</li>
 <li><a href="../facets/directions.hpp#L59"><code>accumulate</code></a> ·
 <code>facets/directions.hpp</code>, строка 59</li>
 </ul>
@@ -553,8 +625,8 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 · <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</li>
 <li><a href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
 <code>scripts/quadrature.py</code>, строка 9</li>
-<li><a href="../scripts/bem_cli.py#L1108"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1108</li>
+<li><a href="../scripts/bem_cli.py#L1136"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1136</li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -595,19 +667,19 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <ul>
 <li><a href="../surface/residual.hpp#L73"><code>Residual</code></a> ·
 <code>surface/residual.hpp</code>, строка 73</li>
-<li><a href="../facets/solve.cpp#L249"><code>residual</code></a> ·
-<code>facets/solve.cpp</code>, строка 249</li>
-<li><a href="../facets/solve.cpp#L147"><code>incoming_device</code></a>
-· <code>facets/solve.cpp</code>, строка 147</li>
-<li><a href="../facets/device.cu#L571"><code>regular_columns</code></a>
-· <code>facets/device.cu</code>, строка 571</li>
+<li><a href="../facets/solve.cpp#L282"><code>residual</code></a> ·
+<code>facets/solve.cpp</code>, строка 282</li>
+<li><a href="../facets/solve.cpp#L177"><code>incoming_device</code></a>
+· <code>facets/solve.cpp</code>, строка 177</li>
+<li><a href="../facets/device.cu#L589"><code>regular_columns</code></a>
+· <code>facets/device.cu</code>, строка 589</li>
 <li><a href="../scripts/ensemble.py#L99"><code>iter_results</code></a> ·
 <code>scripts/ensemble.py</code>, строка 99</li>
 <li><a
-href="../scripts/bem_cli.py#L1177"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1177</li>
-<li><a href="../scripts/bem_cli.py#L1226"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1226</li>
+href="../scripts/bem_cli.py#L1205"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1205</li>
+<li><a href="../scripts/bem_cli.py#L1254"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1254</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

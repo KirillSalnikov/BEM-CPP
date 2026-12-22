@@ -50,9 +50,9 @@ __device__ void kernel(Complex* out,Medium mat,const Orientation& axes,V d,doubl
 }
 
 template<class T>
-__device__ void put(ComplexPair<T>* matrix,int n,int row,int col,int h,Complex v,Complex eps) {
+__device__ void put(ComplexPair<T>* matrix,int n,int row,int col,int h,Complex v,Complex eps,int first=0) {
     const int u=(h%4)/2,b=h%2;
-    auto* p=matrix+4*row+u+size_t(4*col+b)*n;
+    auto* p=matrix+4*(row-first)+u+size_t(4*col+b)*n;
     const bool jump=row==col && u==b;
     if(h<4)*p={T(double(jump)-v.x),T(-v.y)};
     else if(h<8)p[2+2*n]={T((jump?.5*(1.+eps.x):0.)-v.x),T((jump?.5*eps.y:0.)-v.y)};
@@ -65,16 +65,16 @@ __device__ void put(ComplexPair<T>* matrix,int n,int row,int col,int h,Complex v
 // Fill all pairs by nodal quadrature. Corrected interactions replace their
 // entries completely, including both diagonal jump terms.
 template<class T>
-__global__ void distant(const Point* sites,int np,Medium mat,ComplexPair<T>* matrix) {
-    const int i=blockDim.x*blockIdx.x+threadIdx.x,j=blockIdx.y;
-    if(i>=np || i==j)return;
+__global__ void distant(const Point* sites,int np,Medium mat,ComplexPair<T>* matrix,int first=0) {
+    const int i=first+blockDim.x*blockIdx.x+threadIdx.x,j=blockIdx.y;
+    if(i>=np+first || i==j)return;
     const auto& x=sites[i];
     const auto& src=sites[j];
     const Orientation axes(x.f,src.f);
     Complex v[12];
     kernel(v,mat,axes,src.f.local(x.r-src.r),src.area,false);
     #pragma unroll
-    for(int h=0;h<12;++h)put(matrix,np*4,i,j,h,v[h],mat.eps);
+    for(int h=0;h<12;++h)put(matrix,np*4,i,j,h,v[h],mat.eps,first);
 }
 
 struct Node {double t,w;};
@@ -86,7 +86,7 @@ struct Strip {
 struct Target {
     V x;
     Orientation axes;
-    int node,patch,strip;
+    int node,patch,strip,slot,origin;
     bool self;
 };
 struct Details {
@@ -108,7 +108,8 @@ struct Projection {
     const Transfer* projection;
     const double* map;
     double* temp;
-    int pitch;
+    int pitch,first_site;
+    float2* sparse;
 };
 
 __global__ void horizontal(Projection z,Medium mat) {
@@ -197,12 +198,19 @@ __global__ void vertical(Projection z,ComplexPair<T>* matrix,int n,Complex eps) 
             const double weight=z.map[transfer.weights+transfer.n*k+i];
             v.x+=row[off]*weight; v.y+=row[off+1]*weight;
         }
-        put(matrix,n,im.node,transfer.node+i,h,v,eps);
+        if(z.sparse) {
+            // Self interactions have zero curl on the planar patch. Store
+            // just four entries. Jump terms are applied once per target.
+            if(!im.self || h>=8) {
+                size_t offset=im.slot+(im.self?1:3)*(transfer.node+i-im.origin);
+                z.sparse[4*offset+(im.self?h-8:h)]={float(v.x),float(v.y)};
+            }
+        } else put(matrix,n,im.node,transfer.node+i,h,v,eps,z.first_site);
     }
 }
 
 
-struct JobPair {V x,foot;int node,patch;bool self;};
+struct JobPair {V x,foot;int node,patch;bool self;int slot=0;};
 struct Plan {
     std::vector<Strip> strips;
     std::vector<Piece> pieces;
@@ -293,8 +301,9 @@ struct Engine {
     }
     template<class T>
     void near(const Products& g,ComplexPair<T>* matrix,Medium mat,
-              const std::vector<JobPair>& jobs,QuadratureStats& info) {
-        const int n=4*int(g.points.size());
+              const std::vector<JobPair>& jobs,QuadratureStats& info,int first_site,int sites,
+              float2* sparse=nullptr) {
+        const int n=4*sites;
         for(int begin=0;begin<int(jobs.size());) {
             const double start=seconds();
             int last=std::min(int(jobs.size()),begin+1024);
@@ -326,7 +335,7 @@ struct Engine {
                     const auto& job=jobs[j];const auto& p=plans[j-begin];
                     const auto& src=g.triangles[job.patch];
                     const Orientation axes(g.points[job.node].f,src.f);
-                    target.push_back({job.x,axes,job.node,job.patch,int(strip.size()),job.self});
+                    target.push_back({job.x,axes,job.node,job.patch,int(strip.size()),job.slot,src.first,job.self});
                     for(auto v:p.strips) {
                         v.pair=j-first;v.basis+=int(vertical.size());
                         v.start+=int(piece.size());v.last+=int(piece.size());
@@ -348,7 +357,7 @@ struct Engine {
                 upload(vertical_basis,vertical);upload(rows,row);
                 work.reserve(size_t(count)*pitch);
                 const Projection proj{targets.ptr,axes.ptr,cardinal.ptr,gauss_nodes.ptr,strips.ptr,
-                    pieces.ptr,vertical_basis.ptr,rows.ptr,weights.ptr,work.ptr,pitch};
+                    pieces.ptr,vertical_basis.ptr,rows.ptr,weights.ptr,work.ptr,pitch,first_site,sparse};
                 horizontal<<<count,lanes>>>(proj,mat);
                 checked(cudaGetLastError(),"mapped horizontal quadrature");
                 vertical_kernel(proj,matrix,n,mat.eps,row.size());
@@ -368,17 +377,20 @@ struct Engine {
 };
 
 template<class T>
-QuadratureStats build(const Products& g,ComplexPair<T>* a) {
+QuadratureStats build(const Products& g,ComplexPair<T>* a,int first_site=0,int sites=-1) {
     const double start=seconds();
     const auto& m=g.material;
     const Medium mat{{m.m.real(),m.m.imag()},{m.eps.real(),m.eps.imag()},m.scale};
     const int np=int(g.points.size());
+    if(sites==-1)sites=np;
     if(np>65535 || !supported_on_device(g))throw std::invalid_argument("unsupported GPU triangle geometry");
+    if(first_site<0 || sites<=0 || sites>np-first_site)
+        throw std::invalid_argument("invalid target row interval");
     QuadratureStats info{};
     {
         DeviceBuffer<Point> points;
         upload(points,g.points);
-        distant<<<dim3((np+127)/128,np),128>>>(points.ptr,np,mat,a);
+        distant<<<dim3((sites+127)/128,np),128>>>(points.ptr,sites,mat,a,first_site);
         checked(cudaGetLastError(),"mapped distant pairs");
         checked(cudaDeviceSynchronize(),"mapped point assembly");
         info.temporary_bytes=points.capacity*sizeof(Point);
@@ -395,7 +407,7 @@ QuadratureStats build(const Products& g,ComplexPair<T>* a) {
         for(int j=first;j<last;++j) {
             const auto& s=g.triangles[j];
             auto& jobs=sources[j-first];
-            for(int i=0;i<np;++i) {
+            for(int i=first_site;i<first_site+sites;++i) {
                 const bool self=i>=s.first && i<s.first+s.count;
                 V x=s.f.local(g.points[i].r-s.a);
                 if(self)x.z=0.;
@@ -408,7 +420,7 @@ QuadratureStats build(const Products& g,ComplexPair<T>* a) {
         for(const auto& source:sources)count+=source.size();
         jobs.reserve(count);
         for(const auto& source:sources)jobs.insert(jobs.end(),source.begin(),source.end());
-        engine.near(g,a,mat,jobs,info);
+        engine.near(g,a,mat,jobs,info,first_site,sites);
     }
     info.prepare=seconds()-start-info.far-info.integrate;
     return info;
@@ -553,9 +565,15 @@ QuadratureStats build(const Geometry& g,ComplexPair<T>* a) {
 }
 } // namespace mapped
 
+#include "krylov.cuh"
+
 QuadratureStats build_on_device(const Geometry& g,void* a,bool fp64) {
     if(fp64)return mapped::build(g,static_cast<ComplexPair<double>*>(a));
     return mapped::build(g,static_cast<ComplexPair<float>*>(a));
+}
+
+QuadratureStats build_device_rows(const Products& g,void* a,int first,int count) {
+    return mapped::build(g,static_cast<ComplexPair<float>*>(a),first,count);
 }
 
 QuadratureStats build_on_device(const Products& g,void* a,bool fp64) {

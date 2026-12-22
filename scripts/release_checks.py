@@ -34,7 +34,8 @@ def fingerprint():
         files.extend(
             p
             for p in (ROOT / folder).rglob("*")
-            if p.is_file() and p.suffix in (".cpp", ".hpp", ".py", ".f90", ".cu", ".sh", ".obj", ".txt")
+            if p.is_file()
+            and p.suffix in (".cpp", ".hpp", ".py", ".f90", ".cu", ".cuh", ".sh", ".obj", ".txt")
         )
     return hashlib.sha256(entries(files).encode()).hexdigest()
 

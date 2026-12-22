@@ -7,15 +7,33 @@ struct QuadratureStats {
     size_t pairs=0,strips=0,samples=0,batches=0,temporary_bytes=0;
     double far=0.,prepare=0.,integrate=0.;
 };
-inline bool supported_on_device(const Products& g) {
-    if(g.points.size()>65535 || g.split_smooth)return false;
+inline bool supported_patches(const Products& g) {
+    if(g.split_smooth)return false;
     for(const auto& tri:g.triangles)
         if(tri.width>32 || tri.outer.n>128 || tri.longest*g.material.scale>128)return false;
     return true;
 }
+inline bool supported_on_device(const Products& g) {
+    return g.points.size()<=65535 && supported_patches(g);
+}
+struct KrylovOptions {
+    int restart=0,limit=0;
+    double tolerance=0.;
+    size_t budget=0;
+};
+struct KrylovStats {
+    int iterations=0,applications=0,cycles=0;
+    double residual=0.,assembly=0.,apply=0.;
+    size_t peak=0,storage=0,near=0;
+};
+// Two polarizations of one incident wave. No dense operator or T-matrix.
+KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&);
+
 inline bool supported_on_device(const Geometry& g) {
     return g.points.size()<=65535;
 }
+// All sources and a target interval in compact column-major storage.
+QuadratureStats build_device_rows(const Products& g,void* a,int first,int count);
 // 'a' points to one device-resident system matrix, ready for cuSOLVER on return.
 QuadratureStats build_on_device(const Products& g,void* a,bool fp64);
 QuadratureStats build_on_device(const Geometry& g,void* a,bool fp64);

@@ -45,12 +45,12 @@ __global__ void unpack_right(int k,int n,const cuComplex* input,int ld,__half* o
 }
 }
 void compensated_update(cublasHandle_t h,int m,int n,int k,const cuComplex* l,
-                       const cuComplex* r,int ld,cuComplex* dst,void* temp,int* flag) {
+                       const cuComplex* r,int ld,cuComplex* dst,void* temp,int* flag,int ldr) {
     if(n>65535 || k>256 || m>65535)throw std::runtime_error("invalid compensated update");
     auto a=static_cast<__half*>(temp);
     auto b=a+size_t(12)*m*k;
     unpack_left<<<dim3((m+127)/128,k),128>>>(m,k,l,ld,reinterpret_cast<__half2*>(a),flag);
-    unpack_right<<<dim3((k+127)/128,n),128>>>(k,n,r,ld,b,flag);
+    unpack_right<<<dim3((k+127)/128,n),128>>>(k,n,r,ldr?ldr:ld,b,flag);
     if(cudaGetLastError()!=cudaSuccess)throw std::runtime_error("panel expansion failed");
     const float neg=-1.f/(scale*scale),one=1.f;
     const auto status=cublasGemmEx(h,CUBLAS_OP_N,CUBLAS_OP_N,2*m,n,6*k,&neg,

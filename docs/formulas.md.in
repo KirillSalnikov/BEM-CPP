@@ -115,6 +115,42 @@ $\left(\begin{smallmatrix}a&-b\\ b&a\end{smallmatrix}\right)$.
 @code facets/tensor_lu.hpp | inline void decompose(
 @code facets/tensor_lu.hpp | inline void substitute(
 
+## Поточное исключение по блокам строк
+
+При `--stream-lu` на устройстве хранится одна полоса $[A_{i,:}\mid B_i]$.
+Для каждой уже обработанной строки $k<i$ из правой части этой полосы
+вычитается $A'_{ik}[U_{k,k+1:}\mid Y_k]$. Остаток нормируется решением
+
+$$
+[U_{i,i+1:}\mid Y_i]=(A'_{ii})^{-1}[A'_{i,i+1:}\mid B'_i].
+$$
+
+В ОЗУ сохраняются $U$ без единичной диагонали и $Y$.
+При обратном ходе $X_i=Y_i-\sum_{j>i}U_{ij}X_j$, а $T=\sum_iP_iX_i$.
+Для размеров блоков $w_i$, $n=\sum_i w_i$ и $q$ падающих мод хранилище
+на CPU занимает $8[(n^2-\sum_i w_i^2)/2+nq]$ байт в комплексном FP32.
+Выбор ведущего элемента в резервной схеме ограничен диагональным блоком.
+
+@code scripts/facets.py | def _stream_arrays(
+@code facets/stream_lu.hpp | inline StreamTimes stream_project(
+@code tests/test_gpu.py | def test_streamed_matches_resident_lu(
+
+## Одна плоская волна без плотной матрицы
+
+Для `--krylov` хранится список близких треугольников для каждого узла.
+Дальняя часть применяет узловую квадратуру ко всем остальным источникам.
+Ближняя часть применяет сохранённые интегралы с поправками. Скачок на
+диагонали равен $D=\operatorname{diag}(1,1,d,d)$, $d=(1+m^2)/2$ в каждом узле.
+Глобальный GMRES с перезапусками одновременно уменьшает
+$\|D^{-1}(B-AX)\|_F$ для двух поляризаций. Невязка на выходе дополнительно
+проверяется на CPU для исходной системы без предобусловливания.
+
+@code scripts/krylov.py | def memory(
+@code facets/krylov.cuh | __global__ void distant_field(
+@code facets/krylov.cuh | __global__ void corrected_field(
+@code facets/krylov.cuh | KrylovStats krylov_solve(
+@code tests/test_gpu.py | def test_matrix_free_two_polarizations(
+
 ## От токов к наблюдаемым величинам
 
 Для матрицы падающих волн $B$, плотной системы $A$ и проектора излучения $P$

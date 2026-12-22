@@ -100,7 +100,7 @@ $(BUILD)/far: surface/far.cpp surface/waves.hpp surface/geometry.hpp | $(BUILD)
 FACETS := facets/solve.cpp $(wildcard facets/*.hpp) $(wildcard surface/*.hpp)
 $(BUILD)/facets: $(FACETS) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< $(BLAS) -o $@
-$(BUILD)/triangles.o: facets/device.cu $(wildcard facets/*.hpp) $(wildcard surface/*.hpp) | $(BUILD)
+$(BUILD)/triangles.o: facets/device.cu $(wildcard facets/*.cuh) $(wildcard facets/*.hpp) $(wildcard surface/*.hpp) | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -Xcompiler=-fopenmp -c $< -o $@
 $(BUILD)/check_tensor_cuda: tests/check_tensor.cpp facets/tensor_lu.hpp $(wildcard surface/*.hpp) $(BUILD)/fast_update.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/fast_update.o $(BLAS) $(CUDA_LIBS) -o $@

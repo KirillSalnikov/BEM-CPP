@@ -622,3 +622,17 @@ def test_tensor_lu_cli(capsys):
     fail("plan", "--shape", "prism", *opts)
     for extra in [("--fp64",), ("--check", 8), ("--no-gpu-weights",), ("--device", "cpu")]:
         fail("plan", "--shape", "greek", *opts, *extra)
+
+
+def test_stream_and_krylov_cli(capsys):
+    opts = ("--shape", "sphere", "--ka", 4.0, "--device", "cuda", "--density", 0.6)
+    call("plan", *opts, "--L", 10, "--tensor-lu", "--stream-lu", "--gpu-arrays-gib", 0.26)
+    r = json.loads(capsys.readouterr().out)
+    assert r["tensor_lu_requested"] and r["resources"]["stream_blocks"] > 2
+    call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-restart", 42, "--gpu-arrays-gib", 1.0)
+    r = json.loads(capsys.readouterr().out)
+    assert r["krylov"] and r["gmres_restart"] == 42 and r["resources"]["gmres_near_pairs"] > 0
+    fail("plan", *opts, "--task", "fixed", "--stream-lu")
+    fail("plan", *opts, "--krylov")
+    fail("plan", *opts, "--task", "fixed", "--gmres-limit", 23)
+    fail("plan", *opts, "--task", "fixed", "--krylov", "--fp64")

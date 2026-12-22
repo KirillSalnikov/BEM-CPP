@@ -13,9 +13,13 @@ namespace prism::facets {
 struct Job {
     std::string dir;
     double m,loss,wavelength,reach;
-    int faces,degree,order,quadrature,threads,bits,check,tile=0;
+    int faces,degree,order,quadrature,threads,bits,check,tile=0,stream=0;
     bool tensor_lu=false,lu_fallback=false;
     double retry_s=0.;
+    bool krylov=false;
+#ifdef PRISM_CUDA
+    KrylovOptions gmres;
+#endif
     std::vector<V> corners;
     std::unique_ptr<directions::Grid> grid;
     explicit Job(const std::string& path):dir(path) {
@@ -47,6 +51,32 @@ struct Job {
             tensor_lu=true;
 #else
             throw std::invalid_argument("tensor LU requires CUDA");
+#endif
+        }
+        if(std::filesystem::exists(dir+"/stream_lu")) {
+#ifdef PRISM_CUDA
+            std::ifstream input(dir+"/stream_lu");
+            if(!(input>>stream) || stream<4 || stream>65532 || stream%4 || bits!=32 ||
+               tile || !order || degree!=3 || (check>=0 && check<16) ||
+               !std::filesystem::exists(dir+"/gpu_weights") ||
+               std::filesystem::exists(dir+"/verify_gpu"))
+                throw std::invalid_argument("invalid streamed LU configuration");
+#else
+            throw std::invalid_argument("streamed LU requires CUDA");
+#endif
+        }
+        if(std::filesystem::exists(dir+"/krylov")) {
+#ifdef PRISM_CUDA
+            std::ifstream input(dir+"/krylov");
+            if(!(input>>gmres.restart>>gmres.limit>>gmres.tolerance>>gmres.budget)
+                ||gmres.restart<2||gmres.restart>1024||gmres.limit<1||gmres.limit>100000
+                ||!(gmres.tolerance>=1.e-8 && gmres.tolerance<=2.e-5)||!gmres.budget
+                ||bits!=32||order||degree!=3||(check>=0 && check<16)
+                ||!std::filesystem::exists(dir+"/gpu_weights")||std::filesystem::exists(dir+"/verify_gpu"))
+                throw std::invalid_argument("invalid matrix-free GMRES configuration");
+            krylov=true;
+#else
+            throw std::invalid_argument("matrix-free GMRES requires CUDA");
 #endif
         }
         corners.resize(size_t(faces)*3);
@@ -105,14 +135,14 @@ inline std::array<Z,2> codes(int j) {
 }
 
 #ifdef PRISM_CUDA
-template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q,int offset=0) {
+template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q,int offset=0,const T* src=nullptr) {
     Matrix<Z> phase(q,2),z(n,2);
     for(int j=0;j<q;++j) {
         const auto c=codes(offset+j);
         phase(j,0)=c[0];phase(j,1)=c[1];
     }
     solver.start_codes(phase,n);
-    solver.combine(solver.b.ptr,n,0,q);
+    solver.combine(src?src:solver.b.ptr,n,0,q);
     solver.finish_codes(z);
     return z;
 }
@@ -121,15 +151,15 @@ template<class T> Matrix<Z> reduce_device(CudaSolver<T>& solver,int n,int q,int 
 // samples and Legendre seeds are prepared on the host. A^H in the final
 // cuBLAS product restores the conjugation of the observation vectors.
 template<class T,class Mesh> void prepare_modes(const Job& job,const Mesh& mesh,
-                                CudaSolver<T>& solver,int q,int width) {
-    const int L=job.order,np=int(mesh.points.size()),n=4*np;
+                                CudaSolver<T>& solver,int q,int width,int first=0,int sites=-1) {
+    const int L=job.order,np=sites<0?int(mesh.points.size()):sites,n=4*np;
     WaveInput input(np,L,L);
     #pragma omp parallel
     {
         Regular wave(L);
         #pragma omp for schedule(static)
         for(int i=0;i<np;++i) {
-            const auto& p=mesh.points[i];
+            const auto& p=mesh.points[first+i];
             wave.prepare(regular_site(p.r),p.f,true);
             input.store(i,wave,p.area);
         }
@@ -224,6 +254,9 @@ template<class T,class Mesh> PanelTimes panel_solve(
     solver.release_arrays();
     return elapsed;
 }
+} // namespace prism::facets
+#include "stream_lu.hpp"
+namespace prism::facets {
 #endif
 
 // Two deterministic phase combinations control all excitations together.
@@ -302,7 +335,17 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     FacetSolver<T> device;
     device.fast=job.tensor_lu;
     size_t need=sizeof(T)*(size_t(n)*n+size_t(width)*n*(job.order?2:1)+(job.order?size_t(width)*q:0));
-    if(device.fast) {
+    StreamTimes streamed{};
+    KrylovStats iterative{};
+    if(job.krylov) {
+        if(q!=2 || !job.grid->explicit_beams)throw std::invalid_argument("GMRES requires one incident wave");
+        need=0;
+    } else if(job.stream) {
+        const size_t w=job.stream;
+        const size_t front=w*(n+q)+2*w*w;
+        const size_t back=w*w+2*w*q+size_t(q)*q;
+        need=sizeof(T)*std::max(front,back)+tensor::bytes(int(w),tensor::width(int(w)));
+    } else if(device.fast) {
         const size_t rhs=job.tile?0:2*size_t(n)*q;
         need=std::max(need,sizeof(T)*(size_t(n)*n+rhs)+tensor::bytes(n,tensor::width(n)));
     }
@@ -316,7 +359,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     double matrix_error=0.,component_error=0.;
     const bool compare=std::filesystem::exists(job.dir+"/verify_gpu");
     accelerated=std::filesystem::exists(job.dir+"/gpu_weights");
-    if(accelerated) {
+    if(accelerated && !job.stream && !job.krylov) {
         if(!supported_on_device(geom))
             throw std::invalid_argument("unsupported GPU triangles, try --no-gpu-weights");
         device.a.reserve(size_t(n)*n);
@@ -343,15 +386,15 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     }
 #endif
     if(!accelerated)a=geom.template build<T>(0,np);
-    const double assembly=seconds();
-    const bool gpu_waves=accelerated && job.order>0 && (job.check>=0 || job.tile || job.tensor_lu || job.lu_fallback);
+    double assembly=seconds();
+    const bool gpu_waves=accelerated && job.order>0 && (job.check>=0 || job.tile || job.stream || job.tensor_lu || job.lu_fallback);
     Matrix<T> b(n,gpu_waves && job.check>=0?0:q),obs(job.order && !gpu_waves?q:0,n);
     Matrix<Z> right(0,0),compressed(0,0);
 #ifdef PRISM_CUDA
     double wave_error=0.;
-    if(job.tile) {
+    if(job.tile || job.stream) {
         if(!gpu_waves)throw std::invalid_argument("missing panel geometry");
-        panels=Matrix<T>(q,q);
+        if(job.tile)panels=Matrix<T>(q,q);
     } else if(gpu_waves) {
         wave_error=incoming_device(job,geom,device,q,compare);
         if(job.check>0)right=reduce_device(device,n,q);
@@ -361,10 +404,25 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         incoming(job,geom,b,obs);
         if(job.check>0)right=reduce(b);
     }
-    const double inputs=seconds();
+    double inputs=seconds();
     std::cerr<<np<<" nodes, "<<n<<" rows, "<<q<<" inputs, assembly "<<assembly-setup<<" s\n";
 #ifdef PRISM_CUDA
-    if(job.tile) {
+    if(job.krylov) {
+        if constexpr(std::is_same_v<T,C> && std::is_same_v<Mesh,Products>) {
+            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,stats);
+            assembly+=iterative.assembly;
+            inputs+=iterative.assembly;
+            device.peak=std::max(device.peak,iterative.peak);
+        } else throw std::invalid_argument("GMRES requires an FP32 patch solve");
+    } else if(job.stream) {
+        if constexpr(std::is_same_v<T,C> && std::is_same_v<Mesh,Products>) {
+            streamed=stream_project(job,geom,device,q,b,panels,right,compressed,stats);
+            panel_waves=streamed.waves;
+            panel_projection=streamed.projection;
+            assembly+=streamed.assembly;
+            inputs+=streamed.assembly;
+        } else throw std::invalid_argument("streamed LU requires an FP32 patch solve");
+    } else if(job.tile) {
         const auto times=panel_solve(job,geom,device,b,panels,right,compressed);
         panel_waves=times.waves;
         panel_projection=times.projection;
@@ -395,15 +453,16 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_CUDA
     if(!(error.largest<=tensor_residual_limit) || !std::isfinite(error.frobenius)) {
         if(job.tensor_lu)throw TensorRetry("FP64 residual exceeds tolerance");
-        if(job.lu_fallback)throw std::runtime_error("FP64 residual exceeds tolerance after pivoting");
+        if(job.krylov)throw std::runtime_error("FP64 residual exceeds tolerance after GMRES");
+        if(job.stream || job.lu_fallback)throw std::runtime_error("FP64 residual exceeds tolerance after pivoting");
     }
 #endif
     if(!std::isfinite(error.largest))throw std::runtime_error("invalid residual");
     double csca=0.,cext=0.,reciprocity=0.,column_defect=0.;
     if(job.order) {
-        Matrix<T> t=job.tile?std::move(panels):Matrix<T>(q,q);
+        Matrix<T> t=(job.tile || job.stream)?std::move(panels):Matrix<T>(q,q);
 #ifdef PRISM_CUDA
-        if(!job.tile) {
+        if(!job.tile && !job.stream) {
             // In direct GPU mode project() treats host RHS columns as
             // extra incident beams. A complete audit only needed a copy
             // of the q solved modes, which has already been checked.
@@ -478,7 +537,18 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     field("lu_fallback",job.lu_fallback?"true":"false");
     field("factor_s",device.factor_s);field("triangular_s",device.triangular_s);
     if(job.lu_fallback)field("retry_s",job.retry_s);
-    if(job.tensor_lu)field("lu_block",tensor::width(n));
+    if(job.tensor_lu)field("lu_block",tensor::width(job.stream?job.stream:n));
+    if(job.stream) {
+        field("stream_rows",job.stream);field("stream_blocks",(n+job.stream-1)/job.stream);
+        field("stream_upper_bytes",streamed.upper);field("stream_update_s",streamed.updates);
+        field("stream_upload_bytes",streamed.uploaded);field("stream_download_bytes",streamed.downloaded);
+    }
+    if(job.krylov) {
+        field("gmres_iterations",iterative.iterations);field("gmres_cycles",iterative.cycles);
+        field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
+        field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);
+        field("gmres_near_pairs",iterative.near);
+    }
     field("gpu_array_bytes",device.peak);
     field("gpu_weights",accelerated?"true":"false");
     field("gpu_waves",gpu_waves?"true":"false");

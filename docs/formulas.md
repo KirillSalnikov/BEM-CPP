@@ -44,7 +44,7 @@ $$
 
 - [`kernel`](../facets/operator.hpp#L114) · `facets/operator.hpp`, строка 114
 - [`put`](../facets/operator.hpp#L192) · `facets/operator.hpp`, строка 192
-- [`incoming`](../facets/solve.cpp#L68) · `facets/solve.cpp`, строка 68
+- [`incoming`](../facets/solve.cpp#L98) · `facets/solve.cpp`, строка 98
 
 ## Квадратура и симметрия
 
@@ -55,9 +55,9 @@ $$
 Грани остаются плоскими.
 
 - [`corrected`](../facets/operator.hpp#L149) · `facets/operator.hpp`, строка 149
-- [`fan_integral`](../facets/device.cu#L427) · `facets/device.cu`, строка 427
+- [`fan_integral`](../facets/device.cu#L439) · `facets/device.cu`, строка 439
 - [`near_weights`](../facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
-- [`horizontal`](../facets/device.cu#L114) · `facets/device.cu`, строка 114
+- [`horizontal`](../facets/device.cu#L115) · `facets/device.cu`, строка 115
 - [`Near`](../surface/weights.hpp#L275) · `surface/weights.hpp`, строка 275
 - [`device_product`](../surface/product.cu#L351) · `surface/product.cu`, строка 351
 
@@ -69,7 +69,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 - [`assemble_sector`](../surface/assembly.hpp#L80) · `surface/assembly.hpp`, строка 80
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
-- [`compute`](../facets/solve.cpp#L293) · `facets/solve.cpp`, строка 293
+- [`compute`](../facets/solve.cpp#L326) · `facets/solve.cpp`, строка 326
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -84,7 +84,7 @@ $2048,1024,512,\ldots,1$. Учитываются пик сборки и разм
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
 - [`_device_arrays`](../scripts/facets.py#L311) · `scripts/facets.py`, строка 311
-- [`panel_solve`](../facets/solve.cpp#L176) · `facets/solve.cpp`, строка 176
+- [`panel_solve`](../facets/solve.cpp#L206) · `facets/solve.cpp`, строка 206
 - [`contract_panel`](../surface/cuda.hpp#L432) · `surface/cuda.hpp`, строка 432
 
 ## Ускоренная факторизация для общей формы
@@ -113,6 +113,42 @@ $\left(\begin{smallmatrix}a&-b\\ b&a\end{smallmatrix}\right)$.
 - [`compensated_update`](../facets/fast_update.cu#L47) · `facets/fast_update.cu`, строка 47
 - [`decompose`](../facets/tensor_lu.hpp#L22) · `facets/tensor_lu.hpp`, строка 22
 - [`substitute`](../facets/tensor_lu.hpp#L64) · `facets/tensor_lu.hpp`, строка 64
+
+## Поточное исключение по блокам строк
+
+При `--stream-lu` на устройстве хранится одна полоса $[A_{i,:}\mid B_i]$.
+Для каждой уже обработанной строки $k<i$ из правой части этой полосы
+вычитается $A'_{ik}[U_{k,k+1:}\mid Y_k]$. Остаток нормируется решением
+
+$$
+[U_{i,i+1:}\mid Y_i]=(A'_{ii})^{-1}[A'_{i,i+1:}\mid B'_i].
+$$
+
+В ОЗУ сохраняются $U$ без единичной диагонали и $Y$.
+При обратном ходе $X_i=Y_i-\sum_{j>i}U_{ij}X_j$, а $T=\sum_iP_iX_i$.
+Для размеров блоков $w_i$, $n=\sum_i w_i$ и $q$ падающих мод хранилище
+на CPU занимает $8[(n^2-\sum_i w_i^2)/2+nq]$ байт в комплексном FP32.
+Выбор ведущего элемента в резервной схеме ограничен диагональным блоком.
+
+- [`_stream_arrays`](../scripts/facets.py#L357) · `scripts/facets.py`, строка 357
+- [`stream_project`](../facets/stream_lu.hpp#L32) · `facets/stream_lu.hpp`, строка 32
+- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L362) · `tests/test_gpu.py`, строка 362
+
+## Одна плоская волна без плотной матрицы
+
+Для `--krylov` хранится список близких треугольников для каждого узла.
+Дальняя часть применяет узловую квадратуру ко всем остальным источникам.
+Ближняя часть применяет сохранённые интегралы с поправками. Скачок на
+диагонали равен $D=\operatorname{diag}(1,1,d,d)$, $d=(1+m^2)/2$ в каждом узле.
+Глобальный GMRES с перезапусками одновременно уменьшает
+$\|D^{-1}(B-AX)\|_F$ для двух поляризаций. Невязка на выходе дополнительно
+проверяется на CPU для исходной системы без предобусловливания.
+
+- [`memory`](../scripts/krylov.py#L32) · `scripts/krylov.py`, строка 32
+- [`distant_field`](../facets/krylov.cuh#L72) · `facets/krylov.cuh`, строка 72
+- [`corrected_field`](../facets/krylov.cuh#L128) · `facets/krylov.cuh`, строка 128
+- [`krylov_solve`](../facets/krylov.cuh#L384) · `facets/krylov.cuh`, строка 384
+- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L406) · `tests/test_gpu.py`, строка 406
 
 ## От токов к наблюдаемым величинам
 
@@ -172,7 +208,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L550) · `scripts/bem_cli.py`, строка 550
+- [`default_euler`](../scripts/bem_cli.py#L569) · `scripts/bem_cli.py`, строка 569
 - [`accumulate`](../facets/directions.hpp#L59) · `facets/directions.hpp`, строка 59
 
 Для разложения до $L$ степени полиномов усреднённой матрицы в $\cos\theta$ не превосходят $2L$.
@@ -184,7 +220,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 - [`integrate`](../surface/angular.cpp#L307) · `surface/angular.cpp`, строка 307
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1108) · `scripts/bem_cli.py`, строка 1108
+- [`resample`](../scripts/bem_cli.py#L1136) · `scripts/bem_cli.py`, строка 1136
 
 ## Проверка точности
 
@@ -209,10 +245,10 @@ $$
 Число узлов относится к представителям орбит.
 
 - [`Residual`](../surface/residual.hpp#L73) · `surface/residual.hpp`, строка 73
-- [`residual`](../facets/solve.cpp#L249) · `facets/solve.cpp`, строка 249
-- [`incoming_device`](../facets/solve.cpp#L147) · `facets/solve.cpp`, строка 147
-- [`regular_columns`](../facets/device.cu#L571) · `facets/device.cu`, строка 571
+- [`residual`](../facets/solve.cpp#L282) · `facets/solve.cpp`, строка 282
+- [`incoming_device`](../facets/solve.cpp#L177) · `facets/solve.cpp`, строка 177
+- [`regular_columns`](../facets/device.cu#L589) · `facets/device.cu`, строка 589
 - [`iter_results`](../scripts/ensemble.py#L99) · `scripts/ensemble.py`, строка 99
-- [`per_shape_change`](../scripts/bem_cli.py#L1177) · `scripts/bem_cli.py`, строка 1177
-- [`compare`](../scripts/bem_cli.py#L1226) · `scripts/bem_cli.py`, строка 1226
+- [`per_shape_change`](../scripts/bem_cli.py#L1205) · `scripts/bem_cli.py`, строка 1205
+- [`compare`](../scripts/bem_cli.py#L1254) · `scripts/bem_cli.py`, строка 1254
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

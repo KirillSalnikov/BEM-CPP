@@ -9,7 +9,7 @@ struct TensorRetry : std::runtime_error { using std::runtime_error::runtime_erro
 constexpr double tensor_residual_limit=5.e-5;
 
 void compensated_update(cublasHandle_t,int,int,int,const cuComplex*,const cuComplex*,
-                        int,cuComplex*,void*,int*);
+                        int,cuComplex*,void*,int*,int=0);
 
 namespace tensor {
 using GPU=CudaSolver<C>;
@@ -102,7 +102,7 @@ template<class T> struct FacetSolver : CudaSolver<T> {
             if(fast)tensor::decompose(*this,n);
             else CudaSolver<T>::decompose(n);
         } else CudaSolver<T>::decompose(n);
-        factor_s=seconds()-start;
+        factor_s+=seconds()-start;
     }
     void substitute(int n,int k,bool reuse_observer=false) {
         const double start=seconds();

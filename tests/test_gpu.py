@@ -356,3 +356,103 @@ def test_tensor_lu_and_panels(tmp_path, check, width):
     print("tensor LU", width, r["tensor_lu"], r["residual_max"], err)
     assert err < 5e-5
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("fast,check", [(False, -1), (True, 32), (True, -1)])
+def test_streamed_matches_resident_lu(tmp_path, fast, check):
+    """Cover both local LU variants and a partial final row block."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 3.9, ref=0)
+    opts = dict(
+        index=1.465,
+        loss=0.009653489,
+        order=8,
+        check=check,
+        density=0.63,
+        padding=1.0,
+        reach=2.3,
+        quad=5,
+        gpu_weights=True,
+        theta=[0.0, 15.0, 89.0, 171.0, 180.0],
+        scratch=tmp_path,
+    )
+    files = [tmp_path / f"part{i}.bin" for i in range(2)]
+    with facets.Session(device="cuda", threads=2) as session:
+        full = session.solve(body, **opts, save_t=files[0])
+        part = session.solve(
+            body, stream_lu=True, tensor_lu=fast, gpu_arrays_gib=0.2525, **opts, save_t=files[1]
+        )
+    a, b = [np.fromfile(f, dtype="<c16") for f in files]
+    for f in files:
+        f.unlink()
+    r = part.report
+    mem = r["resources"]
+    assert r["stream_blocks"] == mem["stream_blocks"] > 2
+    assert r["stream_upload_bytes"] > 0 and r["stream_download_bytes"] > 0
+    assert r["stream_upper_bytes"] == mem["stream_upper_gib"] * facets.GIB
+    assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB
+    assert r["residual_max"] < 5.0e-5
+    assert r["residual_columns"] == (r["columns"] if check < 0 else 2)
+    assert a.size == b.size == r["columns"] ** 2
+    assert np.linalg.norm(a - b) < 5.0e-5 * np.linalg.norm(a)
+    err = np.max(abs(part.matrix - full.matrix) / full.matrix[:, :1, :1])
+    print("streamed LU", fast, r["stream_blocks"], r["residual_max"], err)
+    assert err < 5.0e-5
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("loss,check", [(0.0, -1), (0.009653489, 32)])
+def test_matrix_free_two_polarizations(tmp_path, loss, check):
+    """Near correction and distant field, nonuniform angles and a true restart."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 3.1, ref=0)
+    opts = dict(
+        index=1.465,
+        loss=loss,
+        task="fixed",
+        check=check,
+        density=0.72,
+        padding=1.0,
+        reach=1.5,
+        quad=6,
+        gpu_weights=True,
+        theta=[0.0, 17.0, 75.0, 158.9, 180.0],
+        incident=(51.0, 27.0, 8.0),
+        scratch=tmp_path,
+    )
+    with facets.Session(device="cuda", threads=2) as session:
+        full = session.solve(body, **opts)
+        part = session.solve(body, krylov=True, gmres_restart=7, gmres_rtol=2.0e-6, **opts)
+    r = part.report
+    mem = r["resources"]
+    assert r["gmres_cycles"] >= 2 and r["gmres_iterations"] > 7
+    assert r["gmres_applications"] == r["gmres_cycles"] + r["gmres_iterations"]
+    assert 0 < r["gmres_near_pairs"] == mem["gmres_near_pairs"] < r["points"] ** 2
+    assert r["gmres_storage_bytes"] == mem["gmres_near_gib"] * facets.GIB
+    assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB
+    assert r["gmres_residual"] <= 2.0e-6 and r["residual_max"] < 5.0e-5
+    assert np.linalg.norm(full.jones - part.jones) < 5.0e-5 * np.linalg.norm(full.jones)
+    err = np.max(abs(part.matrix - full.matrix) / full.matrix[:, :1, :1])
+    print("GMRES", loss, r["gmres_iterations"], r["residual_max"], err)
+    assert err < 2.0e-4
+    assert not list(tmp_path.iterdir())
+
+
+def test_unconverged_gmres_is_an_error(tmp_path):
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 2.0, ref=0)
+    with pytest.raises(RuntimeError, match="GMRES iteration limit"):
+        facets.solve(
+            body,
+            task="fixed",
+            device="cuda",
+            density=0.58,
+            krylov=True,
+            gmres_limit=1,
+            scratch=tmp_path,
+            quiet=True,
+        )
+    assert not list(tmp_path.iterdir())

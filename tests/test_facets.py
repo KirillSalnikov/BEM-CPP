@@ -298,3 +298,96 @@ def test_tensor_lu_scratch_budget(n, block):
     assert estimate >= (n * n * 8 + 36 * block * n) / facets.GIB
     with pytest.raises(MemoryError):
         facets._device_arrays(size, n // 4, 54, 32, 16, True, None, size["matrix_gib"], True)
+
+
+def test_streamed_memory_and_guards():
+    body = mesh.load_mesh("sphere", 15.3, ref=0)
+    opts = dict(
+        device="cuda",
+        order=12,
+        density=0.65,
+        plan=True,
+        stream_lu=True,
+        tensor_lu=True,
+        gpu_arrays_gib=0.27,
+    )
+    r = facets.solve(body, **opts).report
+    mem = r["resources"]
+    n, w, q = r["unknowns"], r["stream_rows"], r["columns"]
+    count = mem["stream_blocks"]
+    assert count > 2 and w % 4 == 0 and w * (count - 1) < n <= w * count
+    storage = sum(min(w, n - j) * (max(n - j - w, 0) + q) for j in range(0, n, w))
+    assert storage * 8 == mem["stream_upper_gib"] * facets.GIB
+    assert mem["gpu_array_gib"] <= 0.27 < mem["matrix_gib"]
+    assert mem["approx_ram_gib"] > mem["stream_upper_gib"]
+    for change in (
+        dict(bits=64),
+        dict(device="cpu"),
+        dict(density=None),
+        dict(gpu_tile=16),
+        dict(check=0),
+        dict(gpu_weights=False),
+        dict(order=None, task="fixed"),
+        dict(verify_gpu=True),
+    ):
+        with pytest.raises(ValueError, match="stream-lu"):
+            facets.solve(body, **{**opts, **change})
+    with pytest.raises(MemoryError, match="streamed LU"):
+        facets.solve(body, **{**opts, "gpu_arrays_gib": 0.01})
+
+
+def test_large_patches_preserve_oriented_area():
+    from scripts.krylov import subdivide_patches
+
+    body = mesh.load_mesh("sphere", 97.0, ref=0)
+    original = body.corners
+    parts = subdivide_patches(original, 0.58, 1.0, 1.465)
+    assert len(parts) > len(original)
+
+    def measures(c):
+        normal = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
+        return np.linalg.norm(normal, axis=1).sum() * 0.5, np.sum(c[:, 0] * normal) / 6.0
+
+    np.testing.assert_allclose(measures(original), measures(parts), rtol=1.0e-13)
+    _, _, _, (u, v, longest) = facets.patch_layout(parts, 0.58, 1.0, 6.0)
+    assert u <= 32 and v <= 128 and longest * 1.465 <= 128
+
+
+def test_krylov_plan_and_guards():
+    body = mesh.load_mesh("sphere", 6.4, ref=0)
+    opts = dict(
+        task="fixed",
+        device="cuda",
+        index=1.465,
+        loss=0.01,
+        density=0.58,
+        reach=1.8,
+        krylov=True,
+        plan=True,
+        gmres_restart=24,
+    )
+    r = facets.solve(body, **opts).report
+    mem = r["resources"]
+    assert r["krylov"] and r["gpu_weights"] and not r["gpu_waves"]
+    assert r["columns"] == 2 and mem["temporary_t_gib"] == 0.0
+    assert 0 < mem["gmres_near_pairs"] < r["points"] ** 2
+    assert mem["gpu_array_gib"] >= mem["gmres_vectors_gib"] + mem["gmres_near_gib"]
+    all_near = facets.solve(body, **{**opts, "reach": 100.0}).report
+    assert all_near["resources"]["gmres_near_pairs"] == r["points"] ** 2
+    for change in (
+        dict(device="cpu"),
+        dict(task="analytic-average"),
+        dict(bits=64),
+        dict(density=None),
+        dict(check=0),
+        dict(gpu_weights=False),
+        dict(incident=[[0, 0, 0], [34, 0, 0]]),
+        dict(verify_gpu=True),
+        dict(gmres_restart=1),
+        dict(gmres_limit=0),
+        dict(gmres_rtol=1.0e-2),
+    ):
+        with pytest.raises(ValueError, match="krylov"):
+            facets.solve(body, **{**opts, **change})
+    with pytest.raises(MemoryError, match="GMRES"):
+        facets.solve(body, **{**opts, "plan": False, "gpu_arrays_gib": 0.005})

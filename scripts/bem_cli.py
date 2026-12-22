@@ -274,6 +274,19 @@ def common(p, ensemble=False):
         action="store_true",
         help="ускорить LU на треугольниках с проверкой невязки (CUDA FP32, T-матрица)",
     )
+    js.add_argument(
+        "--stream-lu",
+        action="store_true",
+        help="решить LU по блокам строк с хранением верхних блоков в ОЗУ",
+    )
+    js.add_argument(
+        "--krylov", action="store_true", help="GMRES для одной ориентации без плотной матрицы"
+    )
+    js.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
+    js.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
+    js.add_argument(
+        "--gmres-rtol", type=positive, help="относительная невязка GMRES, по умолчанию 3e-6"
+    )
     tiles = js.add_mutually_exclusive_group()
     tiles.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
     tiles.add_argument(
@@ -461,6 +474,12 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.krylov and (not a.generic or a.task != "fixed" or a.device != "cuda" or a.fp64):
+        raise ValueError("--krylov требует --method facets, CUDA FP32 и --task fixed")
+    if not a.krylov and any(v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol)):
+        raise ValueError("параметры --gmres-* применяются только с --krylov")
+    if a.stream_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
+        raise ValueError("--stream-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
     if a.tensor_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
         raise ValueError("--tensor-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
     if a.gpu_arrays_gib is not None and not a.generic:
@@ -482,7 +501,7 @@ def validate(a):
     if not a.harmonic and (
         a.mixed_assembly
         or a.gpu_tile is not None
-        or a.gpu_arrays_gib is not None
+        or (a.gpu_arrays_gib is not None and not a.krylov)
         or a.block_lu
         or a.schur_stream
         or a.lu_scratch
@@ -649,6 +668,13 @@ def general_inputs(a):
         gpu_tile=a.gpu_tile,
         gpu_arrays_gib=a.gpu_arrays_gib,
         **({"tensor_lu": True} if a.tensor_lu else {}),
+        **({"stream_lu": True} if a.stream_lu else {}),
+        **({"krylov": True} if a.krylov else {}),
+        **{
+            v: getattr(a, v)
+            for v in ("gmres_restart", "gmres_limit", "gmres_rtol")
+            if getattr(a, v) is not None
+        },
         theta=direct_angles(a, m.report["radius_k"]),
         incident=a.beam,
         euler=default_euler(a, m.report["radius_k"]),
@@ -741,6 +767,8 @@ def ensemble_average(a):
                     "gpu_tile",
                     "tensor_lu",
                     "lu_fallback",
+                    "stream_rows",
+                    "stream_blocks",
                     "factor_s",
                     "triangular_s",
                     "csca",
