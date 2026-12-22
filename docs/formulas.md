@@ -83,7 +83,7 @@ $n^2+(2n+q)w$ комплексных элементов GPU. Дополните�
 $2048,1024,512,\ldots,1$. Учитываются пик сборки и размер массивов волн.
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
-- [`_device_arrays`](../scripts/facets.py#L311) · `scripts/facets.py`, строка 311
+- [`_device_arrays`](../scripts/facets.py#L314) · `scripts/facets.py`, строка 314
 - [`panel_solve`](../facets/solve.cpp#L211) · `facets/solve.cpp`, строка 211
 - [`contract_panel`](../surface/cuda.hpp#L432) · `surface/cuda.hpp`, строка 432
 
@@ -138,7 +138,7 @@ $2^{-40}$. Это ограничение одной записи. Накопле
 зависит от обусловленности и проверяется через исходную систему в FP64.
 Выбор ведущего элемента в резервной схеме ограничен диагональным блоком.
 
-- [`_stream_arrays`](../scripts/facets.py#L357) · `scripts/facets.py`, строка 357
+- [`_stream_arrays`](../scripts/facets.py#L360) · `scripts/facets.py`, строка 360
 - [`stream_project`](../facets/stream_lu.hpp#L44) · `facets/stream_lu.hpp`, строка 44
 - [`encode`](../facets/packed.cuh#L13) · `facets/packed.cuh`, строка 13
 - [`check_packing`](../tests/check_tensor.cpp#L12) · `tests/check_tensor.cpp`, строка 12
@@ -200,8 +200,8 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 \qquad (\sigma_0,\sigma_1,\sigma_2,\sigma_3)=(I,\sigma_z,\sigma_x,\sigma_y).
 $$
 
-- [`accumulate`](../facets/directions.hpp#L59) · `facets/directions.hpp`, строка 59
-- [`radiation`](../facets/directions.hpp#L86) · `facets/directions.hpp`, строка 86
+- [`accumulate`](../facets/directions.hpp#L74) · `facets/directions.hpp`, строка 74
+- [`radiation`](../facets/directions.hpp#L101) · `facets/directions.hpp`, строка 101
 - [`detect`](../surface/radiation.cu#L26) · `surface/radiation.cu`, строка 26
 - [`response`](../scripts/project.py#L92) · `scripts/project.py`, строка 92
 - [`evaluate_many`](../scripts/project.py#L181) · `scripts/project.py`, строка 181
@@ -239,8 +239,20 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L593) · `scripts/bem_cli.py`, строка 593
-- [`accumulate`](../facets/directions.hpp#L59) · `facets/directions.hpp`, строка 59
+- [`default_euler`](../scripts/bem_cli.py#L615) · `scripts/bem_cli.py`, строка 615
+- [`accumulate`](../facets/directions.hpp#L74) · `facets/directions.hpp`, строка 74
+
+При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
+Среднее $F_r$ одной сетки содержит $NK$ ориентаций. Для каждого угла и элемента стандартная ошибка среднего по $R$ независимым сеткам равна
+
+$$
+s_{\bar F}=\sqrt{\frac{1}{R(R-1)}\sum_{r=1}^R(F_r-\bar F)^2}.
+$$
+
+Программа приводит приближённую точечную полуширину $t_{0.975,R-1}s_{\bar F}$. Для LDR сохраняется ковариация элементов благодаря исключению одной целой сетки за раз.
+
+- [`grid`](../scripts/orientation.py#L19) · `scripts/orientation.py`, строка 19
+- [`estimate`](../scripts/orientation.py#L38) · `scripts/orientation.py`, строка 38
 
 Для разложения до $L$ степени полиномов усреднённой матрицы в $\cos\theta$ не превосходят $2L$.
 Сохранённые в `angular.bin` значения на узлах Чебышёва дают эти полиномы при любом угле.
@@ -251,7 +263,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 - [`integrate`](../surface/angular.cpp#L307) · `surface/angular.cpp`, строка 307
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1163) · `scripts/bem_cli.py`, строка 1163
+- [`resample`](../scripts/bem_cli.py#L1205) · `scripts/bem_cli.py`, строка 1205
 
 ## Проверка точности
 
@@ -280,6 +292,6 @@ $$
 - [`incoming_device`](../facets/solve.cpp#L182) · `facets/solve.cpp`, строка 182
 - [`regular_columns`](../facets/device.cu#L591) · `facets/device.cu`, строка 591
 - [`iter_results`](../scripts/ensemble.py#L99) · `scripts/ensemble.py`, строка 99
-- [`per_shape_change`](../scripts/bem_cli.py#L1232) · `scripts/bem_cli.py`, строка 1232
-- [`compare`](../scripts/bem_cli.py#L1281) · `scripts/bem_cli.py`, строка 1281
+- [`per_shape_change`](../scripts/bem_cli.py#L1274) · `scripts/bem_cli.py`, строка 1274
+- [`compare`](../scripts/bem_cli.py#L1323) · `scripts/bem_cli.py`, строка 1323
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

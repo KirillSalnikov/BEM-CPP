@@ -12,6 +12,11 @@ struct Grid {
     std::vector<double> angles;
     std::vector<double> rolls;
     bool members=false, explicit_beams=false;
+    int replicas=1;
+    size_t bins() const { return size_t(replicas)*angles.size(); }
+    size_t bin(int ray,int angle) const {
+        return size_t(ray/(int(rays.size())/replicas))*angles.size()+angle;
+    }
     explicit Grid(const std::string& path) {
         std::ifstream input(path);
         input.exceptions(std::ios::failbit|std::ios::badbit);
@@ -25,9 +30,17 @@ struct Grid {
         if(!sizes.eof()) {
             // Optional fourth field identifies an explicit list of incident
             // frames. Only such lists may request all complex amplitudes.
-            if(!(sizes>>members) || ng!=1)
-                throw std::invalid_argument("explicit beams require one roll per incident ray");
-            explicit_beams=true;
+            if(sizes.peek()=='r') {
+                std::string kind;
+                if(!(sizes>>kind>>replicas) || kind!="rqmc" || replicas<4 || replicas>n || n%replicas)
+                    throw std::invalid_argument("invalid randomized quadrature batches");
+            } else {
+                if(!(sizes>>members) || ng!=1)
+                    throw std::invalid_argument("explicit beams require one roll per incident ray");
+                explicit_beams=true;
+            }
+            sizes>>std::ws;
+            if(!sizes.eof())throw std::invalid_argument("unexpected direction grid fields");
         }
         rays.resize(n);angles.resize(nt);rolls.resize(ng);
         double total=0.;
@@ -40,6 +53,8 @@ struct Grid {
             ray.b=ray.d.cross(ray.a);
             total+=ray.weight;
             if(!(ray.weight>=0.))throw std::invalid_argument("negative incident weight");
+            if(replicas>1 && std::abs(n*ray.weight-1.)>2.e-12)
+                throw std::invalid_argument("randomized quadrature requires equal weights");
         }
         if(std::abs(total-1.)>2.e-10) throw std::invalid_argument("misnormalized incident weights");
         for(double& x:angles)input>>x;
@@ -88,11 +103,11 @@ void radiation(const Grid& grid,const std::vector<Point>& points,const Matrix<T>
     const int nt=int(grid.angles.size()),np=int(points.size()),nr=int(grid.rays.size());
     const int ng=int(grid.rolls.size());
     if(current.nr!=4*np||current.nc!=2*nr) throw std::invalid_argument("invalid trace dimensions");
-    std::vector<Mueller> table(nt);
+    std::vector<Mueller> table(grid.bins());
     std::vector<Jones> amplitude(grid.amplitudes());
     const double scale=wave/(8*pi*pi);
     const int threads=omp_get_max_threads();
-    std::vector<std::vector<Mueller>> partial(threads,std::vector<Mueller>(nt));
+    std::vector<std::vector<Mueller>> partial(threads,std::vector<Mueller>(grid.bins()));
     #pragma omp parallel
     {
         auto& dst=partial[omp_get_thread_num()];
@@ -124,13 +139,14 @@ void radiation(const Grid& grid,const std::vector<Point>& points,const Matrix<T>
                     rotated[i]=scale*(c*result[i]+s*result[i+1]);
                     rotated[i+1]=scale*(c*result[i+1]-s*result[i]);
                 }
-                accumulate(dst[h],rotated,ray.weight/ng);
+                accumulate(dst[grid.bin(u,h)],rotated,ray.weight*grid.replicas/ng);
                 if(!amplitude.empty()) amplitude[size_t(u)*nt+h]=rotated;
             }
         }
     }
-    for(const auto& part:partial)for(int h=0;h<nt;++h)for(int j=0;j<16;++j)table[h][j]+=part[h][j];
-    dump(directory+"/mean.bin",table.data(),nt);
+    for(const auto& part:partial)for(size_t h=0;h<table.size();++h)
+        for(int j=0;j<16;++j)table[h][j]+=part[h][j];
+    dump(directory+"/mean.bin",table.data(),table.size());
     if(!amplitude.empty()) dump(directory+"/jones.bin",amplitude.data(),amplitude.size());
 }
 } // namespace prism::directions

@@ -538,3 +538,38 @@ def test_krylov_partial_sums(tmp_path):
     assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
     assert np.isfinite(result.matrix).all() and (result.matrix[:, 0, 0] > 0).all()
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("rolls", [1, 8])
+def test_randomized_matrix_free(tmp_path, rolls):
+    """The same 8 directions with an independent dense CPU matrix and shared GPU corrections."""
+    from scripts import facets, mesh
+
+    shape = mesh.load_mesh("prism", 3.04, aspect=1.46)
+    opts = dict(
+        task="numeric-average",
+        index=1.465,
+        loss=0.009653489,
+        density=0.72,
+        reach=1.6,
+        quad=6,
+        check=32,
+        theta=[0.0, 15.0, 91.0, 106.1, 175.0, 180.0],
+        rqmc=(4, 2, rolls),
+        seed=132,
+        scratch=tmp_path,
+    )
+    exact = facets.solve(shape, device="cpu", threads=2, bits=64, **opts)
+    with facets.Session(device="cuda", threads=2) as session:
+        full = session.solve(shape, gpu_weights=True, **opts)
+        part = session.solve(shape, krylov=True, gmres_restart=7, gmres_rtol=2.0e-6, **opts)
+    r = part.report
+    assert r["gmres_cycles"] >= 8 and r["rqmc_batches"] == 4 and not r["keep_t"]
+    assert r["gmres_residual"] <= 2.0e-6 and r["residual_max"] <= 5.0e-5
+    assert r["gmres_applications"] == r["gmres_cycles"] + r["gmres_iterations"]
+    assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
+    for other in (full, part):
+        for key in ("replica_means_um2_per_sr", "standard_error_um2_per_sr", "halfwidth95_um2_per_sr"):
+            gap = np.max(abs(exact.orientation[key] - other.orientation[key]) / exact.matrix[:, :1, :1])
+            assert gap < 2.0e-4
+    assert not list(tmp_path.iterdir())

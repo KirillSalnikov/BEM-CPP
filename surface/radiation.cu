@@ -103,13 +103,16 @@ void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Inpu
     DeviceBuffer<Response> output;
     geometry.put(pts.data(),pts.size());
     theta.put(grid.angles.data(),nt);roll.put(grid.rolls.data(),ng);
-    std::vector<Mueller> table(nt);
+    std::vector<Mueller> table(grid.bins());
     std::vector<Jones> amplitude(grid.amplitudes());
     const double scale=wave/(8*pi*pi);
-    const int obs_limit=int(std::min(262144LL,total));
+    int obs_limit=int(std::min(262144LL,total));
     const auto words=size_t(8)*np;
     const int ray_limit=std::min({nr,512,524288/obs_limit,
                    int(std::max<size_t>(1,(96ULL<<20)/(sizeof(Value<Input>)*words)))});
+    // Cap work per launch on display GPUs with large sampled surfaces.
+    if(grid.replicas>1)
+        obs_limit=int(std::min<size_t>(obs_limit,std::max<size_t>(1,(size_t(1)<<32)/(size_t(np)*ray_limit))));
     for(int first=0;first<nr;first+=ray_limit) {
         const int count=std::min(nr-first,ray_limit);
         rays.put(grid.rays.data()+first,count);
@@ -145,14 +148,15 @@ void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Inpu
                             rotated[j]=scale*(c*z[j]+s*z[j+1]);
                             rotated[j+1]=scale*(c*z[j+1]-s*z[j]);
                         }
-                        accumulate(table[h],rotated,grid.rays[first+u].weight/ng);
+                        accumulate(table[grid.bin(first+u,h)],rotated,
+                                   grid.rays[first+u].weight*grid.replicas/ng);
                         if(!amplitude.empty())amplitude[size_t(first+u)*nt+h]=rotated;
                     }
                 }
             }
         }
     }
-    dump(dir+"/mean.bin",table.data(),nt);
+    dump(dir+"/mean.bin",table.data(),table.size());
     if(!amplitude.empty())dump(dir+"/jones.bin",amplitude.data(),amplitude.size());
 }
 } // namespace

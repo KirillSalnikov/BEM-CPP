@@ -25,6 +25,7 @@ class Result:
     theta: np.ndarray
     matrix: np.ndarray | None = None
     jones: np.ndarray | None = None
+    orientation: dict | None = None
 
 
 class Session:
@@ -155,9 +156,11 @@ def grid(incident, euler=None):
     return rays, np.arange(ng) * (2 * np.pi / ng)
 
 
-def save_grid(path, theta, rays, rolls, *, explicit=False, members=None):
+def save_grid(path, theta, rays, rolls, *, explicit=False, members=None, replicas=1):
     with path.open("w") as file:
         flags = [int(members is not None)] if explicit else []
+        if replicas > 1:
+            flags = ["rqmc", replicas]
         print(len(rays), len(theta), len(rolls), *flags, file=file)
         for array in (rays, np.deg2rad(theta), rolls):
             np.savetxt(file, array, fmt="%.17g")
@@ -458,6 +461,10 @@ def solve(
     theta=THETA,
     incident=(54.0, 13.0, 23.0),
     euler=None,
+    rqmc=None,
+    seed=0,
+    sample_skip=0,
+    output_count=None,
     members=None,
     density=None,
     padding=1.0,
@@ -512,6 +519,19 @@ def solve(
     if task == "tmatrix" and not plan and save_t is None:
         raise ValueError("task tmatrix requires an output T-matrix path")
     rays, rolls = None, None
+    replicas = 1
+    if rqmc is not None:
+        from . import orientation
+
+        if task != "numeric-average" or euler is not None:
+            raise ValueError("use --rqmc with numeric-average, without --euler")
+        replicas, directions, turns = orientation.settings(rqmc, seed, sample_skip)
+        if output_count is not None and (type(output_count) is not int or output_count < len(theta)):
+            raise ValueError("invalid output angle count for randomized quadrature")
+        if krylov and replicas * directions > 4096:
+            raise ValueError("--krylov accepts at most 4096 RQMC rays per solve")
+    elif seed or sample_skip or output_count is not None:
+        raise ValueError("seed and sample_skip require randomized quadrature")
     L = 0
     if harmonic:
         x = mesh.report["radius_k"]
@@ -519,6 +539,9 @@ def solve(
         if L < 1 or (not plan and L > 256):
             raise ValueError(f"angular order L={L} outside 1..256")
         q = 2 * L * (L + 2)
+    elif rqmc is not None:
+        rays, rolls = orientation.grid(rqmc, seed, sample_skip)
+        q = 2 * len(rays)
     else:
         if euler is None and task == "numeric-average":
             euler = (16, 8, 12)
@@ -528,8 +551,7 @@ def solve(
     corners = mesh.corners
     if krylov:
         if (
-            task != "fixed"
-            or q != 2
+            (rqmc is None and (task != "fixed" or q != 2))
             or bits != 32
             or device != "cuda"
             or density is None
@@ -543,7 +565,7 @@ def solve(
             or not isinstance(gmres_limit, int)
         ):
             raise ValueError(
-                "--krylov needs a single fixed CUDA FP32 incidence with --density, "
+                "--krylov needs one fixed wave or --rqmc on CUDA FP32 with --density, "
                 "--check >=16 or all, restart 2..1024, limit 1..100000 and rtol 1e-8..2e-5"
             )
         gpu_weights = True
@@ -689,6 +711,16 @@ def solve(
         extra = 64 * len(theta) * len(rays) / GIB
         resources["approx_ram_gib"] += 1.1 * extra
         resources["temporary_jones_gib"] = extra
+    if rqmc is not None:
+        # CPU thread partials and the native output are live together. In
+        # Python the sample variance and NPZ export need separate work arrays.
+        extent = 128 * len(theta) * replicas
+        native = extent * (threads + 1 if device == "cpu" else 1)
+        host = 128 * (output_count or len(theta)) * replicas * 5
+        if output_count and output_count > len(theta):
+            host += min(512, output_count) * len(theta) * 32
+        resources["approx_ram_gib"] += (1.12 * max(native, host) + 96 * len(rays)) / GIB
+        resources["temporary_rqmc_gib"] = extent / GIB
     budget = available()
     if memory_gib is not None:
         if not math.isfinite(memory_gib) or memory_gib <= 0:
@@ -747,6 +779,13 @@ def solve(
         report.update(rays=len(rays), rolls=len(rolls), orientations=len(rays) * len(rolls))
         if task == "fixed":
             describe_beams(report, incident, rays, members)
+        elif rqmc is not None:
+            report.update(
+                rqmc=list(rqmc),
+                seed=seed,
+                sample_skip=sample_skip,
+                quadrature_rule="scrambled Sobol and randomly shifted uniform rolls",
+            )
         else:
             report["euler"] = list(euler)
     if plan:
@@ -759,6 +798,7 @@ def solve(
     scratch = Path(scratch or tempfile.gettempdir())
     scratch.mkdir(parents=True, exist_ok=True)
     needed = (resources["temporary_t_gib"] + resources.get("temporary_jones_gib", 0.0)) * GIB
+    needed += resources.get("temporary_rqmc_gib", 0.0) * GIB
     if save_t is not None:
         save_t = Path(save_t)
         if save_t.exists():
@@ -770,7 +810,7 @@ def solve(
             raise OSError("insufficient free disk space for saved T")
     if shutil.disk_usage(scratch).free < needed + mesh.corners.nbytes + (16 << 20):
         raise OSError("insufficient temporary disk space")
-    matrix, jones = None, None
+    matrix, jones, sampling = None, None, None
     with tempfile.TemporaryDirectory(prefix="bem-facets-", dir=scratch) as name:
         work = Path(name)
         if members is not None:
@@ -800,7 +840,13 @@ def solve(
             (work / "verify_gpu").touch()
         if not harmonic:
             save_grid(
-                work / "directions", theta, rays, rolls, explicit=task == "fixed", members=members
+                work / "directions",
+                theta,
+                rays,
+                rolls,
+                explicit=task == "fixed",
+                members=members,
+                replicas=replicas,
             )
         binary = ROOT / "build" / ("facets_cuda" if device == "cuda" else "facets")
         if index == 1 and loss == 0:
@@ -811,7 +857,10 @@ def solve(
                     with (work / "t.bin").open("xb") as file:
                         file.truncate(16 * q * q)
             if task != "tmatrix":
-                matrix = np.zeros((len(theta), 4, 4))
+                if rqmc is not None:
+                    samples = np.zeros((replicas, len(theta), 4, 4))
+                else:
+                    matrix = np.zeros((len(theta), 4, 4))
         else:
             if session is not None:
                 session.execute(work)
@@ -840,8 +889,15 @@ def solve(
                 before = time.monotonic()
                 matrix = angular(work, L, wavelength, theta, threads)
                 report["so3_s"] = time.monotonic() - before
+            elif rqmc is not None:
+                if report.get("rqmc_batches") != replicas:
+                    raise RuntimeError("rebuild facets to enable randomized quadrature")
+                samples = np.fromfile(work / "mean.bin", "<f8").reshape(replicas, len(theta), 4, 4)
             elif not harmonic:
                 matrix = np.fromfile(work / "mean.bin", "<f8").reshape(len(theta), 4, 4)
+        if rqmc is not None:
+            matrix, report["orientation_error"], sampling = orientation.estimate(samples, theta)
+            sampling["incident_frames_deg"] = np.rad2deg(rays[:, :3]).reshape(replicas, directions, 3)
         if task == "fixed":
             jones = fixed_output(work, report, theta, members)
         if jones is not None:
@@ -863,7 +919,7 @@ def solve(
             report["t_file"] = save_t.name
             report["t_layout"] = "complex128-little-endian-column-major-l-m-NM"
     report["wall_s"] = time.monotonic() - start
-    return Result(report, theta, matrix, jones)
+    return Result(report, theta, matrix, jones, sampling)
 
 
 def save(result, folder, *, csv=True):
@@ -878,6 +934,8 @@ def save(result, folder, *, csv=True):
         )
         if result.jones is not None:
             data["jones_um"] = result.jones
+        if result.orientation is not None:
+            data.update(result.orientation)
         with (folder / "mueller.npz.tmp").open("wb") as file:
             np.savez_compressed(file, **data)
         (folder / "mueller.npz.tmp").replace(folder / "mueller.npz")

@@ -471,9 +471,18 @@ inline void solve(Operator& op,cublasHandle_t handle,C* data,const KrylovOptions
 } // namespace mfree
 
 KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,void* blas,
-                         QuadratureStats& info) {
+                         QuadratureStats& info,int rays) {
     KrylovStats result;
     mfree::Operator op(g,opts,info,result);
-    mfree::solve(op,static_cast<cublasHandle_t>(blas),field,opts);
+    int total=0;
+    double worst=0.;
+    for(int i=0;i<rays;++i) {
+        result.iterations=0;
+        mfree::solve(op,static_cast<cublasHandle_t>(blas),field+8ULL*g.points.size()*i,opts);
+        total+=result.iterations;
+        worst=std::max(worst,result.residual);
+    }
+    result.iterations=total;
+    result.residual=worst;
     return result;
 }

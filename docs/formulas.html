@@ -1,4 +1,4 @@
-<!-- source 063ee25fa9af90c8e0aed5c2fff4f758280c041dd1956108429bd7f83b431a87 | rendered b991b38cd9bf18f075bf08364b725a5164682ccff599f46f782baa271353a58d -->
+<!-- source 2d3c1a2ef30f7eddf36154036c7f257680cd58642632a23e5ac2c166cf66f284 | rendered b0cbf006074e1a6ecdf0533c4147809477a8fb2cc93c0e860cae88b96324e0b5 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -358,8 +358,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 Учитываются пик сборки и размер массивов волн. Резерв библиотек CUDA и
 драйвера нужно оставить сверх выбранного бюджета.</p>
 <ul>
-<li><a href="../scripts/facets.py#L311"><code>_device_arrays</code></a>
-· <code>scripts/facets.py</code>, строка 311</li>
+<li><a href="../scripts/facets.py#L314"><code>_device_arrays</code></a>
+· <code>scripts/facets.py</code>, строка 314</li>
 <li><a href="../facets/solve.cpp#L211"><code>panel_solve</code></a> ·
 <code>facets/solve.cpp</code>, строка 211</li>
 <li><a href="../surface/cuda.hpp#L432"><code>contract_panel</code></a> ·
@@ -454,8 +454,8 @@ href="../facets/fast_update.cu#L47"><code>compensated_update</code></a>
 обусловленности и проверяется через исходную систему в FP64. Выбор
 ведущего элемента в резервной схеме ограничен диагональным блоком.</p>
 <ul>
-<li><a href="../scripts/facets.py#L357"><code>_stream_arrays</code></a>
-· <code>scripts/facets.py</code>, строка 357</li>
+<li><a href="../scripts/facets.py#L360"><code>_stream_arrays</code></a>
+· <code>scripts/facets.py</code>, строка 360</li>
 <li><a
 href="../facets/stream_lu.hpp#L44"><code>stream_project</code></a> ·
 <code>facets/stream_lu.hpp</code>, строка 44</li>
@@ -561,10 +561,10 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 \qquad (\sigma_0,\sigma_1,\sigma_2,\sigma_3)=(I,\sigma_z,\sigma_x,\sigma_y).
 </annotation></semantics></math></p>
 <ul>
-<li><a href="../facets/directions.hpp#L59"><code>accumulate</code></a> ·
-<code>facets/directions.hpp</code>, строка 59</li>
-<li><a href="../facets/directions.hpp#L86"><code>radiation</code></a> ·
-<code>facets/directions.hpp</code>, строка 86</li>
+<li><a href="../facets/directions.hpp#L74"><code>accumulate</code></a> ·
+<code>facets/directions.hpp</code>, строка 74</li>
+<li><a href="../facets/directions.hpp#L101"><code>radiation</code></a> ·
+<code>facets/directions.hpp</code>, строка 101</li>
 <li><a href="../surface/radiation.cu#L26"><code>detect</code></a> ·
 <code>surface/radiation.cu</code>, строка 26</li>
 <li><a href="../scripts/project.py#L92"><code>response</code></a> ·
@@ -659,10 +659,38 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
 Остальные два угла падения требуют уточнения.</p>
 <ul>
-<li><a href="../scripts/bem_cli.py#L593"><code>default_euler</code></a>
-· <code>scripts/bem_cli.py</code>, строка 593</li>
-<li><a href="../facets/directions.hpp#L59"><code>accumulate</code></a> ·
-<code>facets/directions.hpp</code>, строка 59</li>
+<li><a href="../scripts/bem_cli.py#L615"><code>default_euler</code></a>
+· <code>scripts/bem_cli.py</code>, строка 615</li>
+<li><a href="../facets/directions.hpp#L74"><code>accumulate</code></a> ·
+<code>facets/directions.hpp</code>, строка 74</li>
+</ul>
+<p>При рандомизации <code>--rqmc R N K</code> каждой точке
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mn>1</mn><msup><mo stretchy="false" form="postfix">)</mo><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">u\in[0,1)^3</annotation></semantics></math>
+сетки Соболя соответствуют
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>β</mi><mo>=</mo><mn>1</mn><mo>−</mo><mn>2</mn><msub><mi>u</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">\cos\beta=1-2u_1</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mo>=</mo><mn>2</mn><mi>π</mi><msub><mi>u</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\phi=2\pi u_2</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ψ</mi><mi>j</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><mo stretchy="false" form="prefix">(</mo><mi>j</mi><mo>+</mo><msub><mi>u</mi><mn>3</mn></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>K</mi></mrow><annotation encoding="application/x-tex">\psi_j=2\pi(j+u_3)/K</annotation></semantics></math>
+для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>j</mi><mo>&lt;</mo><mi>K</mi></mrow><annotation encoding="application/x-tex">0\le j&lt;K</annotation></semantics></math>.
+Среднее
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mi>r</mi></msub><annotation encoding="application/x-tex">F_r</annotation></semantics></math>
+одной сетки содержит
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mi>K</mi></mrow><annotation encoding="application/x-tex">NK</annotation></semantics></math>
+ориентаций. Для каждого угла и элемента стандартная ошибка среднего по
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>
+независимым сеткам равна</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>s</mi><mover><mi>F</mi><mo accent="true">‾</mo></mover></msub><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mrow><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>R</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>r</mi><mo>=</mo><mn>1</mn></mrow><mi>R</mi></munderover><mo stretchy="false" form="prefix">(</mo><msub><mi>F</mi><mi>r</mi></msub><mo>−</mo><mover><mi>F</mi><mo accent="true">‾</mo></mover><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">
+s_{\bar F}=\sqrt{\frac{1}{R(R-1)}\sum_{r=1}^R(F_r-\bar F)^2}.
+</annotation></semantics></math></p>
+<p>Программа приводит приближённую точечную полуширину
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mn>0.975</mn><mo>,</mo><mi>R</mi><mo>−</mo><mn>1</mn></mrow></msub><msub><mi>s</mi><mover><mi>F</mi><mo accent="true">‾</mo></mover></msub></mrow><annotation encoding="application/x-tex">t_{0.975,R-1}s_{\bar F}</annotation></semantics></math>.
+Для LDR сохраняется ковариация элементов благодаря исключению одной
+целой сетки за раз.</p>
+<ul>
+<li><a href="../scripts/orientation.py#L19"><code>grid</code></a> ·
+<code>scripts/orientation.py</code>, строка 19</li>
+<li><a href="../scripts/orientation.py#L38"><code>estimate</code></a> ·
+<code>scripts/orientation.py</code>, строка 38</li>
 </ul>
 <p>Для разложения до
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
@@ -684,8 +712,8 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 · <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</li>
 <li><a href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
 <code>scripts/quadrature.py</code>, строка 9</li>
-<li><a href="../scripts/bem_cli.py#L1163"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1163</li>
+<li><a href="../scripts/bem_cli.py#L1205"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1205</li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -735,10 +763,10 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <li><a href="../scripts/ensemble.py#L99"><code>iter_results</code></a> ·
 <code>scripts/ensemble.py</code>, строка 99</li>
 <li><a
-href="../scripts/bem_cli.py#L1232"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1232</li>
-<li><a href="../scripts/bem_cli.py#L1281"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1281</li>
+href="../scripts/bem_cli.py#L1274"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1274</li>
+<li><a href="../scripts/bem_cli.py#L1323"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1323</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

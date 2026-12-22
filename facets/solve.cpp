@@ -343,7 +343,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     StreamTimes streamed{};
     KrylovStats iterative{};
     if(job.krylov) {
-        if(q!=2 || !job.grid->explicit_beams)throw std::invalid_argument("GMRES requires one incident wave");
+        if((job.grid->replicas==1 && (q!=2 || !job.grid->explicit_beams)) || q>8192)
+            throw std::invalid_argument("GMRES requires one incidence or up to 4096 sampled rays");
         need=0;
     } else if(job.stream) {
         const size_t w=job.stream;
@@ -415,7 +416,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_CUDA
     if(job.krylov) {
         if constexpr(std::is_same_v<T,C> && std::is_same_v<Mesh,Products>) {
-            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,stats);
+            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,stats,q/2);
             assembly+=iterative.assembly;
             inputs+=iterative.assembly;
             device.peak=std::max(device.peak,iterative.peak);
@@ -530,6 +531,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     field("residual_sites",count);field("residual_max",error.largest);
     field("residual_columns",error.columns);field("residual_frobenius",error.frobenius);
     field("residual_mode",job.check<0?"\"full\"":count?"\"phase_coded\"":"\"off\"");
+    if(job.grid && job.grid->replicas>1)field("rqmc_batches",job.grid->replicas);
     if(job.tile)field("gpu_tile",width);
     field("setup_s",setup-start);field("assembly_s",assembly-setup);field("waves_s",inputs-assembly+panel_waves);
     field("solve_s",solution-inputs-panel_waves-panel_projection);

@@ -30,8 +30,8 @@ struct KrylovStats {
     size_t peak=0,storage=0,near=0,planar=0;
     bool fast=false;
 };
-// Two polarizations of one incident wave. No dense operator or T-matrix.
-KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&);
+// One pair of polarizations at a time, reusing the corrected operator.
+KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&,int rays);
 
 inline bool supported_on_device(const Geometry& g) {
     return g.points.size()<=65535;

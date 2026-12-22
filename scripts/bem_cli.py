@@ -216,6 +216,14 @@ def common(p, ensemble=False):
         metavar=("NPHI", "NBETA", "NROLL"),
         help="узлы прямой квадратуры по азимуту, cos β и вращению вокруг луча",
     )
+    orient.add_argument(
+        "--rqmc",
+        type=int,
+        nargs=3,
+        metavar=("REPLICAS", "RAYS", "ROLLS"),
+        help="независимые сетки Соболя, направлений на сетку (2^k), поворотов на направление",
+    )
+    orient.add_argument("--seed", type=int, help="начальное число для --rqmc, по умолчанию 0")
     orient.add_argument("--polar", type=int, help="число положительных узлов cos β для backscatter")
     orient.add_argument(
         "--direct-angles",
@@ -276,7 +284,7 @@ def common(p, ensemble=False):
         help="бит на вещественное число в ОЗУ при --stream-lu, по умолчанию 32",
     )
     gpu.add_argument(
-        "--krylov", action="store_true", help="GMRES для одной ориентации без плотной матрицы"
+        "--krylov", action="store_true", help="GMRES без плотной матрицы для fixed и --rqmc"
     )
     gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
     gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
@@ -328,6 +336,8 @@ def common(p, ensemble=False):
             "orientation",
             "roll",
             "euler",
+            "rqmc",
+            "seed",
             "azimuth",
             "azimuth_tail",
             "step",
@@ -446,6 +456,14 @@ def validate(a):
         raise ValueError("--keep-members применим вместе с --incident-file")
     if a.task != "numeric-average" and (a.euler is not None or a.direct_angles):
         raise ValueError("--euler задаёт сетку для numeric-average")
+    if a.rqmc is not None:
+        from .orientation import settings
+
+        if not a.generic or a.task != "numeric-average" or a.euler is not None:
+            raise ValueError("--rqmc требует --method facets и --task numeric-average без --euler")
+        settings(a.rqmc, a.seed or 0)
+    elif a.seed is not None:
+        raise ValueError("--seed применяется с --rqmc")
     if a.full_orbit and (a.generic or a.task != "numeric-average"):
         raise ValueError("--full-orbit относится к numeric-average для призмы D6h")
     if a.task != "backscatter" and any(v is not None for v in (a.polar, a.azimuth, a.azimuth_tail)):
@@ -496,8 +514,12 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
-    if a.krylov and (not a.generic or a.task != "fixed" or a.device != "cuda" or a.fp64):
-        raise ValueError("--krylov требует --method facets, CUDA FP32 и --task fixed")
+    if a.krylov and (
+        not a.generic or (a.task != "fixed" and not a.rqmc) or a.device != "cuda" or a.fp64
+    ):
+        raise ValueError(
+            "--krylov требует --method facets, CUDA FP32 и fixed или numeric-average с --rqmc"
+        )
     if not a.krylov and any(v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol)):
         raise ValueError("параметры --gmres-* применяются только с --krylov")
     if a.stream_bits is not None and not a.stream_lu:
@@ -591,7 +613,7 @@ def empty(out):
 
 
 def default_euler(a, outer):
-    if a.euler is not None or a.task != "numeric-average":
+    if a.euler is not None or a.task != "numeric-average" or a.rqmc is not None:
         return a.euler
     ell = math.ceil(outer + 2 * outer ** (1 / 3) + 1)
     rolls = 2 * ell + 4
@@ -609,7 +631,7 @@ def direct_angles(a, outer):
     coefficients are bounded by Bessel tails with argument at most 2*outer.
     Explicit --direct-angles is an independent full-grid check.
     """
-    if a.task != "numeric-average" or a.direct_angles or default_euler(a, outer)[2] % 2:
+    if a.task != "numeric-average" or a.direct_angles or (a.rqmc or default_euler(a, outer))[2] % 2:
         return a.theta
     extent = 2 * outer
     n = math.ceil(extent + 8 * extent ** (1 / 3) + 10)
@@ -628,12 +650,24 @@ def restore_angles(a, result):
         return
     from .quadrature import interpolate
 
-    values = result.matrix.reshape(len(result.theta), 16).T
-    table = np.concatenate(
-        [interpolate(values, a.theta[i : i + 1024]) for i in range(0, len(a.theta), 1024)]
-    )
-    result.matrix = table.reshape(len(a.theta), 4, 4)
-    result.theta = a.theta
+    def restore(matrix):
+        values = matrix.reshape(len(result.theta), 16).T
+        table = np.concatenate(
+            [interpolate(values, a.theta[i : i + 1024]) for i in range(0, len(a.theta), 1024)]
+        )
+        return table.reshape(len(a.theta), 4, 4)
+
+    if result.orientation is None:
+        result.matrix = restore(result.matrix)
+        result.theta = a.theta
+    else:
+        from . import orientation
+
+        # Interpolating a standard deviation would lose angular covariances.
+        x = result.orientation["replica_means_um2_per_sr"]
+        restored = orientation.interpolate_replicas(x, a.theta)
+        result.theta = a.theta
+        orientation.attach(result, restored)
     result.report.pop("m11_back", None)
     result.report.pop("ldr", None)
     if np.min(result.matrix[:, 0, 0]) < 0.0:
@@ -704,6 +738,7 @@ def general_inputs(a):
         theta=direct_angles(a, m.report["radius_k"]),
         incident=a.beam,
         euler=default_euler(a, m.report["radius_k"]),
+        **({"rqmc": a.rqmc, "seed": a.seed or 0, "output_count": len(a.theta)} if a.rqmc else {}),
     )
 
 
@@ -1039,6 +1074,13 @@ def save_and_print(result, out, verbose=False):
         if r.get(key) is not None
     ]
     print(f"{r['task']}  {r['method']}  {r['device']}  " + "  ".join(values))
+    info = r.get("orientation_error", {})
+    if "max_halfwidth95_percent_m11" in info:
+        print(
+            f"Ориентации, {info['replicas']} независимых сеток. Наибольшая полуширина "
+            f"точечного интервала 95% ≈ {info['max_halfwidth95_percent_m11']:.4g}% M11 "
+            f"({info['element']}, {info['theta_deg']:.5g}°)"
+        )
     print(f"{out}   {r['wall_s']:.3f} с")
 
 
