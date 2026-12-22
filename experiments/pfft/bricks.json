@@ -1,0 +1,223 @@
+{
+  "host": "kika RTX 5080, concurrent T queue",
+  "particle": "p0001",
+  "density": 0.51,
+  "padding": 1,
+  "quad": 7,
+  "reach": 4.2,
+  "max_patch_edge": 36,
+  "n": [
+    1.465,
+    0.009653489
+  ],
+  "numeric_average": {
+    "gid": 27,
+    "ka": 71.28554626338384,
+    "points": 35358,
+    "elapsed": 128.39089751802385,
+    "baseline": 31.719306861050427,
+    "baseline_bytes": 897983996,
+    "gpu_bytes": 1609896224,
+    "replica_max_pct": 0.005845325876559047,
+    "mean_max_pct": 0.001529288510631429,
+    "stats": {
+      "gmres_restart": 96,
+      "gmres_limit": 3072,
+      "gmres_rtol": 3e-06,
+      "residual_sites": 64,
+      "residual_max": 2.374093332119567e-06,
+      "residual_columns": 2,
+      "residual_frobenius": 2.358729378884113e-06,
+      "residual_mode": "phase_coded",
+      "residual_s": 0.3716159550240263,
+      "pfft_applications": 881,
+      "pfft_correction_pairs": 16046302,
+      "pfft_bytes": 711912228,
+      "gmres_split_phase": true,
+      "gmres_ray_stream": true,
+      "gmres_rhs_columns": 2,
+      "gmres_iterations": 881,
+      "gmres_cycles": 24,
+      "gmres_applications": 905,
+      "gmres_apply_s": 114.9890539831249,
+      "gmres_residual": 2.375606834294363e-06,
+      "gmres_storage_bytes": 665597792,
+      "gmres_near_pairs": 11537827,
+      "gmres_planar_pairs": 6906775,
+      "gmres_host_bytes": 0,
+      "gmres_window_bytes": 0,
+      "gmres_windows": 0,
+      "gmres_upload_bytes": 0
+    }
+  },
+  "fixed": {
+    "ka": 80,
+    "restart": 48,
+    "runs": [
+      {
+        "seconds": 11.78021117602475,
+        "mode": false,
+        "points": 44119,
+        "residual_max": 2.62844107164794e-06,
+        "gmres_iterations": 66,
+        "gmres_apply_s": 4.090523493185174,
+        "gmres_residual": 2.412275911426546e-06,
+        "gpu_array_bytes": 950779460
+      },
+      {
+        "seconds": 25.628031443979125,
+        "mode": "bricks",
+        "points": 44119,
+        "residual_max": 2.699076704229249e-06,
+        "pfft_bytes": 932069836,
+        "gmres_iterations": 88,
+        "gmres_apply_s": 17.52711972320685,
+        "gmres_residual": 2.379229773582851e-06,
+        "gpu_array_bytes": 1882849296,
+        "jones_gap": 6.522374873726457e-07
+      }
+    ]
+  },
+  "fixed_plans_restart96": [
+    {
+      "ka": 71.285546263,
+      "mode": "dense",
+      "points": 35358,
+      "pfft_grid": [
+        288,
+        320,
+        280
+      ],
+      "pfft_gpu_gib": 1.256948284804821,
+      "pfft_host_gib": 0.8907794058322906,
+      "gpu_array_gib": 2.132652383297682
+    },
+    {
+      "ka": 71.285546263,
+      "mode": "bricks",
+      "points": 35358,
+      "pfft_bricks": 17039,
+      "pfft_total_bricks": 50400,
+      "pfft_grid": [
+        288,
+        320,
+        280
+      ],
+      "pfft_gpu_gib": 0.8433834835886955,
+      "pfft_host_gib": 0.8907794058322906,
+      "gpu_array_gib": 1.7190875820815563
+    },
+    {
+      "ka": 80,
+      "mode": "dense",
+      "points": 44119,
+      "pfft_grid": [
+        320,
+        350,
+        320
+      ],
+      "pfft_gpu_gib": 1.657114528119564,
+      "pfft_host_gib": 1.1548125222325325,
+      "gpu_array_gib": 2.668822731822729
+    },
+    {
+      "ka": 80,
+      "mode": "bricks",
+      "points": 44119,
+      "pfft_bricks": 21433,
+      "pfft_total_bricks": 70400,
+      "pfft_grid": [
+        320,
+        350,
+        320
+      ],
+      "pfft_gpu_gib": 1.0616126284003258,
+      "pfft_host_gib": 1.1548125222325325,
+      "gpu_array_gib": 2.073320832103491
+    },
+    {
+      "ka": 120,
+      "mode": "dense",
+      "points": 98716,
+      "pfft_grid": [
+        480,
+        500,
+        480
+      ],
+      "pfft_gpu_gib": 4.72161541134119,
+      "pfft_host_gib": 3.080856680870056,
+      "gpu_array_gib": 6.836362663656473
+    },
+    {
+      "ka": 120,
+      "mode": "bricks",
+      "points": 98716,
+      "pfft_bricks": 48333,
+      "pfft_total_bricks": 226800,
+      "pfft_grid": [
+        480,
+        500,
+        480
+      ],
+      "pfft_gpu_gib": 2.615050829946995,
+      "pfft_host_gib": 3.080856680870056,
+      "gpu_array_gib": 4.729798082262278
+    },
+    {
+      "ka": 160,
+      "mode": "dense",
+      "points": 171497,
+      "pfft_grid": [
+        630,
+        672,
+        600
+      ],
+      "pfft_gpu_gib": 9.891998246312141,
+      "pfft_host_gib": 6.060363188385963,
+      "gpu_array_gib": 13.349161431193352
+    },
+    {
+      "ka": 160,
+      "mode": "bricks",
+      "points": 171497,
+      "pfft_bricks": 86110,
+      "pfft_total_bricks": 504000,
+      "pfft_grid": [
+        640,
+        672,
+        600
+      ],
+      "pfft_gpu_gib": 5.10315828025341,
+      "pfft_host_gib": 6.117045529186726,
+      "gpu_array_gib": 8.56032146513462
+    },
+    {
+      "ka": 200,
+      "mode": "dense",
+      "points": 265797,
+      "pfft_grid": [
+        756,
+        810,
+        750
+      ],
+      "pfft_gpu_gib": 17.435011088848114,
+      "pfft_host_gib": 10.270684540271759,
+      "gpu_array_gib": 22.584766387939453
+    },
+    {
+      "ka": 200,
+      "mode": "bricks",
+      "points": 265797,
+      "pfft_bricks": 134569,
+      "pfft_total_bricks": 920448,
+      "pfft_grid": [
+        768,
+        810,
+        750
+      ],
+      "pfft_gpu_gib": 8.578157007694244,
+      "pfft_host_gib": 10.37304836511612,
+      "gpu_array_gib": 13.727912306785583
+    }
+  ]
+}

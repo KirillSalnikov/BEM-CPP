@@ -4,6 +4,12 @@
 #include "device.hpp"
 #include "../surface/cuda.hpp"
 #include <memory>
+#ifdef PRISM_MLFMA
+#include "../experiments/mlfma/tree.hpp"
+#endif
+#ifdef PRISM_PFFT
+#include "../experiments/pfft/native.hpp"
+#endif
 
 namespace prism::facets {
 namespace mapped {

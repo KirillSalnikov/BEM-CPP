@@ -45,8 +45,14 @@ def locked(folder, resume):
 
 def manifest(args, cases, version):
     """Bind the normalized geometry, original files, angular grid, inputs and binaries."""
-    binary = "facets_cuda" if args.device == "cuda" else "facets"
+    binary = facets.solver_binary(
+        args.device, getattr(args, "pfft", False), getattr(args, "mlfma", False)
+    ).name
     files = [f"build/{binary}", "scripts/facets.py", "scripts/ensemble.py"]
+    if getattr(args, "krylov", False):
+        files.append("scripts/krylov.py")
+    if getattr(args, "mlfma", False):
+        files.append("scripts/mlfma.py")
     if args.rqmc:
         import scipy
 

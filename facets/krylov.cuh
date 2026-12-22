@@ -91,8 +91,10 @@ __global__ void expand_currents(Layout g,const F* y) {
 
 // One warp per target. Each thread carries its own position in the short
 // sorted list of corrected source intervals. There is no dense mask.
-template<bool split>
-__global__ void distant_field(Layout g,F* result,int first=0) {
+template<bool split,bool correction=false,bool local=false>
+__global__ void distant_field(Layout g,F* result,int first=0,
+                              const int* offsets=nullptr,const Correction* pairs=nullptr,
+                              const int* ids=nullptr,const int* owner=nullptr) {
     const int i=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(i>=g.nodes)return;
     const auto t=g.sites[i];
@@ -104,15 +106,23 @@ __global__ void distant_field(Layout g,F* result,int first=0) {
     // Each lane adds at most 256 source fields before starting a new
     // partial sum. This limits cancellation on very large surfaces.
     constexpr int stride=8192;
-    for(int base=0;base<g.nodes;base+=stride) {
-        const int stop=min(g.nodes,base+stride);
+    const int box=local?owner[i]:i;
+    const int begin=(correction||local)?offsets[box]:0;
+    const int count=(correction||local)?offsets[box+1]-begin:g.nodes;
+    for(int base=0;base<count;base+=stride) {
+        const int stop=min(count,base+stride);
         Currents part{};
-        for(int j=base+lane;j<stop;j+=32) {
-            while(j>=next.end) {
-                if(++pos<t.end)next=g.intervals[pos];
-                else next={g.nodes,g.nodes,0};
+        for(int idx=base+lane;idx<stop;idx+=32) {
+            int j=idx;
+            if constexpr(correction)j=pairs[begin+idx].source;
+            else {
+                if constexpr(local)j=ids[begin+idx];
+                while(j>=next.end) {
+                    if(++pos<t.end)next=g.intervals[pos];
+                    else next={g.nodes,g.nodes,0};
+                }
+                if(j>=next.begin)continue;
             }
-            if(j>=next.begin)continue;
             float r,ri,r2,d[3],w;
             F u,v;
             if constexpr(split) {
@@ -144,6 +154,7 @@ __global__ void distant_field(Layout g,F* result,int first=0) {
                 r=float(phase_r);r2=float(z2);w=src.area*ri*ri*ri;
                 u=phase(phase_r);v=phase(phase_r*mat.real);
             }
+            if constexpr(correction)w*=pairs[begin+idx].weight;
             if(mat.m.y!=0.f)v=v*__expf(-r*mat.m.y);
             const auto c0=F{-1.f,r}*u,cm=F{-1.f-r*mat.m.y,r*mat.m.x}*v;
             const F c=(c0-cm)*w,cc=(c0-mat.eps*cm)*w;
@@ -187,7 +198,10 @@ __global__ void distant_field(Layout g,F* result,int first=0) {
         for(int u=0;u<2;++u) {
             const auto sj=sum(frame.test(u,sum_field.j[h]));
             const auto sk=sum(frame.test(u,sum_field.k[h]));
-            if(!lane){out[u]=sj;out[u+2]=sk;}
+            if(!lane){
+                if constexpr(correction){out[u]=out[u]+sj;out[u+2]=out[u+2]+sk;}
+                else {out[u]=sj;out[u+2]=sk;}
+            }
         }
     }
 }
@@ -237,7 +251,41 @@ __global__ void scale_input(int n,F factor,F* b) {
     if(i<n && (i&2))b[i]=b[i]*factor;
 }
 
+#ifdef PRISM_PFFT
+// The split-phase kernel stores area/(4*pi). FFT spectra include 1/(4*pi).
+__global__ void pack_fft(Layout g,F* fields) {
+    const int i=blockDim.x*blockIdx.x+threadIdx.x;
+    if(i>=g.nodes)return;
+    const float area=g.sites[i].area*float(4*pi);
+    for(int k=0;k<6;k++){
+        const auto v=g.source[(k+2)*g.nodes+i];
+        fields[6*i+k]=F{v.x,v.y}*area;
+        fields[6*(i+g.nodes)+k]=F{v.z,v.w}*area;
+    }
+}
+__global__ void unpack_fft(Layout g,const F* fields,F* out) {
+    const int i=blockDim.x*blockIdx.x+threadIdx.x;
+    if(i>=g.nodes)return;
+    for(int h=0;h<2;h++)for(int k=0;k<4;k++){
+        int j=i+h*g.nodes;
+        out[4*j+k]=g.plane[i].test(k%2,fields+6*j+3*(k/2));
+    }
+}
+#endif
+
+#ifdef PRISM_MLFMA
+#include "../experiments/mlfma/waves.cuh"
+#endif
+
 struct Operator {
+#ifdef PRISM_MLFMA
+    std::unique_ptr<wave::Solver> ml_solver;
+#endif
+#ifdef PRISM_PFFT
+    std::unique_ptr<DeviceFFT> fft;
+    DeviceBuffer<int> offsets_fft;
+    DeviceBuffer<Correction> corrections;
+#endif
     Layout view{};
     DeviceBuffer<PointData> sites;
     DeviceBuffer<Plane> planes;
@@ -290,6 +338,9 @@ struct Operator {
                 if(self || (x-foot).norm2()<sq(g.reach))near[i].push_back({x,foot,i,j,self});
             }
         }
+#ifdef PRISM_MLFMA
+        ml::Tree tree(g,near);
+#endif
         // Once the intervals are known, build bands from the same byte
         // counts as the external planner. Keeping whole targets in one
         // band preserves both the accumulation order and diagonal term.
@@ -399,6 +450,28 @@ struct Operator {
         }
         stats.peak=tables+std::max(info.temporary_bytes,arnoldi);
         if(stats.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget");
+#ifdef PRISM_PFFT
+        NativeGrid grid(g,std::min<size_t>(opts.budget,available-(128ULL<<20))-stats.peak);
+        fft=std::move(grid.fft);
+        offsets_fft.put(grid.offsets.data(),grid.offsets.size());
+        if(!grid.pairs.empty())corrections.put(grid.pairs.data(),grid.pairs.size());
+        stats.fft_pairs=grid.pairs.size();
+        stats.fft_bytes=fft->bytes()+grid.pairs.size()*sizeof(Correction)+grid.offsets.size()*sizeof(int);
+        stats.peak+=stats.fft_bytes;
+        tables+=stats.fft_bytes;
+#endif
+#ifdef PRISM_MLFMA
+        const size_t cap=std::min<size_t>(opts.budget,available-(128ULL<<20));
+        if(cap<=stats.peak)throw std::runtime_error("insufficient memory for MLFMA");
+        ml_solver=std::make_unique<wave::Solver>(g,tree,cap-stats.peak);
+        stats.ml_levels=int(tree.levels.size());
+        stats.ml_bytes=ml_solver->bytes;
+        stats.ml_direct=tree.direct;
+        stats.peak+=stats.ml_bytes;
+        tables+=stats.ml_bytes;
+        std::cerr<<"MLFMA "<<stats.ml_levels<<" levels, "<<stats.ml_bytes
+                 <<" bytes, "<<tree.direct<<" local pairs\n";
+#endif
         stats.assembly=seconds()-tic;
         info.prepare=stats.assembly-info.integrate;
         double bound2=0.;
@@ -409,13 +482,8 @@ struct Operator {
         view={np,sites.ptr,planes.ptr,intervals.ptr,reinterpret_cast<F*>(saved.ptr),nullptr,
               {pair(m.m),pair(m.eps),pair(scale),m.m.real(),float(m.m.real()-float(m.m.real())),float(step)}};
     }
-    void apply(const float2* x,float2* y) {
-        const double tic=seconds();
+    void direct_field(F* b){
         const int n=view.nodes;
-        source.reserve(size_t(n)*8);view.source=source.ptr;
-        const auto a=reinterpret_cast<const F*>(x);
-        auto b=reinterpret_cast<F*>(y);
-        expand_currents<<<(n+127)/128,128>>>(view,a);
         // Bound each launch on display GPUs. Every stripe owns all
         // source contributions for its targets, with no cross-launch sum.
         const int tile=std::max(4,int(std::min<size_t>(n+3,(size_t(1)<<32)/n)) & ~3);
@@ -423,6 +491,59 @@ struct Operator {
             const int blocks=(std::min(n-first,tile)+3)/4;
             if(fast)distant_field<true><<<blocks,dim3(32,4)>>>(view,b,first);
             else distant_field<false><<<blocks,dim3(32,4)>>>(view,b,first);
+        }
+    }
+    void apply(const float2* x,float2* y,bool exact=false) {
+        const double tic=seconds();
+        const int n=view.nodes;
+        source.reserve(size_t(n)*8);view.source=source.ptr;
+        const auto a=reinterpret_cast<const F*>(x);
+        auto b=reinterpret_cast<F*>(y);
+        expand_currents<<<(n+127)/128,128>>>(view,a);
+#ifdef PRISM_MLFMA
+        if(!exact){
+            auto& ml=*ml_solver;
+            auto owner=ml.layers[0][0]->owner.ptr;
+            const dim3 threads(32,4);
+            if(fast)distant_field<true,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner);
+            else distant_field<false,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner);
+            ml.apply(view,b);
+            if(!stats.ml_applications && std::getenv("BEM_MLFMA_AUDIT")){
+                // Compare the smooth operator before adding the shared singular
+                // quadrature. Restore the unmodified accelerated product.
+                std::vector<C> trial(8*n),ref(8*n);
+                const size_t bytes=trial.size()*sizeof(C);
+                checked(cudaMemcpy(trial.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA audit");
+                direct_field(b);
+                checked(cudaMemcpy(ref.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA reference");
+                checked(cudaMemcpy(b,trial.data(),bytes,cudaMemcpyHostToDevice),"restore MLFMA");
+                double err=0.,scale=0.;
+                for(size_t j=0;j<trial.size();j++){
+                    err+=std::norm(Z(trial[j])-Z(ref[j]));
+                    scale+=std::norm(Z(ref[j]));
+                }
+                stats.ml_gap=std::sqrt(err/std::max(scale,1.e-300));
+                if(!std::isfinite(stats.ml_gap))throw std::runtime_error("nonfinite MLFMA audit");
+                std::cerr<<"MLFMA first relative difference "<<stats.ml_gap<<"\n";
+            }
+            ++stats.ml_applications;
+        } else
+#endif
+#ifdef PRISM_PFFT
+        if(!exact){
+            auto fields=static_cast<F*>(fft->device_fields());
+            pack_fft<<<(n+127)/128,128>>>(view,fields);
+            checked(cudaGetLastError(),"pack pFFT");
+            fft->convolve();
+            unpack_fft<<<(n+127)/128,128>>>(view,fields,b);
+            const dim3 threads(32,4);
+            if(fast)distant_field<true,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
+            else distant_field<false,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
+            ++stats.fft_applications;
+        } else
+#endif
+        {
+            direct_field(b);
         }
         for(const auto& band:bands) {
             Layout local=view;
@@ -488,6 +609,7 @@ inline void solve(Operator& op,cublasHandle_t handle,C* data,const KrylovOptions
     if(!(bnorm>0.))throw std::runtime_error("GMRES received empty incident field");
     checked(cublasCcopy(handle,n,rhs.ptr,1,basis.ptr,1),"initial residual");
     double rnorm=bnorm;
+    bool direct=false;
     std::vector<float2> host(steps);
     std::vector<Rotation> rot(steps);
     Matrix<Z> h(steps+1,steps);
@@ -501,7 +623,7 @@ inline void solve(Operator& op,cublasHandle_t handle,C* data,const KrylovOptions
             ++stats.iterations;
             float2* u=basis.ptr+size_t(j)*n;
             float2* w=u+n;
-            op.apply(u,w);
+            op.apply(u,w,direct);
             std::fill_n(h.col(j),j+2,Z{});
             for(int rep=0;rep<2;++rep) {
                 checked(cublasCgemv(handle,CUBLAS_OP_C,n,j+1,&one,basis.ptr,n,w,1,&zero,coef.ptr,1),
@@ -529,10 +651,13 @@ inline void solve(Operator& op,cublasHandle_t handle,C* data,const KrylovOptions
         coef.put(host.data(),k);
         checked(cublasCgemv(handle,CUBLAS_OP_N,n,k,&one,basis.ptr,n,coef.ptr,1,&one,x.ptr,1),
                 "GMRES solution");
-        op.apply(x.ptr,basis.ptr);
+        op.apply(x.ptr,basis.ptr,true);
         checked(cublasCscal(handle,n,&minus,basis.ptr,1),"negative product");
         checked(cublasCaxpy(handle,n,&one,rhs.ptr,1,basis.ptr,1),"GMRES residual");
+        const double previous=rnorm;
         rnorm=norm(basis.ptr);
+        // Keep the solution but fall back to the exact operator on stagnation.
+        if(rnorm>=.8*previous)direct=true;
         stats.residual=rnorm/bnorm;
         std::cerr<<"GMRES "<<stats.iterations<<" relative residual "<<stats.residual
                  <<", operator "<<stats.apply<<" s\n";

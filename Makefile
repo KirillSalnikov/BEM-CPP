@@ -108,3 +108,22 @@ $(BUILD)/fast_update.o: facets/fast_update.cu | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -c $< -o $@
 $(BUILD)/facets_cuda: $(FACETS) $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o $(BUILD)/fast_update.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o $(BUILD)/fast_update.o $(BLAS) $(CUDA_LIBS) -o $@
+
+# Optional hybrid Krylov binary. Regular CUDA builds have no FFTW dependency.
+PFFT := experiments/pfft
+$(BUILD)/triangles_pfft.o: facets/device.cu $(wildcard facets/*.cuh facets/*.hpp surface/*.hpp $(PFFT)/*.hpp) | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -DPRISM_PFFT -Xcompiler=-fopenmp -c $< -o $@
+$(BUILD)/native_fft.o: $(PFFT)/gpu.cu $(wildcard $(PFFT)/*.cuh $(PFFT)/*.hpp) | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -c $< -o $@
+$(BUILD)/facets_pfft: $(FACETS) $(PFFT)/native.cpp $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles_pfft.o $(BUILD)/fast_update.o $(BUILD)/native_fft.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -DPRISM_PFFT $(CUDA_CPPFLAGS) $< $(PFFT)/native.cpp $(filter %.o,$^) $(BLAS) $(CUDA_LIBS) -lcufft -lfftw3f_threads -lfftw3f -o $@
+
+$(BUILD)/brick_fft.o: $(PFFT)/gpu.cu $(wildcard $(PFFT)/*.cuh $(PFFT)/*.hpp) | $(BUILD)
+	$(NVCC) -DPRISM_MULTILEVEL -O3 -std=c++17 $(NVCC_ARCH) -c $< -o $@
+$(BUILD)/facets_bricks: $(FACETS) $(PFFT)/native.cpp $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles_pfft.o $(BUILD)/fast_update.o $(BUILD)/brick_fft.o | $(BUILD)
+	$(CXX) -DPRISM_MULTILEVEL $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -DPRISM_PFFT $(CUDA_CPPFLAGS) $< $(PFFT)/native.cpp $(filter %.o,$^) $(BLAS) $(CUDA_LIBS) -lcufft -lfftw3f_threads -lfftw3f -o $@
+
+$(BUILD)/triangles_ml.o: facets/device.cu $(wildcard facets/*.cuh facets/*.hpp surface/*.hpp experiments/mlfma/*.hpp experiments/mlfma/*.cuh) | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -DPRISM_MLFMA -Xcompiler=-fopenmp -c $< -o $@
+$(BUILD)/facets_mlfma: $(FACETS) $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles_ml.o $(BUILD)/fast_update.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -DPRISM_MLFMA $(CUDA_CPPFLAGS) $< $(filter %.o,$^) $(BLAS) $(CUDA_LIBS) -o $@

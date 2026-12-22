@@ -62,7 +62,21 @@ def bands(rows, capacity, window):
     return resident, peak, count
 
 
-def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, window_mib=None):
+def surface_bricks(xyz, dims):
+    """Count the union of 12³ stencils in a directory of 4³ bricks."""
+    shape = tuple((d + 3) // 4 for d in dims)
+    directory = np.zeros(tuple(d + 1 for d in shape), dtype=np.int32)
+    origin = ((xyz - xyz.min(axis=0)) / 1.18).astype(np.int64)
+    lo, hi = origin // 4, (origin + 11) // 4 + 1
+    for side in np.ndindex(2, 2, 2):
+        index = tuple((hi if bit else lo)[:, i] for i, bit in enumerate(side))
+        np.add.at(directory, index, (-1) ** sum(side))
+    for axis in range(3):
+        directory.cumsum(axis=axis, out=directory)
+    return int(np.count_nonzero(directory)), int(np.prod(shape))
+
+
+def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, window_mib=None, pfft=False, ml_index=None):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
     from scipy.spatial import cKDTree
@@ -86,6 +100,10 @@ def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, windo
         for v, m in zip(axis(rule[0]), rule[1:]):
             xyz[start : start + m] = a + v * (c - a) + (1 - v) * axis(m)[:, None] * (b - a)
             start += m
+    if ml_index is not None:
+        from .mlfma import Tree
+
+        waves = Tree(xyz)
     tree = cKDTree(xyz)
     site_parent = np.repeat(parents, counts)
     near = packed = intervals = start = planar = 0
@@ -113,6 +131,8 @@ def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, windo
         mask = gap < reach**2
         close = int(np.count_nonzero(mask))
         targets = rows[mask]
+        if ml_index is not None:
+            waves.panel(start - count, start, targets)
         flat = site_parent[targets] == parent
         same = int(np.count_nonzero(flat))
         if by_target is not None:
@@ -136,7 +156,45 @@ def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, windo
         if int(by_target.sum()) != packed:
             raise ArithmeticError("inconsistent GMRES row lengths")
         resident, stage, windows = bands(by_target, int(budget * 2**30) - fixed, window_mib << 20)
+    extra = {}
+    if ml_index is not None:
+        extra = waves.plan(ml_index)
+        fixed += round(extra["mlfma_gpu_gib"] * 2**30)
+    if pfft:
+
+        def smooth(k):
+            while True:
+                x = k
+                for d in (2, 3, 5, 7):
+                    while x % d == 0:
+                        x //= d
+                if x == 1:
+                    return k
+                k += 1
+
+        # Match experiments/pfft/native.cpp. Count a conservative union of
+        # corrected panels and radius neighbours without building a pair list.
+        a, b, c = (smooth(int(extent / 1.18) + 12) for extent in np.ptp(xyz, axis=0))
+        cells = 8 * a * b * c
+        arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + cells // 4 + 32 * b * c)
+        if pfft == "bricks":
+            a = 4 * smooth((a + 3) // 4)
+            if 8 * a * b * c > 2**31 - 1:
+                raise MemoryError("pFFT indexing limit")
+            used, total = surface_bricks(xyz, (a, b, c))
+            arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + 128 * used + 16 * b * c)
+            arrays += 4 * (total + a * a)
+            extra.update(pfft_bricks=used, pfft_total_bricks=total)
+        pairs = near + int(tree.query_ball_point(xyz, 14.0, return_length=True).sum())
+        fft = arrays + 8 * pairs + n * 768 + (128 << 20)
+        extra.update(
+            pfft_grid=[2 * a, 2 * b, 2 * c],
+            pfft_gpu_gib=fft / 2**30,
+            pfft_host_gib=(120 * (a + 1) * (b + 1) * (c + 1) + 24 * pairs + 256 * n) / 2**30,
+        )
+        fixed += fft
     return dict(
+        **extra,
         gmres_near_pairs=near,
         gmres_planar_pairs=planar,
         gmres_near_gib=packed / 2**30,

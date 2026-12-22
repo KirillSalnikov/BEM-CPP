@@ -511,3 +511,29 @@ def test_krylov_sampled_storage_is_bounded():
 
     meta = dict(points=4_000_000, gmres_maps_bytes=0, gmres_intervals=0, gmres_host_near_gib=0)
     assert host_memory(meta, 120_000, 16, 64) == host_memory(meta, 120_000, 8192, 64)
+
+
+def test_pfft_planning_preserves_native_interactions():
+    shape = mesh.load_mesh("prism", 5)
+    options = dict(task="fixed", device="cuda", density=0.58, plan=True)
+    with pytest.raises(ValueError, match="krylov"):
+        facets.solve(shape, pfft=True, **options)
+    direct = facets.solve(shape, krylov=True, **options).report["resources"]
+    hybrid = facets.solve(shape, krylov=True, pfft=True, **options).report["resources"]
+    for key in ("gmres_near_pairs", "gmres_planar_pairs", "gmres_near_gib"):
+        assert direct[key] == hybrid[key]
+    assert len(hybrid["pfft_grid"]) == 3 and all(k % 2 == 0 for k in hybrid["pfft_grid"])
+    assert hybrid["gpu_array_gib"] == pytest.approx(direct["gpu_array_gib"] + hybrid["pfft_gpu_gib"])
+    assert hybrid["approx_ram_gib"] > direct["approx_ram_gib"]
+    bricks = facets.solve(shape, krylov=True, pfft="bricks", **options).report["resources"]
+    assert bricks["pfft_grid"][0] % 8 == 0
+    assert 0 < bricks["pfft_bricks"] <= bricks["pfft_total_bricks"]
+    assert bricks["gmres_near_pairs"] == direct["gmres_near_pairs"]
+
+
+def test_surface_bricks():
+    from scripts.krylov import surface_bricks
+
+    origins = np.array([[0, 0, 0], [1, 4, 3], [1, 4, 3], [8, 8, 16]])
+    cells = {tuple((p + t) // 4) for p in origins for t in np.ndindex(12, 12, 12)}
+    assert surface_bricks(origins * 1.18, (20, 20, 28)) == (len(cells), 175)

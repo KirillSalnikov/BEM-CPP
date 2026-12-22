@@ -1,0 +1,57 @@
+--- long_range.py
++++ long_range.py
+@@ -29,6 +29,10 @@
+
+
+ def sampled_root(gid):
++    choice = ROOT / "pfft" / f"choice-{gid}.json"
++    if gid >= 26 and choice.exists() and base.read(choice)["chosen"] == "pfft":
++        return ROOT / "pfft"
++
+     return ROOT / ("windowed" if gid >= WINDOW_FROM else "numerical")
+
+
+@@ -37,7 +41,7 @@
+         import windowed_groups as wg
+
+         base.require(
+-            HERE / W_BIN == base.HERE / wg.BIN and sampled_root(gid) == wg.ROOT, "window profile"
++            HERE / W_BIN == base.HERE / wg.BIN and ROOT / "windowed" == wg.ROOT, "window profile"
+         )
+         wg.solver()
+         return wg
+@@ -80,6 +84,7 @@
+                     pilot=gid in QUICK or gid in (26, 27),
+                     profile=[0, 1, 2] if gid < 26 or gid >= 42 else [1, 2, 3],
+                     numeric_solver=W_BIN if gid >= WINDOW_FROM else R_BIN,
++                    pfft_comparison=gid >= 26,
+                 )
+             )
+     return dict(
+@@ -91,7 +96,7 @@
+             rolls="even, matched to angular bandwidth",
+         ),
+         disk_reserve_gib=RESERVE,
+-        implementation=dict(analytic=T_BIN, sampled=R_BIN, windowed=W_BIN, window_mib=256),
++        implementation=dict(pfft="pfft-v3", analytic=T_BIN, sampled=R_BIN, windowed=W_BIN, window_mib=256),
+     )
+
+
+@@ -155,9 +160,14 @@
+             base.require(job["stopping"] == stopping.policy()["code_sha256"], "different ensemble rule")
+             g = numerical_solver(gid)
+             stamp = g.identity()
+-            row = g.perform(
+-                gid, case, tasks, stamp, count=job["count"], levels=job["levels"], n=job["n"]
+-            )
++            if gid >= 26:
++                sys.path.insert(0, str(HERE / "pfft-v3/experiments/pfft"))
++                import campaign
++                row = campaign.dispatch(g, gid, case, tasks, stamp, job)
++            else:
++                row = g.perform(
++                    gid, case, tasks, stamp, count=job["count"], levels=job["levels"], n=job["n"]
++                )
+             folder = sampled_root(gid) / "results" / base.key(*case)
+             row = stopping.review(folder, row, save=True)
+             status = row["status"]

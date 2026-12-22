@@ -136,7 +136,11 @@ def iter_results(cases, *, device="cpu", threads=1, angular_threads=0, scratch=N
         raise MemoryError(f"ensemble needs approximately {sizes['approx_ram_gib']:.2f} GiB host RAM")
     if scratch is not None:
         Path(scratch).mkdir(exist_ok=True, parents=True)
-    with facets.Session(device, threads) as worker:
+    modes = {(kw.get("pfft", False), kw.get("mlfma", False)) for _, _, kw in cases}
+    if len(modes) != 1:
+        raise ValueError("a batch requires a common far-field mode")
+    pfft, mlfma = modes.pop()
+    with facets.Session(device, threads, pfft=pfft, mlfma=mlfma) as worker:
         if not angular_threads:
             for key, mesh, kw in cases:
                 result = worker.solve(

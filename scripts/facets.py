@@ -28,6 +28,21 @@ class Result:
     orientation: dict | None = None
 
 
+def solver_binary(device, pfft=False, mlfma=False):
+    if mlfma:
+        if pfft or device != "cuda":
+            raise ValueError("MLFMA requires CUDA and cannot be combined with pFFT")
+        return ROOT / "build" / "facets_mlfma"
+    if pfft not in (False, True, "bricks"):
+        raise ValueError("invalid pFFT mode")
+    if pfft and device != "cuda":
+        raise ValueError("pFFT requires CUDA")
+    name = "facets_cuda" if device == "cuda" else "facets"
+    if pfft:
+        name = "facets_bricks" if pfft == "bricks" else "facets_pfft"
+    return ROOT / "build" / name
+
+
 class Session:
     """Run a sequence of surfaces in one process with a shared CUDA context.
 
@@ -36,7 +51,9 @@ class Session:
     thread per session and avoid concurrent calls to the same worker.
     """
 
-    def __init__(self, device="cpu", threads=1):
+    def __init__(self, device="cpu", threads=1, *, pfft=False, mlfma=False):
+        self.pfft = pfft
+        self.mlfma = mlfma
         if device not in ("cpu", "cuda") or not 1 <= threads <= 1024:
             raise ValueError("invalid device or thread count")
         self.device = device
@@ -46,7 +63,7 @@ class Session:
     def __enter__(self):
         if self.process is not None:
             raise RuntimeError("session is already running")
-        binary = ROOT / "build" / ("facets_cuda" if self.device == "cuda" else "facets")
+        binary = solver_binary(self.device, self.pfft, self.mlfma)
         self.process = subprocess.Popen(
             [binary, "--batch"],
             env=environment(self.threads),
@@ -75,6 +92,8 @@ class Session:
         raise RuntimeError(f"batch solver exited with {p.wait()} — {' '.join(messages[-6:])}")
 
     def solve(self, mesh, **kwargs):
+        kwargs.setdefault("pfft", self.pfft)
+        kwargs.setdefault("mlfma", self.mlfma)
         return solve(mesh, session=self, device=self.device, threads=self.threads, **kwargs)
 
     def __exit__(self, kind, value, traceback):
@@ -478,6 +497,8 @@ def solve(
     stream_bits=None,
     max_patch_edge=None,
     krylov=False,
+    pfft=False,
+    mlfma=False,
     gmres_restart=96,
     gmres_limit=1536,
     gmres_rtol=3.0e-6,
@@ -492,6 +513,18 @@ def solve(
 ):
     """Run a dense collocation solve. Only an explicit save_t retains a large file."""
     start = time.monotonic()
+    if mlfma:
+        solver_binary(device, pfft, mlfma)
+        if not krylov:
+            raise ValueError("--mlfma requires --krylov")
+        if not 0.8 <= index <= 2 or not 0 <= loss <= 0.025:
+            raise ValueError("MLFMA requires 0.8 <= index <= 2 and 0 <= loss <= 0.025")
+    if session is not None and getattr(session, "mlfma", False) != mlfma:
+        raise ValueError("MLFMA mode must agree with the session")
+    if pfft and not krylov:
+        raise ValueError("--pfft requires --krylov")
+    if session is not None and getattr(session, "pfft", False) != pfft:
+        raise ValueError("pFFT mode must agree with the session")
     if session is not None and (session.device != device or session.threads != threads):
         raise ValueError("device and threads must agree with the session")
     theta = angles_array(theta)
@@ -708,10 +741,16 @@ def solve(
                 parents,
                 budget=resources["gpu_array_budget_gib"],
                 window_mib=gmres_window_mib,
+                pfft=pfft,
+                ml_index=index if mlfma else None,
             )
         )
         resources["dense_equivalent_gib"] = resources.pop("matrix_gib")
-        resources["approx_ram_gib"] = host_memory(resources, faces, q, check)
+        resources["approx_ram_gib"] = host_memory(resources, faces, q, check) + resources.get(
+            "pfft_host_gib", 0
+        )
+        if mlfma:
+            resources["approx_ram_gib"] += resources["mlfma_host_gib"]
         if resources["gpu_array_gib"] > resources["gpu_array_budget_gib"] and not plan:
             raise MemoryError(f"GMRES needs about {resources['gpu_array_gib']:.2f} GiB GPU arrays")
     elif stream_lu:
@@ -868,7 +907,7 @@ def solve(
                 members=members,
                 replicas=replicas,
             )
-        binary = ROOT / "build" / ("facets_cuda" if device == "cuda" else "facets")
+        binary = solver_binary(device, pfft, mlfma)
         if index == 1 and loss == 0:
             report.update(no_contrast=True, points=npnt, unknowns=4 * npnt, columns=q, total_s=0.0)
             if harmonic:
@@ -896,6 +935,14 @@ def solve(
                         f"{binary.name} exited with {process.returncode} {process.stderr or ''}"
                     )
             report.update(json.loads((work / "solver.json").read_text()))
+            if mlfma and (
+                not report.get("mlfma_applications")
+                or report["mlfma_local_pairs"] != resources["mlfma_local_pairs"]
+                or report["mlfma_bytes"] != round(resources["mlfma_gpu_gib"] * GIB)
+            ):
+                raise RuntimeError("MLFMA tree does not match the plan")
+            if pfft and not report.get("pfft_applications"):
+                raise RuntimeError("rebuild facets_pfft for hybrid GMRES")
             if krylov and (
                 "gmres_planar_pairs" not in report
                 or report.get("gmres_ray_stream") != resources["gmres_ray_stream"]

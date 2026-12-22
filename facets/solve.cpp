@@ -601,6 +601,18 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("stream_upload_bytes",streamed.uploaded);field("stream_download_bytes",streamed.downloaded);
     }
     if(job.krylov) {
+#ifdef PRISM_MLFMA
+        field("mlfma_applications",iterative.ml_applications);
+        if(iterative.ml_gap>=0.)field("mlfma_first_gap",iterative.ml_gap);
+        field("mlfma_levels",iterative.ml_levels);
+        field("mlfma_local_pairs",iterative.ml_direct);
+        field("mlfma_bytes",iterative.ml_bytes);
+#endif
+#ifdef PRISM_PFFT
+        field("pfft_applications",iterative.fft_applications);
+        field("pfft_correction_pairs",iterative.fft_pairs);
+        field("pfft_bytes",iterative.fft_bytes);
+#endif
         field("gmres_split_phase",iterative.fast?"true":"false");
         field("gmres_ray_stream",pipe?"true":"false");
         field("gmres_rhs_columns",b.nc);

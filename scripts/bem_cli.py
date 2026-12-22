@@ -286,6 +286,17 @@ def common(p, ensemble=False):
     gpu.add_argument(
         "--krylov", action="store_true", help="GMRES без плотной матрицы для fixed и --rqmc"
     )
+    fft = gpu.add_mutually_exclusive_group()
+    fft.add_argument(
+        "--mlfma", action="store_true", help="многоуровневый перенос плоских волн для --krylov"
+    )
+    fft.add_argument(
+        "--pfft", action="store_true", help="экспериментальная FFT дальнего поля для --krylov"
+    )
+    fft.add_argument(
+        "--pfft-bricks", dest="pfft", action="store_const", const="bricks",
+        help="двухуровневая FFT с блоками поверхности 4×4×4 для --krylov",
+    )
     gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
     gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
     gpu.add_argument(
@@ -520,6 +531,10 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.mlfma and not a.krylov:
+        raise ValueError("--mlfma требует --krylov")
+    if a.pfft and not a.krylov:
+        raise ValueError("--pfft требует --krylov")
     if a.krylov and (
         not a.generic or (a.task != "fixed" and not a.rqmc) or a.device != "cuda" or a.fp64
     ):
@@ -736,6 +751,8 @@ def general_inputs(a):
         **({"tensor_lu": True} if a.tensor_lu else {}),
         **({"stream_lu": True} if a.stream_lu else {}),
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
+        **({"mlfma": True} if a.mlfma else {}),
+        **({"pfft": a.pfft} if a.pfft else {}),
         **({"krylov": True} if a.krylov else {}),
         **({"max_patch_edge": a.max_patch_edge} if a.max_patch_edge is not None else {}),
         **{
@@ -751,7 +768,7 @@ def general_inputs(a):
 
 
 def build_general(a):
-    binary = ROOT / "build" / ("facets_cuda" if a.device == "cuda" else "facets")
+    binary = facets.solver_binary(a.device, a.pfft, a.mlfma)
     prism.build_if_needed(binary, "mstm" if a.task == "analytic-average" else "none")
 
 

@@ -1,0 +1,89 @@
+"""Surface octree planning for the optional CUDA plane-wave operator."""
+
+import math
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+
+class Tree:
+    def __init__(self, xyz):
+        self.xyz = xyz
+        self.cells, owner = np.unique(np.floor(xyz / 16).astype(np.int64), axis=0, return_inverse=True)
+        self.owner = owner.ravel()
+        self.forced = set()
+
+    def panel(self, start, end, targets):
+        src = np.unique(self.owner[start:end])
+        dst = np.union1d(src, self.owner[targets])
+        self.forced.update((int(i), int(j)) for i in dst for j in src)
+
+    def plan(self, index):
+        cells, owner, forced = self.cells, self.owner, self.forced
+        levels = []
+        while True:
+            if len(cells) > 65535:
+                raise MemoryError("MLFMA exceeds kernel limits")
+            near = cKDTree(cells).query_ball_tree(cKDTree(cells), math.sqrt(7.5))
+            near = [set(row) for row in near]
+            for i, j in forced:
+                near[i].add(j)
+            levels.append((cells, owner, near))
+            if cells.min() >= -4 and cells.max() <= 3:
+                break
+            if len(levels) >= 6:
+                raise MemoryError("MLFMA tree too deep")
+            cells, owner = np.unique(cells // 2, axis=0, return_inverse=True)
+            owner = owner.ravel()
+            forced = {(int(owner[i]), int(owner[j])) for i, j in forced}
+
+        counts = np.bincount(self.owner)
+        local = np.array([counts[list(js)].sum() for js in levels[0][2]])
+        direct = int(counts @ local)
+        tables = 4 * (int(local.sum()) + len(counts) + 1)
+        workspace = intermediate = 0
+        data = []
+        for h, (cells, owner, near) in enumerate(levels):
+            if h + 1 < len(levels):
+                _, parent, neighbors = levels[h + 1]
+                sons = [[] for _ in neighbors]
+                for i, j in enumerate(parent):
+                    sons[j].append(i)
+                lists = [set(t for j in row for t in sons[j]) for row in neighbors]
+            else:
+                parent = np.zeros(len(cells), dtype=int)
+                lists = [set(range(len(cells)))]
+            shifts = set()
+            pairs = 0
+            for i, js in enumerate(near):
+                if not js <= lists[parent[i]]:
+                    raise ArithmeticError("inconsistent MLFMA neighbors")
+                far = list(lists[parent[i]] - js)
+                pairs += len(far)
+                if far:
+                    shifts.update(map(tuple, np.abs(cells[far] - cells[i])))
+            data.append(dict(boxes=len(cells), links=pairs, shifts=len(shifts), polar=[]))
+        for k in (1, index):
+            size = 0
+            for h, ((cells, owner, _), row) in enumerate(zip(levels, data)):
+                x = math.sqrt(3) * (16 << h) * k
+                n = math.ceil(x + 3.4 * x ** (1 / 3) + 2) + 3
+                if n > 1024:
+                    raise MemoryError("MLFMA angular grid limit")
+                row["polar"].append(n)
+                d = 2 * n * n
+                size += 6 * len(cells) * d
+                tables += 8 * (len(cells) + 1) + 20 * len(owner) + 12 * row["links"]
+                tables += 16 * d + 8 * d * row["shifts"]
+                if h:
+                    low = data[h - 1]["polar"][-1]
+                    intermediate = max(intermediate, 12 * len(owner) * low * n)
+                    tables += 4 * (3 * (low + n) + 4) + 16 * 16 * 3 * n
+            workspace = max(workspace, size)
+        size = tables + 8 * (2 * workspace + intermediate)
+        return dict(
+            mlfma_tree=data,
+            mlfma_local_pairs=direct,
+            mlfma_gpu_gib=size / 2**30,
+            mlfma_host_gib=(tables + 256 * len(self.owner)) / 2**30,
+        )

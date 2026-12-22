@@ -25,7 +25,13 @@ struct KrylovOptions {
     size_t budget=0,window=0;
     std::vector<int> parent;
 };
+struct Correction {int source;float weight;};
 struct KrylovStats {
+    size_t ml_bytes=0,ml_direct=0;
+    double ml_gap=-1.;
+    int ml_applications=0,ml_levels=0;
+    size_t fft_bytes=0,fft_pairs=0;
+    int fft_applications=0;
     int iterations=0,applications=0,cycles=0;
     double residual=0.,assembly=0.,apply=0.;
     size_t peak=0,storage=0,near=0,planar=0;
