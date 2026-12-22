@@ -22,16 +22,16 @@ struct Plane {
             j[0]*(-b[0])+j[1]*(-b[1])+j[2]*(-b[2]);
     }
 };
-struct Range {int begin,end,slot;}; // negative slot for self (-slot-1)
+struct Range {int begin,end,slot;}; // negative slot for a shared planar parent
 struct Currents {F j[2][3],k[2][3];};
-struct Medium {F m,eps,jump,scale;double real;};
+struct Medium {F m,eps,scale; double real; float tail,resolution;};
 struct Layout {
     int nodes;
     const PointData* sites;
     const Plane* plane;
     const Range* intervals;
     const F* saved;
-    Currents* source;
+    float4* source;
     Medium mat;
 };
 
@@ -50,6 +50,16 @@ __device__ F phase(double r) {
     __sincosf(s,&w.y,&w.x);
     return w;
 }
+// Reduce a compensated phase to [-pi,pi] before evaluating sin and cos.
+__device__ F phase(float r,float tail) {
+    constexpr float twopi=float(2*pi),low=float(2*pi-double(twopi));
+    const float q=nearbyintf(r*float(.5/pi));
+    const float s=fmaf(-q,twopi,r)+fmaf(-q,low,tail);
+    F w;
+    __sincosf(s,&w.y,&w.x);
+    return w;
+}
+
 __global__ void expand_currents(Layout g,const F* y) {
     const int i=blockDim.x*blockIdx.x+threadIdx.x;
     if(i>=g.nodes)return;
@@ -64,51 +74,108 @@ __global__ void expand_currents(Layout g,const F* y) {
             z.k[h][d]=s[2]*p.a[d]+s[3]*p.b[d];
         }
     }
-    g.source[i]=z;
+    // Adjacent source lanes read the same physical component. Coordinates
+    // are rounded to an exact binary lattice plus a small signed remainder.
+    const auto t=g.sites[i];
+    const float h=g.mat.resolution;
+    const auto x=nearbyintf(float(t.x)/h)*h, y0=nearbyintf(float(t.y)/h)*h;
+    const auto z0=nearbyintf(float(t.z)/h)*h;
+    g.source[i]=make_float4(x,y0,z0,t.area);
+    g.source[i+g.nodes]=make_float4(float(t.x-x),float(t.y-y0),float(t.z-z0),0.f);
+    #pragma unroll
+    for(int k=0;k<3;++k) {
+        g.source[(2+k)*g.nodes+i]=make_float4(z.j[0][k].x,z.j[0][k].y,z.j[1][k].x,z.j[1][k].y);
+        g.source[(5+k)*g.nodes+i]=make_float4(z.k[0][k].x,z.k[0][k].y,z.k[1][k].x,z.k[1][k].y);
+    }
 }
 
 // One warp per target. Each thread carries its own position in the short
 // sorted list of corrected source intervals. There is no dense mask.
-__global__ void distant_field(Layout g,F* result) {
-    const int i=blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
+template<bool split>
+__global__ void distant_field(Layout g,F* result,int first=0) {
+    const int i=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(i>=g.nodes)return;
     const auto t=g.sites[i];
     const auto mat=g.mat;
+    const auto th=g.source[i],tl=g.source[i+g.nodes];
     int pos=t.start;
     Range next=g.intervals[pos];
     Currents sum_field{};
-    for(int j=lane;j<g.nodes;j+=32) {
-        while(j>=next.end) {
-            if(++pos<t.end)next=g.intervals[pos];
-            else next={g.nodes,g.nodes,0};
-        }
-        if(j>=next.begin)continue;
-        const auto src=g.sites[j];
-        const double x=t.x-src.x,y=t.y-src.y,z=t.z-src.z;
-        const double r2=x*x+y*y+z*z;
-        // One Newton step gives about 14 significant digits at FP32 rsqrt cost.
-        const float ri=rsqrtf(float(r2));
-        const double r=r2*ri*(1.5-.5*r2*double(ri)*ri);
-        const float d[]={float(x),float(y),float(z)};
-        const float w=src.area*ri*ri*ri;
-        F u=phase(r),v=phase(r*mat.real);
-        if(mat.m.y!=0.f)v=v*__expf(-float(r)*mat.m.y);
-        const auto c0=F{-1.f,float(r)}*u,cm=F{-1.f-float(r)*mat.m.y,float(r)*mat.m.x}*v;
-        const F c=(c0-cm)*w,cc=(c0-mat.eps*cm)*w;
-        const F a=(u-mat.eps*v)*(float(r2)*w)+c;
-        const F b=(a+c*2.f)*(-ri*ri);
-        const auto cur=g.source[j];
-        #pragma unroll
-        for(int h=0;h<2;++h) {
-            const F* J=cur.j[h];const F* K=cur.k[h];
-            const F bj=b*(J[0]*d[0]+J[1]*d[1]+J[2]*d[2]);
-            const F bk=b*(K[0]*d[0]+K[1]*d[1]+K[2]*d[2]);
+    // Each lane adds at most 256 source fields before starting a new
+    // partial sum. This limits cancellation on very large surfaces.
+    constexpr int stride=8192;
+    for(int base=0;base<g.nodes;base+=stride) {
+        const int stop=min(g.nodes,base+stride);
+        Currents part{};
+        for(int j=base+lane;j<stop;j+=32) {
+            while(j>=next.end) {
+                if(++pos<t.end)next=g.intervals[pos];
+                else next={g.nodes,g.nodes,0};
+            }
+            if(j>=next.begin)continue;
+            float r,ri,r2,d[3],w;
+            F u,v;
+            if constexpr(split) {
+                const auto sh=g.source[j],sl=g.source[g.nodes+j];
+                const float dx=th.x-sh.x,dy=th.y-sh.y,dz=th.z-sh.z;
+                const float ex=tl.x-sl.x,ey=tl.y-sl.y,ez=tl.z-sl.z;
+                d[0]=dx+ex;d[1]=dy+ey;d[2]=dz+ez;
+                // Each coordinate difference is an integer times h. The norm
+                // in lattice units is below 4096, so its square is exact in
+                // FP32. Keep the small linear and quadratic remainder separately.
+                const float high=dx*dx+dy*dy+dz*dz;
+                const float low=ex*(2*dx+ex)+ey*(2*dy+ey)+ez*(2*dz+ez);
+                r2=high+low;
+                ri=rsqrtf(r2);
+                const float a=__fmul_rn(r2,ri);
+                const float b=.5f*ri*(fmaf(-a,a,high)+low);
+                r=a+b;
+                u=phase(a,b);
+                const float s=__fmul_rn(a,mat.m.x);
+                v=phase(s,fmaf(a,mat.m.x,-s)+a*mat.tail+b*mat.m.x);
+                w=sh.w*ri*ri*ri;
+            } else {
+                const auto src=g.sites[j];
+                const double x=t.x-src.x,y=t.y-src.y,z=t.z-src.z;
+                const double z2=x*x+y*y+z*z;
+                ri=rsqrtf(float(z2));
+                const double phase_r=z2*ri*(1.5-.5*z2*double(ri)*ri);
+                d[0]=float(x);d[1]=float(y);d[2]=float(z);
+                r=float(phase_r);r2=float(z2);w=src.area*ri*ri*ri;
+                u=phase(phase_r);v=phase(phase_r*mat.real);
+            }
+            if(mat.m.y!=0.f)v=v*__expf(-r*mat.m.y);
+            const auto c0=F{-1.f,r}*u,cm=F{-1.f-r*mat.m.y,r*mat.m.x}*v;
+            const F c=(c0-cm)*w,cc=(c0-mat.eps*cm)*w;
+            const F a=(u-mat.eps*v)*(float(r2)*w)+c;
+            const F b=(a+c*2.f)*(-ri*ri);
+            Currents cur;
             #pragma unroll
             for(int p=0;p<3;++p) {
-                const int l=(p+1)%3,k=(p+2)%3;
-                const F curl_j=J[k]*d[l]-J[l]*d[k],curl_k=K[k]*d[l]-K[l]*d[k];
-                sum_field.j[h][p]=sum_field.j[h][p]-c*curl_j-(K[p]*a+bk*d[p]).times_i();
-                sum_field.k[h][p]=sum_field.k[h][p]-cc*curl_k+(J[p]*a+bj*d[p]).times_i();
+                const auto s=g.source[(2+p)*g.nodes+j],t0=g.source[(5+p)*g.nodes+j];
+                cur.j[0][p]={s.x,s.y};cur.j[1][p]={s.z,s.w};
+                cur.k[0][p]={t0.x,t0.y};cur.k[1][p]={t0.z,t0.w};
+            }
+            #pragma unroll
+            for(int h=0;h<2;++h) {
+                const F* J=cur.j[h];const F* K=cur.k[h];
+                const F bj=b*(J[0]*d[0]+J[1]*d[1]+J[2]*d[2]);
+                const F bk=b*(K[0]*d[0]+K[1]*d[1]+K[2]*d[2]);
+                #pragma unroll
+                for(int p=0;p<3;++p) {
+                    const int l=(p+1)%3,k=(p+2)%3;
+                    const F curl_j=J[k]*d[l]-J[l]*d[k],curl_k=K[k]*d[l]-K[l]*d[k];
+                    part.j[h][p]=part.j[h][p]-c*curl_j-(K[p]*a+bk*d[p]).times_i();
+                    part.k[h][p]=part.k[h][p]-cc*curl_k+(J[p]*a+bj*d[p]).times_i();
+                }
+            }
+        }
+        #pragma unroll
+        for(int h=0;h<2;++h) {
+            #pragma unroll
+            for(int p=0;p<3;++p) {
+                sum_field.j[h][p]=sum_field.j[h][p]+part.j[h][p];
+                sum_field.k[h][p]=sum_field.k[h][p]+part.k[h][p];
             }
         }
     }
@@ -175,7 +242,8 @@ struct Operator {
     DeviceBuffer<PointData> sites;
     DeviceBuffer<Plane> planes;
     DeviceBuffer<Range> intervals;
-    DeviceBuffer<Currents> source;
+    DeviceBuffer<float4> source;
+    bool fast=false;
     DeviceBuffer<float2> saved;
     KrylovStats& stats;
 
@@ -189,6 +257,13 @@ struct Operator {
         const auto jump=.5*(Z(1.)+m.eps),scale=1./jump;
         auto pair=[](Z z)->F{return {float(z.real()),float(z.imag())};};
         mapped::Medium mat{{m.m.real(),m.m.imag()},{m.eps.real(),m.eps.imag()},m.scale};
+        if(opts.parent.size()!=g.triangles.size())
+            throw std::invalid_argument("missing planar parents");
+        std::vector<int> parent(np);
+        for(size_t j=0;j<g.triangles.size();++j) {
+            const auto& s=g.triangles[j];
+            std::fill_n(parent.data()+s.first,s.count,opts.parent[j]);
+        }
         std::vector<std::vector<mapped::JobPair>> near(np);
         std::vector<V> center;
         std::vector<double> bound;
@@ -222,10 +297,12 @@ struct Operator {
                 const auto& s=g.triangles[k.patch];
                 if(used+3ULL*s.count>2147483647ULL)
                     throw std::runtime_error("near field exceeds packed indexing limit");
-                k.slot=int(used);
+                const bool flat=parent[i]==opts.parent[k.patch];
+                if(flat)stats.planar+=s.count;
+                k.slot=flat?-1-int(used):int(used);
                 diagonal|=k.self;
-                offsets.push_back({s.first,s.first+s.count,k.self?-1-k.slot:k.slot});
-                used+=(k.self?1:3)*s.count;
+                offsets.push_back({s.first,s.first+s.count,k.slot});
+                used+=(flat?1:3)*s.count;
                 stats.near+=s.count;
             }
             if(!diagonal)throw std::runtime_error("missing self interaction");
@@ -236,7 +313,7 @@ struct Operator {
         stats.storage=used*4*sizeof(float2);
         const size_t tables=stats.storage+coordinates.size()*sizeof(PointData)+frames.size()*sizeof(Plane)
                            +offsets.size()*sizeof(Range);
-        const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+np*sizeof(Currents);
+        const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+size_t(np)*8*sizeof(float4);
         size_t available,total;
         checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
         const size_t need=tables+std::max(arnoldi,size_t(256)<<20);
@@ -265,17 +342,29 @@ struct Operator {
         if(stats.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget");
         stats.assembly=seconds()-tic;
         info.prepare=stats.assembly-info.integrate;
+        double bound2=0.;
+        for(const auto& p:g.points)bound2=std::max(bound2,p.r.norm2());
+        const double step=std::exp2(std::ceil(std::log2(std::max(1.,std::sqrt(bound2))/2046.)));
+        fast=step<=.5 && g.reach>=std::max(.5,2.*step) && m.scale<=3.;
+        stats.fast=fast;
         view={np,sites.ptr,planes.ptr,intervals.ptr,reinterpret_cast<F*>(saved.ptr),nullptr,
-              {pair(m.m),pair(m.eps),pair(jump),pair(scale),m.m.real()}};
+              {pair(m.m),pair(m.eps),pair(scale),m.m.real(),float(m.m.real()-float(m.m.real())),float(step)}};
     }
     void apply(const float2* x,float2* y) {
         const double tic=seconds();
         const int n=view.nodes;
-        source.reserve(n);view.source=source.ptr;
+        source.reserve(size_t(n)*8);view.source=source.ptr;
         const auto a=reinterpret_cast<const F*>(x);
         auto b=reinterpret_cast<F*>(y);
         expand_currents<<<(n+127)/128,128>>>(view,a);
-        distant_field<<<(n+3)/4,dim3(32,4)>>>(view,b);
+        // Bound each launch on display GPUs. Every stripe owns all
+        // source contributions for its targets, with no cross-launch sum.
+        const int tile=std::max(4,int(std::min<size_t>(n+3,(size_t(1)<<32)/n)) & ~3);
+        for(int first=0;first<n;first+=tile) {
+            const int blocks=(std::min(n-first,tile)+3)/4;
+            if(fast)distant_field<true><<<blocks,dim3(32,4)>>>(view,b,first);
+            else distant_field<false><<<blocks,dim3(32,4)>>>(view,b,first);
+        }
         corrected_field<<<(n+3)/4,dim3(32,4)>>>(view,a,b);
         checked(cudaGetLastError(),"matrix-free surface operator");
         checked(cudaDeviceSynchronize(),"matrix-free evaluation");

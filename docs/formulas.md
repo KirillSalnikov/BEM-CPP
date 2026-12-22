@@ -44,7 +44,7 @@ $$
 
 - [`kernel`](../facets/operator.hpp#L114) · `facets/operator.hpp`, строка 114
 - [`put`](../facets/operator.hpp#L192) · `facets/operator.hpp`, строка 192
-- [`incoming`](../facets/solve.cpp#L98) · `facets/solve.cpp`, строка 98
+- [`incoming`](../facets/solve.cpp#L103) · `facets/solve.cpp`, строка 103
 
 ## Квадратура и симметрия
 
@@ -55,7 +55,7 @@ $$
 Грани остаются плоскими.
 
 - [`corrected`](../facets/operator.hpp#L149) · `facets/operator.hpp`, строка 149
-- [`fan_integral`](../facets/device.cu#L439) · `facets/device.cu`, строка 439
+- [`fan_integral`](../facets/device.cu#L440) · `facets/device.cu`, строка 440
 - [`near_weights`](../facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
 - [`horizontal`](../facets/device.cu#L115) · `facets/device.cu`, строка 115
 - [`Near`](../surface/weights.hpp#L275) · `surface/weights.hpp`, строка 275
@@ -69,7 +69,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 - [`assemble_sector`](../surface/assembly.hpp#L80) · `surface/assembly.hpp`, строка 80
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
-- [`compute`](../facets/solve.cpp#L326) · `facets/solve.cpp`, строка 326
+- [`compute`](../facets/solve.cpp#L331) · `facets/solve.cpp`, строка 331
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -84,7 +84,7 @@ $2048,1024,512,\ldots,1$. Учитываются пик сборки и разм
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
 - [`_device_arrays`](../scripts/facets.py#L311) · `scripts/facets.py`, строка 311
-- [`panel_solve`](../facets/solve.cpp#L206) · `facets/solve.cpp`, строка 206
+- [`panel_solve`](../facets/solve.cpp#L211) · `facets/solve.cpp`, строка 211
 - [`contract_panel`](../surface/cuda.hpp#L432) · `surface/cuda.hpp`, строка 432
 
 ## Ускоренная факторизация для общей формы
@@ -127,12 +127,22 @@ $$
 В ОЗУ сохраняются $U$ без единичной диагонали и $Y$.
 При обратном ходе $X_i=Y_i-\sum_{j>i}U_{ij}X_j$, а $T=\sum_iP_iX_i$.
 Для размеров блоков $w_i$, $n=\sum_i w_i$ и $q$ падающих мод хранилище
-на CPU занимает $8[(n^2-\sum_i w_i^2)/2+nq]$ байт в комплексном FP32.
+на CPU занимает $(b/4)[(n^2-\sum_i w_i^2)/2+nq]$ байт. По умолчанию
+$b=32$. При `--stream-bits 22` числам при записи в ОЗУ оставляют знак,
+пять бит показателя и 16 бит дробной части. Для целых полей $s,e,f$
+модуль равен $2^{e-24}(1+2^{-16} f)$ при $1\leq e\leq31$,
+а при $e=0$ он равен $2^{-39} f$. На середине между представимыми
+числами выбирается чётное. Ошибка округления нормального числа по модулю
+не превышает $2^{-17}|x|$, для малых чисел действует абсолютная граница
+$2^{-40}$. Это ограничение одной записи. Накопленная ошибка решения
+зависит от обусловленности и проверяется через исходную систему в FP64.
 Выбор ведущего элемента в резервной схеме ограничен диагональным блоком.
 
 - [`_stream_arrays`](../scripts/facets.py#L357) · `scripts/facets.py`, строка 357
-- [`stream_project`](../facets/stream_lu.hpp#L32) · `facets/stream_lu.hpp`, строка 32
-- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L362) · `tests/test_gpu.py`, строка 362
+- [`stream_project`](../facets/stream_lu.hpp#L44) · `facets/stream_lu.hpp`, строка 44
+- [`encode`](../facets/packed.cuh#L13) · `facets/packed.cuh`, строка 13
+- [`check_packing`](../tests/check_tensor.cpp#L12) · `tests/check_tensor.cpp`, строка 12
+- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L365) · `tests/test_gpu.py`, строка 365
 
 ## Одна плоская волна без плотной матрицы
 
@@ -144,11 +154,32 @@ $$
 $\|D^{-1}(B-AX)\|_F$ для двух поляризаций. Невязка на выходе дополнительно
 проверяется на CPU для исходной системы без предобусловливания.
 
-- [`memory`](../scripts/krylov.py#L32) · `scripts/krylov.py`, строка 32
-- [`distant_field`](../facets/krylov.cuh#L72) · `facets/krylov.cuh`, строка 72
-- [`corrected_field`](../facets/krylov.cuh#L128) · `facets/krylov.cuh`, строка 128
-- [`krylov_solve`](../facets/krylov.cuh#L384) · `facets/krylov.cuh`, строка 384
-- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L406) · `tests/test_gpu.py`, строка 406
+После деления треугольника соседи в одной исходной плоскости имеют
+одинаковые нормали. У таких пар касательная часть ротора исчезает.
+Остаются четыре комплексных коэффициента для матрицы в двух локальных
+базисах. На разных исходных треугольниках используются все 12.
+
+При достаточно большом радиусе ближней коррекции дальние фазы можно
+вычислять в FP32 с компенсацией. Положим $R=\max_i|\mathbf r_i|$,
+$h=2^{\lceil\log_2(\max(1,R)/2046)\rceil}$. Округление координат
+к ближайшей точке решётки с шагом $h$ даёт для разности двух точек
+$\mathbf d=\mathbf D+\boldsymbol\epsilon$. Сумма квадратов
+$|\mathbf D/h|^2<4096^2$ целая и точно представима в FP32.
+Величина $u=2\mathbf D\cdot\boldsymbol\epsilon+|\boldsymbol\epsilon|^2$
+вычисляется отдельно. При $a\approx|\mathbf d|$ поправка к корню равна
+$(|\mathbf D|^2-a^2+u)/(2|\mathbf d|)$ с точностью до членов второго
+порядка. Разность квадратов восстанавливается одной операцией FMA.
+Остаток фазы сохраняется при умножении на действительную часть показателя
+и при приведении по модулю $2\pi$. При $h>1/2$, радиусе коррекции меньше
+$\max(1/2,2h)$ или $|m|>3$ используется вычисление фазы в FP64.
+
+- [`subdivide_patches`](../scripts/krylov.py#L6) · `scripts/krylov.py`, строка 6
+- [`memory`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
+- [`expand_currents`](../facets/krylov.cuh#L63) · `facets/krylov.cuh`, строка 63
+- [`distant_field`](../facets/krylov.cuh#L95) · `facets/krylov.cuh`, строка 95
+- [`corrected_field`](../facets/krylov.cuh#L195) · `facets/krylov.cuh`, строка 195
+- [`krylov_solve`](../facets/krylov.cuh#L473) · `facets/krylov.cuh`, строка 473
+- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L416) · `tests/test_gpu.py`, строка 416
 
 ## От токов к наблюдаемым величинам
 
@@ -208,7 +239,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L569) · `scripts/bem_cli.py`, строка 569
+- [`default_euler`](../scripts/bem_cli.py#L593) · `scripts/bem_cli.py`, строка 593
 - [`accumulate`](../facets/directions.hpp#L59) · `facets/directions.hpp`, строка 59
 
 Для разложения до $L$ степени полиномов усреднённой матрицы в $\cos\theta$ не превосходят $2L$.
@@ -220,7 +251,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 - [`integrate`](../surface/angular.cpp#L307) · `surface/angular.cpp`, строка 307
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1136) · `scripts/bem_cli.py`, строка 1136
+- [`resample`](../scripts/bem_cli.py#L1163) · `scripts/bem_cli.py`, строка 1163
 
 ## Проверка точности
 
@@ -245,10 +276,10 @@ $$
 Число узлов относится к представителям орбит.
 
 - [`Residual`](../surface/residual.hpp#L73) · `surface/residual.hpp`, строка 73
-- [`residual`](../facets/solve.cpp#L282) · `facets/solve.cpp`, строка 282
-- [`incoming_device`](../facets/solve.cpp#L177) · `facets/solve.cpp`, строка 177
-- [`regular_columns`](../facets/device.cu#L589) · `facets/device.cu`, строка 589
+- [`residual`](../facets/solve.cpp#L287) · `facets/solve.cpp`, строка 287
+- [`incoming_device`](../facets/solve.cpp#L182) · `facets/solve.cpp`, строка 182
+- [`regular_columns`](../facets/device.cu#L591) · `facets/device.cu`, строка 591
 - [`iter_results`](../scripts/ensemble.py#L99) · `scripts/ensemble.py`, строка 99
-- [`per_shape_change`](../scripts/bem_cli.py#L1205) · `scripts/bem_cli.py`, строка 1205
-- [`compare`](../scripts/bem_cli.py#L1254) · `scripts/bem_cli.py`, строка 1254
+- [`per_shape_change`](../scripts/bem_cli.py#L1232) · `scripts/bem_cli.py`, строка 1232
+- [`compare`](../scripts/bem_cli.py#L1281) · `scripts/bem_cli.py`, строка 1281
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

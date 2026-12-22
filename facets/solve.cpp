@@ -13,7 +13,7 @@ namespace prism::facets {
 struct Job {
     std::string dir;
     double m,loss,wavelength,reach;
-    int faces,degree,order,quadrature,threads,bits,check,tile=0,stream=0;
+    int faces,degree,order,quadrature,threads,bits,check,tile=0,stream=0,stream_bits=32;
     bool tensor_lu=false,lu_fallback=false;
     double retry_s=0.;
     bool krylov=false;
@@ -56,7 +56,7 @@ struct Job {
         if(std::filesystem::exists(dir+"/stream_lu")) {
 #ifdef PRISM_CUDA
             std::ifstream input(dir+"/stream_lu");
-            if(!(input>>stream) || stream<4 || stream>65532 || stream%4 || bits!=32 ||
+            if(!(input>>stream>>stream_bits) || (stream_bits!=32 && stream_bits!=22) || stream<4 || stream>65532 || stream%4 || bits!=32 ||
                tile || !order || degree!=3 || (check>=0 && check<16) ||
                !std::filesystem::exists(dir+"/gpu_weights") ||
                std::filesystem::exists(dir+"/verify_gpu"))
@@ -74,6 +74,11 @@ struct Job {
                 ||bits!=32||order||degree!=3||(check>=0 && check<16)
                 ||!std::filesystem::exists(dir+"/gpu_weights")||std::filesystem::exists(dir+"/verify_gpu"))
                 throw std::invalid_argument("invalid matrix-free GMRES configuration");
+            gmres.parent.resize(faces);
+            for(int j=0;j<faces;++j)
+                if(!(input>>gmres.parent[j]) || gmres.parent[j]<0 ||
+                   gmres.parent[j]>j || (j && gmres.parent[j]<gmres.parent[j-1]))
+                    throw std::invalid_argument("invalid patch hierarchy");
             krylov=true;
 #else
             throw std::invalid_argument("matrix-free GMRES requires CUDA");
@@ -345,6 +350,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         const size_t front=w*(n+q)+2*w*w;
         const size_t back=w*w+2*w*q+size_t(q)*q;
         need=sizeof(T)*std::max(front,back)+tensor::bytes(int(w),tensor::width(int(w)));
+        if(job.stream_bits==22)need+=4+22*std::min(size_t(8)<<20,w*std::max(w,size_t(q)))/4;
     } else if(device.fast) {
         const size_t rhs=job.tile?0:2*size_t(n)*q;
         need=std::max(need,sizeof(T)*(size_t(n)*n+rhs)+tensor::bytes(n,tensor::width(n)));
@@ -539,15 +545,19 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     if(job.lu_fallback)field("retry_s",job.retry_s);
     if(job.tensor_lu)field("lu_block",tensor::width(job.stream?job.stream:n));
     if(job.stream) {
+        field("stream_bits",job.stream_bits);
         field("stream_rows",job.stream);field("stream_blocks",(n+job.stream-1)/job.stream);
         field("stream_upper_bytes",streamed.upper);field("stream_update_s",streamed.updates);
+        field("stream_pinned_bytes",streamed.pinned);field("stream_back_s",streamed.back);
+        field("stream_transfer_wait_s",streamed.transfer);
         field("stream_upload_bytes",streamed.uploaded);field("stream_download_bytes",streamed.downloaded);
     }
     if(job.krylov) {
+        field("gmres_split_phase",iterative.fast?"true":"false");
         field("gmres_iterations",iterative.iterations);field("gmres_cycles",iterative.cycles);
         field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
         field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);
-        field("gmres_near_pairs",iterative.near);
+        field("gmres_near_pairs",iterative.near);field("gmres_planar_pairs",iterative.planar);
     }
     field("gpu_array_bytes",device.peak);
     field("gpu_weights",accelerated?"true":"false");

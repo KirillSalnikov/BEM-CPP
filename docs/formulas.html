@@ -1,4 +1,4 @@
-<!-- source c1ac220f432e611945f73cd4230fa67301de0e38862e296d3823861a5b111573 | rendered cefc70dbfae07b8151c82d02a6a735371cbb5c75c5aadc8ba98d3dc97756b4c6 -->
+<!-- source 063ee25fa9af90c8e0aed5c2fff4f758280c041dd1956108429bd7f83b431a87 | rendered b991b38cd9bf18f075bf08364b725a5164682ccff599f46f782baa271353a58d -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -280,8 +280,8 @@ iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 <code>facets/operator.hpp</code>, строка 114</li>
 <li><a href="../facets/operator.hpp#L192"><code>put</code></a> ·
 <code>facets/operator.hpp</code>, строка 192</li>
-<li><a href="../facets/solve.cpp#L98"><code>incoming</code></a> ·
-<code>facets/solve.cpp</code>, строка 98</li>
+<li><a href="../facets/solve.cpp#L103"><code>incoming</code></a> ·
+<code>facets/solve.cpp</code>, строка 103</li>
 </ul>
 </section>
 <section id="квадратура-и-симметрия" class="level2">
@@ -296,8 +296,8 @@ iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 <ul>
 <li><a href="../facets/operator.hpp#L149"><code>corrected</code></a> ·
 <code>facets/operator.hpp</code>, строка 149</li>
-<li><a href="../facets/device.cu#L439"><code>fan_integral</code></a> ·
-<code>facets/device.cu</code>, строка 439</li>
+<li><a href="../facets/device.cu#L440"><code>fan_integral</code></a> ·
+<code>facets/device.cu</code>, строка 440</li>
 <li><a href="../facets/patches.hpp#L76"><code>near_weights</code></a> ·
 <code>facets/patches.hpp</code>, строка 76</li>
 <li><a href="../facets/device.cu#L115"><code>horizontal</code></a> ·
@@ -325,8 +325,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <code>surface/probes.hpp</code>, строка 51</li>
 <li><a href="../surface/solver.hpp#L25"><code>solve</code></a> ·
 <code>surface/solver.hpp</code>, строка 25</li>
-<li><a href="../facets/solve.cpp#L326"><code>compute</code></a> ·
-<code>facets/solve.cpp</code>, строка 326</li>
+<li><a href="../facets/solve.cpp#L331"><code>compute</code></a> ·
+<code>facets/solve.cpp</code>, строка 331</li>
 </ul>
 <p>На треугольной сетке ключ <code>--gpu-tile</code> разбивает множество
 мод на группы
@@ -360,8 +360,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <ul>
 <li><a href="../scripts/facets.py#L311"><code>_device_arrays</code></a>
 · <code>scripts/facets.py</code>, строка 311</li>
-<li><a href="../facets/solve.cpp#L206"><code>panel_solve</code></a> ·
-<code>facets/solve.cpp</code>, строка 206</li>
+<li><a href="../facets/solve.cpp#L211"><code>panel_solve</code></a> ·
+<code>facets/solve.cpp</code>, строка 211</li>
 <li><a href="../surface/cuda.hpp#L432"><code>contract_panel</code></a> ·
 <code>surface/cuda.hpp</code>, строка 432</li>
 </ul>
@@ -431,18 +431,42 @@ href="../facets/fast_update.cu#L47"><code>compensated_update</code></a>
 и
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
 падающих мод хранилище на CPU занимает
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>−</mo><msub><mo>∑</mo><mi>i</mi></msub><msubsup><mi>w</mi><mi>i</mi><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><mo>+</mo><mi>n</mi><mi>q</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">8[(n^2-\sum_i w_i^2)/2+nq]</annotation></semantics></math>
-байт в комплексном FP32. Выбор ведущего элемента в резервной схеме
-ограничен диагональным блоком.</p>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mi>/</mi><mn>4</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>−</mo><msub><mo>∑</mo><mi>i</mi></msub><msubsup><mi>w</mi><mi>i</mi><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><mo>+</mo><mi>n</mi><mi>q</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">(b/4)[(n^2-\sum_i w_i^2)/2+nq]</annotation></semantics></math>
+байт. По умолчанию
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>=</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">b=32</annotation></semantics></math>.
+При <code>--stream-bits 22</code> числам при записи в ОЗУ оставляют
+знак, пять бит показателя и 16 бит дробной части. Для целых полей
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>,</mo><mi>e</mi><mo>,</mo><mi>f</mi></mrow><annotation encoding="application/x-tex">s,e,f</annotation></semantics></math>
+модуль равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>e</mi><mo>−</mo><mn>24</mn></mrow></msup><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mn>2</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup><mi>f</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2^{e-24}(1+2^{-16} f)</annotation></semantics></math>
+при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>≤</mo><mi>e</mi><mo>≤</mo><mn>31</mn></mrow><annotation encoding="application/x-tex">1\leq e\leq31</annotation></semantics></math>,
+а при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>e</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">e=0</annotation></semantics></math>
+он равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>−</mi><mn>39</mn></mrow></msup><mi>f</mi></mrow><annotation encoding="application/x-tex">2^{-39} f</annotation></semantics></math>.
+На середине между представимыми числами выбирается чётное. Ошибка
+округления нормального числа по модулю не превышает
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>−</mi><mn>17</mn></mrow></msup><mo stretchy="false" form="prefix">|</mo><mi>x</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">2^{-17}|x|</annotation></semantics></math>,
+для малых чисел действует абсолютная граница
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>−</mi><mn>40</mn></mrow></msup><annotation encoding="application/x-tex">2^{-40}</annotation></semantics></math>.
+Это ограничение одной записи. Накопленная ошибка решения зависит от
+обусловленности и проверяется через исходную систему в FP64. Выбор
+ведущего элемента в резервной схеме ограничен диагональным блоком.</p>
 <ul>
 <li><a href="../scripts/facets.py#L357"><code>_stream_arrays</code></a>
 · <code>scripts/facets.py</code>, строка 357</li>
 <li><a
-href="../facets/stream_lu.hpp#L32"><code>stream_project</code></a> ·
-<code>facets/stream_lu.hpp</code>, строка 32</li>
+href="../facets/stream_lu.hpp#L44"><code>stream_project</code></a> ·
+<code>facets/stream_lu.hpp</code>, строка 44</li>
+<li><a href="../facets/packed.cuh#L13"><code>encode</code></a> ·
+<code>facets/packed.cuh</code>, строка 13</li>
 <li><a
-href="../tests/test_gpu.py#L362"><code>test_streamed_matches_resident_lu</code></a>
-· <code>tests/test_gpu.py</code>, строка 362</li>
+href="../tests/check_tensor.cpp#L12"><code>check_packing</code></a> ·
+<code>tests/check_tensor.cpp</code>, строка 12</li>
+<li><a
+href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code></a>
+· <code>tests/test_gpu.py</code>, строка 365</li>
 </ul>
 </section>
 <section id="одна-плоская-волна-без-плотной-матрицы" class="level2">
@@ -457,18 +481,53 @@ href="../tests/test_gpu.py#L362"><code>test_streamed_matches_resident_lu</code><
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><msup><mi>D</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="false" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>A</mi><mi>X</mi><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\|D^{-1}(B-AX)\|_F</annotation></semantics></math>
 для двух поляризаций. Невязка на выходе дополнительно проверяется на CPU
 для исходной системы без предобусловливания.</p>
+<p>После деления треугольника соседи в одной исходной плоскости имеют
+одинаковые нормали. У таких пар касательная часть ротора исчезает.
+Остаются четыре комплексных коэффициента для матрицы в двух локальных
+базисах. На разных исходных треугольниках используются все 12.</p>
+<p>При достаточно большом радиусе ближней коррекции дальние фазы можно
+вычислять в FP32 с компенсацией. Положим
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><msub><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><msub><mi>𝐫</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">R=\max_i|\mathbf r_i|</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><msup><mn>2</mn><mrow><mo stretchy="false" form="prefix">⌈</mo><msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mi>R</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2046</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">⌉</mo></mrow></msup></mrow><annotation encoding="application/x-tex">h=2^{\lceil\log_2(\max(1,R)/2046)\rceil}</annotation></semantics></math>.
+Округление координат к ближайшей точке решётки с шагом
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math>
+даёт для разности двух точек
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐝</mi><mo>=</mo><mi>𝐃</mi><mo>+</mo><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">\mathbf d=\mathbf D+\boldsymbol\epsilon</annotation></semantics></math>.
+Сумма квадратов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>𝐃</mi><mi>/</mi><mi>h</mi><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup><mo>&lt;</mo><msup><mn>4096</mn><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">|\mathbf D/h|^2&lt;4096^2</annotation></semantics></math>
+целая и точно представима в FP32. Величина
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mn>2</mn><mi>𝐃</mi><mo>⋅</mo><mi>𝛜</mi><mo>+</mo><mo stretchy="false" form="prefix">|</mo><mi>𝛜</mi><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">u=2\mathbf D\cdot\boldsymbol\epsilon+|\boldsymbol\epsilon|^2</annotation></semantics></math>
+вычисляется отдельно. При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≈</mo><mo stretchy="false" form="prefix">|</mo><mi>𝐝</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">a\approx|\mathbf d|</annotation></semantics></math>
+поправка к корню равна
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mo stretchy="false" form="prefix">|</mo><mi>𝐃</mi><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup><mo>−</mo><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mo stretchy="false" form="prefix">|</mo><mi>𝐝</mi><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(|\mathbf D|^2-a^2+u)/(2|\mathbf d|)</annotation></semantics></math>
+с точностью до членов второго порядка. Разность квадратов
+восстанавливается одной операцией FMA. Остаток фазы сохраняется при
+умножении на действительную часть показателя и при приведении по модулю
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>π</mi></mrow><annotation encoding="application/x-tex">2\pi</annotation></semantics></math>.
+При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>&gt;</mo><mn>1</mn><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">h&gt;1/2</annotation></semantics></math>,
+радиусе коррекции меньше
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>2</mn><mo>,</mo><mn>2</mn><mi>h</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\max(1/2,2h)</annotation></semantics></math>
+или
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>m</mi><mo stretchy="false" form="prefix">|</mo><mo>&gt;</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">|m|&gt;3</annotation></semantics></math>
+используется вычисление фазы в FP64.</p>
 <ul>
-<li><a href="../scripts/krylov.py#L32"><code>memory</code></a> ·
-<code>scripts/krylov.py</code>, строка 32</li>
-<li><a href="../facets/krylov.cuh#L72"><code>distant_field</code></a> ·
-<code>facets/krylov.cuh</code>, строка 72</li>
-<li><a href="../facets/krylov.cuh#L128"><code>corrected_field</code></a>
-· <code>facets/krylov.cuh</code>, строка 128</li>
-<li><a href="../facets/krylov.cuh#L384"><code>krylov_solve</code></a> ·
-<code>facets/krylov.cuh</code>, строка 384</li>
+<li><a href="../scripts/krylov.py#L6"><code>subdivide_patches</code></a>
+· <code>scripts/krylov.py</code>, строка 6</li>
+<li><a href="../scripts/krylov.py#L40"><code>memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 40</li>
+<li><a href="../facets/krylov.cuh#L63"><code>expand_currents</code></a>
+· <code>facets/krylov.cuh</code>, строка 63</li>
+<li><a href="../facets/krylov.cuh#L95"><code>distant_field</code></a> ·
+<code>facets/krylov.cuh</code>, строка 95</li>
+<li><a href="../facets/krylov.cuh#L195"><code>corrected_field</code></a>
+· <code>facets/krylov.cuh</code>, строка 195</li>
+<li><a href="../facets/krylov.cuh#L473"><code>krylov_solve</code></a> ·
+<code>facets/krylov.cuh</code>, строка 473</li>
 <li><a
-href="../tests/test_gpu.py#L406"><code>test_matrix_free_two_polarizations</code></a>
-· <code>tests/test_gpu.py</code>, строка 406</li>
+href="../tests/test_gpu.py#L416"><code>test_matrix_free_two_polarizations</code></a>
+· <code>tests/test_gpu.py</code>, строка 416</li>
 </ul>
 </section>
 <section id="от-токов-к-наблюдаемым-величинам" class="level2">
@@ -600,8 +659,8 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
 Остальные два угла падения требуют уточнения.</p>
 <ul>
-<li><a href="../scripts/bem_cli.py#L569"><code>default_euler</code></a>
-· <code>scripts/bem_cli.py</code>, строка 569</li>
+<li><a href="../scripts/bem_cli.py#L593"><code>default_euler</code></a>
+· <code>scripts/bem_cli.py</code>, строка 593</li>
 <li><a href="../facets/directions.hpp#L59"><code>accumulate</code></a> ·
 <code>facets/directions.hpp</code>, строка 59</li>
 </ul>
@@ -625,8 +684,8 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 · <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</li>
 <li><a href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
 <code>scripts/quadrature.py</code>, строка 9</li>
-<li><a href="../scripts/bem_cli.py#L1136"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1136</li>
+<li><a href="../scripts/bem_cli.py#L1163"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1163</li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -667,19 +726,19 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <ul>
 <li><a href="../surface/residual.hpp#L73"><code>Residual</code></a> ·
 <code>surface/residual.hpp</code>, строка 73</li>
-<li><a href="../facets/solve.cpp#L282"><code>residual</code></a> ·
-<code>facets/solve.cpp</code>, строка 282</li>
-<li><a href="../facets/solve.cpp#L177"><code>incoming_device</code></a>
-· <code>facets/solve.cpp</code>, строка 177</li>
-<li><a href="../facets/device.cu#L589"><code>regular_columns</code></a>
-· <code>facets/device.cu</code>, строка 589</li>
+<li><a href="../facets/solve.cpp#L287"><code>residual</code></a> ·
+<code>facets/solve.cpp</code>, строка 287</li>
+<li><a href="../facets/solve.cpp#L182"><code>incoming_device</code></a>
+· <code>facets/solve.cpp</code>, строка 182</li>
+<li><a href="../facets/device.cu#L591"><code>regular_columns</code></a>
+· <code>facets/device.cu</code>, строка 591</li>
 <li><a href="../scripts/ensemble.py#L99"><code>iter_results</code></a> ·
 <code>scripts/ensemble.py</code>, строка 99</li>
 <li><a
-href="../scripts/bem_cli.py#L1205"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1205</li>
-<li><a href="../scripts/bem_cli.py#L1254"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1254</li>
+href="../scripts/bem_cli.py#L1232"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1232</li>
+<li><a href="../scripts/bem_cli.py#L1281"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1281</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

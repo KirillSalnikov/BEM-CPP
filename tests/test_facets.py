@@ -320,6 +320,18 @@ def test_streamed_memory_and_guards():
     assert storage * 8 == mem["stream_upper_gib"] * facets.GIB
     assert mem["gpu_array_gib"] <= 0.27 < mem["matrix_gib"]
     assert mem["approx_ram_gib"] > mem["stream_upper_gib"]
+    for bits in (22, 32):
+        r = facets.solve(body, stream_bits=bits, **opts).report
+        mem = r["resources"]
+        n, w, q = r["unknowns"], r["stream_rows"], r["columns"]
+        cells = sum(min(w, n - j) * (max(0, n - j - w) + q) for j in range(0, n, w))
+        assert mem["stream_upper_gib"] * facets.GIB == cells * bits // 4
+        assert r["stream_bits"] == bits and mem["gpu_array_gib"] <= 0.27
+    for bits in (0, -1, 22.0, 16, 24, 64, True):
+        with pytest.raises(ValueError, match="stream-bits"):
+            facets.solve(body, stream_bits=bits, **opts)
+    with pytest.raises(ValueError, match="stream-bits"):
+        facets.solve(body, stream_bits=22, plan=True)
     for change in (
         dict(bits=64),
         dict(device="cpu"),
@@ -391,3 +403,35 @@ def test_krylov_plan_and_guards():
             facets.solve(body, **{**opts, **change})
     with pytest.raises(MemoryError, match="GMRES"):
         facets.solve(body, **{**opts, "plan": False, "gpu_arrays_gib": 0.005})
+
+
+def test_krylov_subdivision_and_large_index_range():
+    from scripts.krylov import subdivide_patches
+
+    body = mesh.load_mesh("sphere", 100.0, ref=0)
+    opts = dict(
+        device="cuda",
+        index=1.465,
+        density=0.58,
+        task="fixed",
+        krylov=True,
+        plan=True,
+        reach=1.5,
+        max_patch_edge=42.0,
+    )
+    r = facets.solve(body, **opts).report
+    mem = r["resources"]
+    parts, parent = subdivide_patches(body.corners, 0.58, 1.0, 1.465, max_edge=42.0, with_parents=True)
+    lengths = np.linalg.norm(parts - parts[:, [1, 2, 0]], axis=2)
+    assert lengths.max() <= r["max_patch_edge"] == 42.0
+    assert np.array_equal(np.unique(parent), np.arange(len(body.corners)))
+    assert np.all(parent[1:] >= parent[:-1])
+    assert len(parts) == r["surface_patches"] > len(body.corners)
+    assert r["points"] > 65535
+    assert mem["gpu_array_gib"] < 3.0 and mem["dense_equivalent_gib"] > 500.0
+    assert 0 < mem["gmres_planar_pairs"] < mem["gmres_near_pairs"]
+    with pytest.raises(ValueError, match="requires --density"):
+        facets.solve(body, max_patch_edge=42.0, plan=True)
+    for bound in (np.nan, 0.0, -1.0, np.inf):
+        with pytest.raises(ValueError, match="edge bound"):
+            facets.solve(body, **{**opts, "max_patch_edge": bound})

@@ -16,15 +16,19 @@ inline bool supported_patches(const Products& g) {
 inline bool supported_on_device(const Products& g) {
     return g.points.size()<=65535 && supported_patches(g);
 }
+void pack_rows(const C*,unsigned char*,int,int*);
+void unpack_rows(const unsigned char*,C*,int);
 struct KrylovOptions {
     int restart=0,limit=0;
     double tolerance=0.;
     size_t budget=0;
+    std::vector<int> parent;
 };
 struct KrylovStats {
     int iterations=0,applications=0,cycles=0;
     double residual=0.,assembly=0.,apply=0.;
-    size_t peak=0,storage=0,near=0;
+    size_t peak=0,storage=0,near=0,planar=0;
+    bool fast=false;
 };
 // Two polarizations of one incident wave. No dense operator or T-matrix.
 KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&);

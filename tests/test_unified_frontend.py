@@ -632,6 +632,12 @@ def test_stream_and_krylov_cli(capsys):
     call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-restart", 42, "--gpu-arrays-gib", 1.0)
     r = json.loads(capsys.readouterr().out)
     assert r["krylov"] and r["gmres_restart"] == 42 and r["resources"]["gmres_near_pairs"] > 0
+    call("plan", *opts, "--L", 10, "--stream-lu", "--stream-bits", 22, "--gpu-arrays-gib", 0.26)
+    assert json.loads(capsys.readouterr().out)["stream_bits"] == 22
+    call("plan", *opts, "--task", "fixed", "--krylov", "--max-patch-edge", 1.5)
+    split = json.loads(capsys.readouterr().out)
+    assert split["max_patch_edge"] == 1.5 and split["surface_patches"] > r["surface_patches"]
+    fail("plan", *opts, "--stream-bits", 22)
     fail("plan", *opts, "--task", "fixed", "--stream-lu")
     fail("plan", *opts, "--krylov")
     fail("plan", *opts, "--task", "fixed", "--gmres-limit", 23)

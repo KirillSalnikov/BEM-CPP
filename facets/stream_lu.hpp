@@ -3,8 +3,19 @@
 #pragma once
 
 namespace prism::facets {
+// Every stripe boundary is a complete site (four complex coefficients).
+// Only memory used for the normalized upper rows has reduced precision.
+struct HostStripe {
+    int nr,nc,bits;
+    std::unique_ptr<unsigned char[]> data;
+    HostStripe(int m,int n,int s):nr(m),nc(n),bits(s),data(new unsigned char[bytes()]) {}
+    size_t bytes() const {return size_t(nr)*nc*bits/4;}
+    unsigned char* col(int j) const {return data.get()+size_t(j)*nr*bits/4;}
+};
+
 struct StreamTimes {
-    double assembly=0.,waves=0.,projection=0.,updates=0.;
+    double assembly=0.,waves=0.,projection=0.,updates=0.,transfer=0.,back=0.;
+    size_t pinned=0;
     size_t upper=0,uploaded=0,downloaded=0;
 };
 
@@ -16,7 +27,8 @@ inline void stream_update(FacetSolver<C>& g,int m,int n,int k,
     auto r=reinterpret_cast<const cuComplex*>(right);
     auto d=reinterpret_cast<cuComplex*>(dest);
     if(tensor_update) {
-        const int block=tensor::width(k);
+        int block=tensor::width(k);
+        if(g.workspace.capacity*sizeof(cuComplex)<tensor::bytes(std::max(m,n),block))block=128;
         if(g.workspace.capacity*sizeof(cuComplex)<tensor::bytes(std::max(m,n),block))
             throw std::runtime_error("insufficient block update scratch");
         for(int p=0;p<k;p+=block)
@@ -38,7 +50,30 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         throw std::invalid_argument("invalid streamed LU block dimensions");
     const int count=(n+w-1)/w;
     StreamTimes time;
-    std::vector<Matrix<C>> host;
+    HostWindow<unsigned char> channel;
+    const bool packed=job.stream_bits==22;
+    const size_t cells=std::min(size_t(8)<<20,size_t(w)*std::max(w,q));
+    const size_t window=cells*job.stream_bits/4;
+    DeviceBuffer<unsigned char> stage;
+    DeviceBuffer<int> status;
+    if(packed) {
+        stage.reserve(window);
+        status.reserve(1);
+        checked(cudaMemset(status.ptr,0,sizeof(int)),"initialize compressed row flag");
+    }
+    // Do not register the large host blocks individually. On WSL in
+    // particular, repeated pageable transfers can dominate execution.
+    if(w>=1024) {
+        const size_t bytes=window;
+        auto status=cudaMallocHost(reinterpret_cast<void**>(&channel.pinned),bytes);
+        if(status==cudaSuccess) {
+            channel.capacity=bytes;
+            time.pinned=bytes;
+        } else if(status==cudaErrorMemoryAllocation) {
+            cudaGetLastError();
+        } else checked(status,"pin transfer window");
+    }
+    std::vector<HostStripe> host;
     host.reserve(count);
     if(job.check>0) {
         right=Matrix<Z>(n,2);
@@ -53,14 +88,33 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         const auto words=stripe.capacity+g.a.capacity+g.b.capacity+g.obs.capacity+
                          g.t.capacity+g.workspace.capacity;
         g.peak=std::max(g.peak,sizeof(C)*words+sizeof(int)*(g.info.capacity+g.piv.capacity)+
-                       g.geometry_bytes()+transient);
+                       g.geometry_bytes()+transient+stage.capacity+sizeof(int)*status.capacity);
     };
-    auto upload=[&](DeviceBuffer<C>& to,const C* data,size_t items) {
+    auto upload=[&](DeviceBuffer<C>& to,const unsigned char* data,size_t items) {
         to.reserve(items);
-        g.window.send(to.ptr,data,items);
+        const double tic=seconds();
+        if(!packed)channel.send(reinterpret_cast<unsigned char*>(to.ptr),data,items*sizeof(C));
+        else for(size_t k=0;k<items;k+=cells) {
+            const size_t batch=std::min(cells,items-k);
+            channel.send(stage.ptr,data+22*k/4,22*batch/4);
+            unpack_rows(stage.ptr,to.ptr+k,int(batch));
+        }
+        time.transfer+=seconds()-tic;
     };
-    auto save=[&](C* dst,size_t items) {
-        g.window.get(dst,g.b.ptr,items);
+    auto save=[&](unsigned char* dst,size_t items) {
+        const double tic=seconds();
+        if(!packed)channel.get(dst,reinterpret_cast<unsigned char*>(g.b.ptr),items*sizeof(C));
+        else {
+            for(size_t k=0;k<items;k+=cells) {
+                const size_t batch=std::min(cells,items-k);
+                pack_rows(g.b.ptr+k,stage.ptr,int(batch),status.ptr);
+                channel.get(dst+22*k/4,stage.ptr,22*batch/4);
+            }
+            int flag=0;
+            status.get(&flag,1);
+            if(flag)throw std::runtime_error("row exceeds 22-bit range, use --stream-bits 32");
+        }
+        time.transfer+=seconds()-tic;
     };
     const size_t square=size_t(w)*w;
     stripe.reserve(size_t(w)*(n+q));
@@ -97,7 +151,7 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             const C* left=stripe.ptr+size_t(k*w)*m;
             for(int j=0;j<row.nc;j+=w) {
                 const int z=std::min(w,row.nc-j);
-                upload(g.b,row.data.data()+size_t(j)*w,size_t(z)*w);
+                upload(g.b,row.col(j),size_t(z)*w);
                 stream_update(g,m,z,w,left,g.b.ptr,stripe.ptr+size_t(pos+j)*m,g.fast);
             }
         }
@@ -113,9 +167,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         peak();
         // Normalize the upper part, including Y_i = D_i^-1 B'_i.
         // No lower block or intermediate T file survives this step.
-        host.emplace_back(m,n-end+q);
+        host.emplace_back(m,n-end+q,job.stream_bits);
         auto& current=host.back();
-        time.upper+=current.data.size()*sizeof(C);
+        time.upper+=current.bytes();
         for(int j=0;j<current.nc;j+=m) {
             const int z=std::min(m,current.nc-j);
             checked(cudaMemcpy(g.b.ptr,stripe.ptr+size_t(end+j)*m,sizeof(C)*size_t(m)*z,
@@ -126,6 +180,11 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     }
     peak();
     stripe.release();g.release_arrays();
+    if(g.fast) {
+        g.info.reserve(1);
+        checked(cudaMemset(g.info.ptr,0,sizeof(int)),"reset backward update flag");
+        g.workspace.reserve(tensor::bytes(w,tensor::width(w))/sizeof(C));
+    }
     g.t.reserve(size_t(q)*q);
     checked(cudaMemset(g.t.ptr,0,sizeof(C)*size_t(q)*q),"zero projected sum");
     // Restore incident solutions back to front and accumulate P_i X_i.
@@ -133,7 +192,7 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     for(int i=count-1;i>=0;--i) {
         auto& row=host[i];
         const int start=i*w,m=row.nr;
-        C* y=row.col(row.nc-q);
+        auto* y=row.col(row.nc-q);
         auto before=seconds();
         upload(g.b,y,size_t(m)*q);
         for(int j=i+1;j<count;++j) {
@@ -141,13 +200,18 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             const int k=past.nr,offset=j*w-(start+m);
             upload(g.a,row.col(offset),size_t(m)*k);
             upload(g.obs,past.col(past.nc-q),size_t(k)*q);
-            stream_update(g,m,q,k,g.a.ptr,g.obs.ptr,g.b.ptr,false);
+            // The right operand may be much wider than the row block.
+            for(int p=0;p<q;p+=w)
+                stream_update(g,m,std::min(w,q-p),k,g.a.ptr,g.obs.ptr+size_t(k)*p,
+                              g.b.ptr+size_t(m)*p,g.fast);
         }
-        if(i || job.check<0)save(y,size_t(m)*q);
+        if(i)save(y,size_t(m)*q);
         if(job.check<0) {
-            for(int j=0;j<q;++j)std::copy_n(y+size_t(j)*m,m,b.col(j)+start);
+            checked(cudaMemcpy2D(b.col(0)+start,n*sizeof(C),g.b.ptr,m*sizeof(C),
+                                  m*sizeof(C),q,cudaMemcpyDeviceToHost),"download solution for audit");
+            channel.received+=size_t(m)*q*sizeof(C);
         } else capture(compressed,g.b.ptr,start,m);
-        time.updates+=seconds()-before;
+        time.back+=seconds()-before;
         before=seconds();
         prepare_modes(job,mesh,g,q,q,start/4,m/4);
         dense_waves(g.waves,q,g.modes.ptr,nullptr,g.obs.ptr,false);
@@ -160,7 +224,13 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         time.projection+=seconds()-before;
         peak();
     }
-    time.uploaded=g.window.sent;time.downloaded=g.window.received;
+    if(g.fast) {
+        int flag=0;
+        g.info.get(&flag,1);
+        if(flag)throw TensorRetry("out of range streamed back substitution");
+    }
+    time.updates+=time.back;
+    time.uploaded=channel.sent;time.downloaded=channel.received;
     host.clear();
     const double before=seconds();
     t=Matrix<C>(q,q);

@@ -3,12 +3,56 @@
 #include "../surface/solver.hpp"
 #include "../surface/cuda.hpp"
 #include "../facets/tensor_lu.hpp"
+#include "../facets/device.hpp"
+#include <limits>
 #include <iostream>
 
 using namespace prism;
 
+static void check_packing() {
+    // All 2^22 finite codes including both zeros, without reproducing
+    // the bit operations in the GPU encoder. One group holds 8 scalars.
+    constexpr int codes=1<<22, cells=codes/2;
+    std::vector<C> input(cells),output(cells);
+    auto value=[](int j) {
+        const int e=(j>>16)&31,frac=j&65535;
+        const float x=std::ldexp(float(frac+(e?65536:0)),e?e-40:-39);
+        return (j>>21)?-x:x;
+    };
+    for(int i=0;i<cells;++i)input[i]=C(value(2*i),value(2*i+1));
+    DeviceBuffer<C> buf;
+    DeviceBuffer<int> status;
+    DeviceBuffer<unsigned char> packed;
+    packed.reserve(size_t(cells)*22/4);
+    auto send=[&](int n) {
+        int f=0;
+        status.put(&f,1);
+        buf.put(input.data(),n);
+        facets::pack_rows(buf.ptr,packed.ptr,n,status.ptr);
+        status.get(&f,1);
+        if(!f) {
+            facets::unpack_rows(packed.ptr,buf.ptr,n);
+            buf.get(output.data(),n);
+        }
+        return f;
+    };
+    if(send(cells) || std::memcmp(input.data(),output.data(),cells*sizeof(C)))
+        throw std::runtime_error("row storage round trip");
+    input[0]={1.f+0x1p-17f,-1.f-0x1.8p-16f};
+    input[1]={0x1p-40f,-0x1.8p-39f};
+    if(send(4) || output[0]!=C(1.f,-1.f-0x1p-15f) || output[1]!=C(0.f,-0x1p-38f))
+        throw std::runtime_error("row storage ties must round to even");
+    for(float x:{256.f,-256.f,std::numeric_limits<float>::infinity(),
+                 std::numeric_limits<float>::quiet_NaN()}) {
+        input[3]=C(0.f,x);
+        if(!send(4))throw std::runtime_error("row storage failed to flag overflow");
+    }
+    std::cout<<"22-bit normalized row storage guards passed\n";
+}
+
 int main() {
     try {
+        check_packing();
         constexpr int n=521,k=513;
         facets::FacetSolver<C> gpu;
         gpu.fast=true;

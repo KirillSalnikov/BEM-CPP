@@ -102,8 +102,8 @@ $(BUILD)/facets: $(FACETS) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< $(BLAS) -o $@
 $(BUILD)/triangles.o: facets/device.cu $(wildcard facets/*.cuh) $(wildcard facets/*.hpp) $(wildcard surface/*.hpp) | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -Xcompiler=-fopenmp -c $< -o $@
-$(BUILD)/check_tensor_cuda: tests/check_tensor.cpp facets/tensor_lu.hpp $(wildcard surface/*.hpp) $(BUILD)/fast_update.o | $(BUILD)
-	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/fast_update.o $(BLAS) $(CUDA_LIBS) -o $@
+$(BUILD)/check_tensor_cuda: tests/check_tensor.cpp facets/tensor_lu.hpp $(wildcard surface/*.hpp) $(BUILD)/fast_update.o $(BUILD)/triangles.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/fast_update.o $(BUILD)/triangles.o $(BLAS) $(CUDA_LIBS) -o $@
 $(BUILD)/fast_update.o: facets/fast_update.cu | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -c $< -o $@
 $(BUILD)/facets_cuda: $(FACETS) $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles.o $(BUILD)/fast_update.o | $(BUILD)

@@ -199,11 +199,12 @@ __global__ void vertical(Projection z,ComplexPair<T>* matrix,int n,Complex eps) 
             v.x+=row[off]*weight; v.y+=row[off+1]*weight;
         }
         if(z.sparse) {
-            // Self interactions have zero curl on the planar patch. Store
-            // just four entries. Jump terms are applied once per target.
-            if(!im.self || h>=8) {
-                size_t offset=im.slot+(im.self?1:3)*(transfer.node+i-im.origin);
-                z.sparse[4*offset+(im.self?h-8:h)]={float(v.x),float(v.y)};
+            // All children of one input triangle lie in its plane.
+            // Tangential curl is zero, including off-diagonal children.
+            const bool flat=im.slot<0;
+            if(!flat || h>=8) {
+                size_t offset=(flat?-im.slot-1:im.slot)+(flat?1:3)*(transfer.node+i-im.origin);
+                z.sparse[4*offset+(flat?h-8:h)]={float(v.x),float(v.y)};
             }
         } else put(matrix,n,im.node,transfer.node+i,h,v,eps,z.first_site);
     }
@@ -566,6 +567,7 @@ QuadratureStats build(const Geometry& g,ComplexPair<T>* a) {
 } // namespace mapped
 
 #include "krylov.cuh"
+#include "packed.cuh"
 
 QuadratureStats build_on_device(const Geometry& g,void* a,bool fp64) {
     if(fp64)return mapped::build(g,static_cast<ComplexPair<double>*>(a));

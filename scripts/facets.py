@@ -354,7 +354,7 @@ def _device_arrays(resources, points, L, bits, check, gpu_weights, width, budget
     return None, full
 
 
-def _stream_arrays(resources, points, L, check, budget):
+def _stream_arrays(resources, points, L, check, budget, storage=32):
     """Choose row count for a left-looking factorization with host upper blocks."""
     n = 4 * points
     q = 2 * L * (L + 2)
@@ -370,7 +370,9 @@ def _stream_arrays(resources, points, L, check, budget):
         # Reserve scratch even with cuSOLVER so that both modes use the same cuts.
         scratch = 36 * w * (128 if w >= 40000 else 256)
         front = 8 * (w * (n + q) + 2 * w * w) + scratch + (256 << 20)
-        back = 8 * (w * w + 2 * w * q + q * q)
+        back = 8 * (w * w + 2 * w * q + q * q) + scratch
+        if storage == 22:
+            extra += 4 + min(8 << 20, w * max(w, q)) * storage // 4
         return (max(front, back) + extra) / GIB
 
     # Prefer few equally sized rows. Each row cut is at a whole site.
@@ -382,9 +384,18 @@ def _stream_arrays(resources, points, L, check, budget):
         w = 4 * m
         if w > 65532 or need(w) > cap:
             continue
+        # Tensor updates repeatedly use the same leading dimension. Keep
+        # complete row blocks aligned, leaving only one short final stripe.
+        if w >= 1024:
+            for quantum in (256, 128, 64, 32, 16, 8):
+                aligned = (w + quantum - 1) // quantum * quantum
+                if aligned <= 65532 and aligned < n and need(aligned) <= cap and n % aligned >= w // 2:
+                    w = aligned
+                    break
         chunks = (n + w - 1) // w
         last = n - w * (chunks - 1)
-        upper = 8 * ((n * n - (chunks - 1) * w * w - last * last) // 2 + n * q)
+        cells = (n * n - (chunks - 1) * w * w - last * last) // 2 + n * q
+        upper = storage * cells // 4
         waves = (72 + 48 * (L + 1)) * (w // 4) + 16 * (q + pairs)
         extra = 8 * n * q if check < 0 else 64 * n
         resources.update(
@@ -457,6 +468,8 @@ def solve(
     gpu_arrays_gib=None,
     tensor_lu=False,
     stream_lu=False,
+    stream_bits=None,
+    max_patch_edge=None,
     krylov=False,
     gmres_restart=96,
     gmres_limit=1536,
@@ -534,11 +547,20 @@ def solve(
                 "--check >=16 or all, restart 2..1024, limit 1..100000 and rtol 1e-8..2e-5"
             )
         gpu_weights = True
+    if max_patch_edge is not None and density is None:
+        raise ValueError("--max-patch-edge requires --density")
     if density is not None:
-        if krylov or stream_lu:
+        if krylov or stream_lu or max_patch_edge is not None:
             from .krylov import subdivide_patches
 
-            corners = subdivide_patches(corners, density, padding, max(1.0, abs(complex(index, loss))))
+            corners, parents = subdivide_patches(
+                corners,
+                density,
+                padding,
+                max(1.0, abs(complex(index, loss))),
+                max_edge=max_patch_edge,
+                with_parents=True,
+            )
             faces = len(corners)
         corners, npnt, layout, dims = patch_layout(corners, density, padding, edge, split_smooth)
         nu, nv, length = dims
@@ -554,6 +576,10 @@ def solve(
     else:
         npnt = faces * (degree + 1) * (degree + 2) // 2
         gpu_ok = device == "cuda" and npnt <= 65535
+    if stream_bits is not None and (
+        not stream_lu or stream_bits not in (22, 32) or type(stream_bits) is not int
+    ):
+        raise ValueError("--stream-bits requires --stream-lu and 22 or 32")
     if stream_lu:
         if (
             not gpu_ok
@@ -597,8 +623,8 @@ def solve(
             or verify_gpu
         ):
             raise ValueError(
-                "--gpu-arrays-gib needs a positive budget, GPU quadrature and a harmonic CUDA "
-                "solve without --gpu-tile or verify_gpu"
+                "--gpu-arrays-gib needs a positive budget, GPU quadrature and a harmonic CUDA or "
+                "GMRES solve without --gpu-tile or verify_gpu"
             )
         gpu_weights = True
     if verify_gpu:
@@ -644,14 +670,14 @@ def solve(
     if krylov:
         from .krylov import memory
 
-        resources.update(memory(corners, layout, edge, reach, gmres_restart))
+        resources.update(memory(corners, layout, edge, reach, gmres_restart, parents))
         resources["gpu_array_budget_gib"] = gpu_arrays_gib or 12.0
         resources["dense_equivalent_gib"] = resources.pop("matrix_gib")
         resources["approx_ram_gib"] += (npnt * 1024 + (256 << 20)) / GIB
         if resources["gpu_array_gib"] > resources["gpu_array_budget_gib"] and not plan:
             raise MemoryError(f"GMRES needs about {resources['gpu_array_gib']:.2f} GiB GPU arrays")
     elif stream_lu:
-        stream_rows = _stream_arrays(resources, npnt, L, check, gpu_arrays_gib)
+        stream_rows = _stream_arrays(resources, npnt, L, check, gpu_arrays_gib, stream_bits or 32)
     elif device == "cuda":
         gpu_tile, resources["gpu_array_gib"] = _device_arrays(
             resources, npnt, L, bits, check, gpu_weights, gpu_tile, gpu_arrays_gib, tensor_lu
@@ -699,8 +725,11 @@ def solve(
         host_budget_gib=budget / GIB if budget is not None else None,
         angular_order_supported=L <= 256,
     )
-    if krylov or stream_lu:
+    if krylov or stream_lu or max_patch_edge is not None:
+        if stream_lu:
+            report["stream_bits"] = stream_bits or 32
         report["surface_patches"] = faces
+        report["max_patch_edge"] = max_patch_edge
     if krylov:
         report.update(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol
@@ -756,10 +785,13 @@ def solve(
         if krylov:
             capacity = int(resources["gpu_array_budget_gib"] * GIB)
             (work / "krylov").write_text(
-                f"{gmres_restart} {gmres_limit} {gmres_rtol} {capacity}\n", encoding="ascii"
+                f"{gmres_restart} {gmres_limit} {gmres_rtol} {capacity}\n"
+                + " ".join(map(str, parents))
+                + "\n",
+                encoding="ascii",
             )
         if stream_rows:
-            (work / "stream_lu").write_text(f"{stream_rows}\n", encoding="ascii")
+            (work / "stream_lu").write_text(f"{stream_rows} {stream_bits or 32}\n", encoding="ascii")
         if tensor_lu:
             (work / "tensor_lu").touch()
         if gpu_tile:
@@ -795,9 +827,12 @@ def solve(
                         f"{binary.name} exited with {process.returncode} {process.stderr or ''}"
                     )
             report.update(json.loads((work / "solver.json").read_text()))
-            if krylov and "gmres_iterations" not in report:
+            if krylov and "gmres_planar_pairs" not in report:
                 raise RuntimeError("rebuild facets_cuda to enable --krylov")
-            if stream_lu and report.get("stream_blocks") != resources["stream_blocks"]:
+            if stream_lu and (
+                report.get("stream_blocks") != resources["stream_blocks"]
+                or report.get("stream_upper_bytes") != round(resources["stream_upper_gib"] * GIB)
+            ):
                 raise RuntimeError("rebuild facets_cuda to enable --stream-lu")
             if tensor_lu and not (report.get("tensor_lu") or report.get("lu_fallback")):
                 raise RuntimeError("rebuild facets_cuda to enable --tensor-lu")

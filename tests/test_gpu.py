@@ -358,8 +358,11 @@ def test_tensor_lu_and_panels(tmp_path, check, width):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("fast,check", [(False, -1), (True, 32), (True, -1)])
-def test_streamed_matches_resident_lu(tmp_path, fast, check):
+@pytest.mark.parametrize(
+    "fast,check,bits",
+    [(False, -1, 32), (True, 32, 32), (True, -1, 32), (True, 32, 22), (False, -1, 22), (True, -1, 22)],
+)
+def test_streamed_matches_resident_lu(tmp_path, fast, check, bits):
     """Cover both local LU variants and a partial final row block."""
     from scripts import facets, mesh
 
@@ -381,7 +384,13 @@ def test_streamed_matches_resident_lu(tmp_path, fast, check):
     with facets.Session(device="cuda", threads=2) as session:
         full = session.solve(body, **opts, save_t=files[0])
         part = session.solve(
-            body, stream_lu=True, tensor_lu=fast, gpu_arrays_gib=0.2525, **opts, save_t=files[1]
+            body,
+            stream_lu=True,
+            stream_bits=bits,
+            tensor_lu=fast,
+            gpu_arrays_gib=0.2525,
+            **opts,
+            save_t=files[1],
         )
     a, b = [np.fromfile(f, dtype="<c16") for f in files]
     for f in files:
@@ -389,6 +398,7 @@ def test_streamed_matches_resident_lu(tmp_path, fast, check):
     r = part.report
     mem = r["resources"]
     assert r["stream_blocks"] == mem["stream_blocks"] > 2
+    assert r["stream_bits"] == bits
     assert r["stream_upload_bytes"] > 0 and r["stream_download_bytes"] > 0
     assert r["stream_upper_bytes"] == mem["stream_upper_gib"] * facets.GIB
     assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB
@@ -455,4 +465,76 @@ def test_unconverged_gmres_is_an_error(tmp_path):
             scratch=tmp_path,
             quiet=True,
         )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "reach,loss,fast", [(1.5, 0, True), (1.5, 0.009653489, True), (0.3, 0.01, False)]
+)
+def test_split_planar_corrections_and_phase(tmp_path, reach, loss, fast):
+    """Sibling patches share a plane, but their tangent bases may differ."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 3.1, ref=0)
+    opts = dict(
+        index=1.465,
+        loss=loss,
+        task="fixed",
+        density=0.58,
+        padding=1.0,
+        check=-1,
+        max_patch_edge=2.4,
+        reach=reach,
+        quad=6,
+        gpu_weights=True,
+        theta=[0.0, 17.0, 75.0, 158.9, 180.0],
+        incident=(51.0, 27.0, 8.0),
+        scratch=tmp_path,
+    )
+    with facets.Session(device="cuda", threads=2) as session:
+        full = session.solve(body, **opts)
+        part = session.solve(body, krylov=True, gmres_rtol=2.0e-6, **opts)
+    r = part.report
+    mem = r["resources"]
+    assert full.report["points"] == r["points"] and r["surface_patches"] > len(body.corners)
+    assert r["gmres_split_phase"] is fast
+    assert r["gmres_planar_pairs"] == mem["gmres_planar_pairs"] > 0
+    assert r["gmres_near_pairs"] == mem["gmres_near_pairs"] > r["gmres_planar_pairs"]
+    assert r["gmres_storage_bytes"] == mem["gmres_near_gib"] * facets.GIB
+    assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB
+    assert r["residual_max"] < 5.0e-5
+    assert np.linalg.norm(full.jones - part.jones) < 5.0e-5 * np.linalg.norm(full.jones)
+    assert np.max(abs(part.matrix - full.matrix) / full.matrix[:, :1, :1]) < 2.0e-4
+    assert not list(tmp_path.iterdir())
+
+
+def test_krylov_partial_sums(tmp_path):
+    """Cover two full far-field summation groups plus a nonempty tail."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 17.0, ref=0)
+    result = facets.solve(
+        body,
+        device="cuda",
+        threads=2,
+        task="fixed",
+        krylov=True,
+        index=1.21,
+        loss=0.06,
+        gmres_restart=36,
+        density=0.76,
+        padding=1.0,
+        max_patch_edge=4.5,
+        quad=5,
+        reach=1.5,
+        check=32,
+        theta=[0.0, 54.0, 180.0],
+        incident=(51.0, 27.0, 8.0),
+        scratch=tmp_path,
+    )
+    r = result.report
+    assert r["points"] > 16384 and r["points"] % 8192
+    assert r["gmres_split_phase"] and r["residual_max"] < 5.0e-5
+    assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
+    assert np.isfinite(result.matrix).all() and (result.matrix[:, 0, 0] > 0).all()
     assert not list(tmp_path.iterdir())

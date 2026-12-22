@@ -239,6 +239,11 @@ def common(p, ensemble=False):
     nodes.add_argument(
         "--degree", type=int, choices=(0, 1, 2), help="степень интерполяции на треугольнике"
     )
+    mesh.add_argument(
+        "--max-patch-edge",
+        type=positive,
+        help="максимальное ребро треугольника в единицах 1/k при --density",
+    )
     nodes.add_argument("--density", type=positive, help="порядок квадратуры на единицу длины k₀x")
     mesh.add_argument("--padding", type=float, help="добавочный порядок для переменной сетки")
     mesh.add_argument("--quad", type=int, help="порядок ближней квадратуры или добавка к спектральной")
@@ -246,6 +251,44 @@ def common(p, ensemble=False):
         "--reach",
         type=positive,
         help="радиус коррекции в единицах 1/k₀ для --density, иначе в диаметрах грани",
+    )
+    gpu = p.add_argument_group("CUDA и большие частицы")
+    gpu.add_argument(
+        "--gpu-weights",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="ближняя квадратура CUDA для призмы или треугольной сетки",
+    )
+    gpu.add_argument(
+        "--tensor-lu",
+        action="store_true",
+        help="ускорить LU на треугольниках с проверкой невязки (CUDA FP32, T-матрица)",
+    )
+    gpu.add_argument(
+        "--stream-lu",
+        action="store_true",
+        help="решить LU по блокам строк с хранением верхних блоков в ОЗУ",
+    )
+    gpu.add_argument(
+        "--stream-bits",
+        choices=(22, 32),
+        type=int,
+        help="бит на вещественное число в ОЗУ при --stream-lu, по умолчанию 32",
+    )
+    gpu.add_argument(
+        "--krylov", action="store_true", help="GMRES для одной ориентации без плотной матрицы"
+    )
+    gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
+    gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
+    gpu.add_argument(
+        "--gmres-rtol", type=positive, help="относительная невязка GMRES, по умолчанию 3e-6"
+    )
+    tiles = gpu.add_mutually_exclusive_group()
+    tiles.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
+    tiles.add_argument(
+        "--gpu-arrays-gib",
+        type=positive,
+        help="бюджет массивов GPU для T или GMRES на треугольниках, ГиБ",
     )
     js = p.add_argument_group("Призма D6h")
     js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
@@ -262,37 +305,6 @@ def common(p, ensemble=False):
         action=argparse.BooleanOptionalAction,
         default=None,
         help="парная сборка CUDA",
-    )
-    js.add_argument(
-        "--gpu-weights",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="ближняя квадратура CUDA для призмы или треугольной сетки",
-    )
-    js.add_argument(
-        "--tensor-lu",
-        action="store_true",
-        help="ускорить LU на треугольниках с проверкой невязки (CUDA FP32, T-матрица)",
-    )
-    js.add_argument(
-        "--stream-lu",
-        action="store_true",
-        help="решить LU по блокам строк с хранением верхних блоков в ОЗУ",
-    )
-    js.add_argument(
-        "--krylov", action="store_true", help="GMRES для одной ориентации без плотной матрицы"
-    )
-    js.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
-    js.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
-    js.add_argument(
-        "--gmres-rtol", type=positive, help="относительная невязка GMRES, по умолчанию 3e-6"
-    )
-    tiles = js.add_mutually_exclusive_group()
-    tiles.add_argument("--gpu-tile", type=int, help="ширина панели правых частей CUDA")
-    tiles.add_argument(
-        "--gpu-arrays-gib",
-        type=positive,
-        help="подобрать ширину блока T на треугольниках по бюджету основных массивов GPU, ГиБ",
     )
     modes = js.add_mutually_exclusive_group()
     modes.add_argument("--block-lu", action="store_true", help="блочная LU-факторизация CUDA")
@@ -469,7 +481,17 @@ def validate(a):
     if (
         not a.generic
         and any(
-            v is not None for v in (a.degree, a.density, a.ref, a.reach, a.padding, a.quad, a.scratch)
+            v is not None
+            for v in (
+                a.degree,
+                a.density,
+                a.ref,
+                a.reach,
+                a.padding,
+                a.quad,
+                a.scratch,
+                a.max_patch_edge,
+            )
         )
         or (not a.generic and a.strict_mesh)
     ):
@@ -478,6 +500,8 @@ def validate(a):
         raise ValueError("--krylov требует --method facets, CUDA FP32 и --task fixed")
     if not a.krylov and any(v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol)):
         raise ValueError("параметры --gmres-* применяются только с --krylov")
+    if a.stream_bits is not None and not a.stream_lu:
+        raise ValueError("--stream-bits требует --stream-lu")
     if a.stream_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
         raise ValueError("--stream-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
     if a.tensor_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
@@ -669,7 +693,9 @@ def general_inputs(a):
         gpu_arrays_gib=a.gpu_arrays_gib,
         **({"tensor_lu": True} if a.tensor_lu else {}),
         **({"stream_lu": True} if a.stream_lu else {}),
+        **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
         **({"krylov": True} if a.krylov else {}),
+        **({"max_patch_edge": a.max_patch_edge} if a.max_patch_edge is not None else {}),
         **{
             v: getattr(a, v)
             for v in ("gmres_restart", "gmres_limit", "gmres_rtol")
@@ -768,6 +794,7 @@ def ensemble_average(a):
                     "tensor_lu",
                     "lu_fallback",
                     "stream_rows",
+                    "stream_bits",
                     "stream_blocks",
                     "factor_s",
                     "triangular_s",
