@@ -91,10 +91,11 @@ __global__ void detect(const Position* geometry,int np,const Value<Input>* curre
 }
 
 template<class Input>
-void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Input>* data,
-              bool mixed,double wave,const std::string& dir) {
+size_t evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Input>* data,
+                bool mixed,double wave,int offset,int nr,std::vector<Mueller>& table,
+                std::vector<Jones>& amplitude) {
     const int np=int(pts.size()),nt=int(grid.angles.size());
-    const int nr=int(grid.rays.size()),ng=int(grid.rolls.size());
+    const int ng=int(grid.rolls.size());
     const long long total=static_cast<long long>(nt)*ng;
     DeviceBuffer<Position> geometry;
     DeviceBuffer<Incidence> rays;
@@ -103,8 +104,6 @@ void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Inpu
     DeviceBuffer<Response> output;
     geometry.put(pts.data(),pts.size());
     theta.put(grid.angles.data(),nt);roll.put(grid.rolls.data(),ng);
-    std::vector<Mueller> table(grid.bins());
-    std::vector<Jones> amplitude(grid.amplitudes());
     const double scale=wave/(8*pi*pi);
     int obs_limit=int(std::min(262144LL,total));
     const auto words=size_t(8)*np;
@@ -115,7 +114,7 @@ void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Inpu
         obs_limit=int(std::min<size_t>(obs_limit,std::max<size_t>(1,(size_t(1)<<32)/(size_t(np)*ray_limit))));
     for(int first=0;first<nr;first+=ray_limit) {
         const int count=std::min(nr-first,ray_limit);
-        rays.put(grid.rays.data()+first,count);
+        rays.put(grid.rays.data()+offset+first,count);
         input.put(data+words*first,words*count);
         for(long long base=0;base<total;base+=obs_limit) {
             const int n=int(std::min(total-base,static_cast<long long>(obs_limit)));
@@ -148,22 +147,37 @@ void evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Inpu
                             rotated[j]=scale*(c*z[j]+s*z[j+1]);
                             rotated[j+1]=scale*(c*z[j+1]-s*z[j]);
                         }
-                        accumulate(table[grid.bin(first+u,h)],rotated,
-                                   grid.rays[first+u].weight*grid.replicas/ng);
-                        if(!amplitude.empty())amplitude[size_t(first+u)*nt+h]=rotated;
+                        const int ray=offset+first+u;
+                        accumulate(table[grid.bin(ray,h)],rotated,
+                                   grid.rays[ray].weight*grid.replicas/ng);
+                        if(!amplitude.empty())amplitude[size_t(ray)*nt+h]=rotated;
                     }
                 }
             }
         }
     }
-    dump(dir+"/mean.bin",table.data(),table.size());
-    if(!amplitude.empty())dump(dir+"/jones.bin",amplitude.data(),amplitude.size());
+    return geometry.capacity*sizeof(Position)+rays.capacity*sizeof(Incidence)+
+           (theta.capacity+roll.capacity)*sizeof(double)+input.capacity*sizeof(Value<Input>)+
+           output.capacity*sizeof(Response);
 }
 } // namespace
 
+size_t device_radiation_ray(const Grid& grid,const std::vector<Position>& pts,const void* input,
+                            double wave,int ray,std::vector<Mueller>& total) {
+    if(grid.replicas<=1 || ray<0 || size_t(ray)>=grid.rays.size() || total.size()!=grid.bins())
+        throw std::invalid_argument("invalid streamed RQMC direction");
+    std::vector<Jones> unused;
+    return evaluate(grid,pts,static_cast<const Value<float>*>(input),true,wave,ray,1,total,unused);
+}
+
 void device_radiation(const Grid& grid,const std::vector<Position>& pts,const void* input,
                       bool input32,bool mixed,double wave,const std::string& dir) {
-    if(input32)evaluate(grid,pts,static_cast<const Value<float>*>(input),mixed,wave,dir);
-    else evaluate(grid,pts,static_cast<const Value<double>*>(input),mixed,wave,dir);
+    std::vector<Mueller> table(grid.bins());
+    std::vector<Jones> amplitude(grid.amplitudes());
+    const int nr=int(grid.rays.size());
+    if(input32)evaluate(grid,pts,static_cast<const Value<float>*>(input),mixed,wave,0,nr,table,amplitude);
+    else evaluate(grid,pts,static_cast<const Value<double>*>(input),mixed,wave,0,nr,table,amplitude);
+    dump(dir+"/mean.bin",table.data(),table.size());
+    if(!amplitude.empty())dump(dir+"/jones.bin",amplitude.data(),amplitude.size());
 }
 } // namespace prism::directions

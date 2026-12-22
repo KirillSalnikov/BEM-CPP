@@ -45,6 +45,51 @@ def grid(rqmc, seed=0, skip=0):
     return rays.reshape(-1, 4), (2.0 * np.pi / turns) * np.arange(turns)
 
 
+def angular_integrals(samples, theta, critical):
+    """Integrate M11 at each scramble before estimating the scatter in Csca and g."""
+    if len(theta) < 17 or len(theta) % 2 == 0:
+        return None
+    if not np.allclose(theta, np.linspace(0.0, 180.0, len(theta)), rtol=0.0, atol=1e-12):
+        return None
+
+    def integral(y):
+        # Clenshaw-Curtis in cos(theta). Only even Chebyshev modes have
+        # nonzero integral and both endpoint coefficients carry half weight.
+        n = y.shape[-1] - 1
+        a = np.fft.rfft(np.concatenate((y, y[:, -2:0:-1]), axis=1), axis=1).real / n
+        a[:, [0, -1]] *= 0.5
+        return 4.0 * np.pi * (a[:, ::2] / (1.0 - np.arange(0, n + 1, 2) ** 2)).sum(axis=1)
+
+    m = samples[:, :, 0, 0]
+    cos = np.cos(np.deg2rad(theta))
+    csca = integral(m)
+    coarse = integral(m[:, ::2]).mean()
+    se = float(csca.std(ddof=1) / math.sqrt(len(m)))
+    result = dict(
+        quadrature="Clenshaw-Curtis in cos(theta)",
+        theta_count=len(theta),
+        coarse_theta_count=len(theta[::2]),
+        csca_um2=float(csca.mean()),
+        csca_se_um2=se,
+        csca_halfwidth95_um2=critical * se,
+        csca_minus_coarse_um2=float(csca.mean() - coarse),
+    )
+    # g is a ratio of integrals of the mean. Retain the correlation
+    # between numerator and denominator when omitting whole scrambles.
+    den = csca.sum() - csca
+    if (den > 0.0).all():
+        moment = integral(m * cos)
+        g = float(moment.sum() / csca.sum())
+        omit = (moment.sum() - moment) / den
+        g_se = float(omit.std(ddof=0) * math.sqrt(len(m) - 1))
+        result.update(g=g, g_se=g_se, g_halfwidth95=critical * g_se)
+        if coarse > 0.0:
+            result["g_minus_coarse"] = float(g - integral(m[:, ::2] * cos[::2]).mean() / coarse)
+    if not all(math.isfinite(v) for v in result.values() if isinstance(v, float)):
+        raise ArithmeticError("nonfinite angular integral")
+    return result
+
+
 def estimate(samples, theta):
     """Pointwise SE of the mean and approximate 95% Student intervals.
 
@@ -80,6 +125,9 @@ def estimate(samples, theta):
         source="orientation only",
         simultaneous=False,
     )
+    moments = angular_integrals(x, theta, critical)
+    if moments is not None:
+        info["angular_integrals"] = moments
     scale = mean[:, 0, 0]
     positive = scale > 0
     info["zero_intensity_angles"] = int(np.count_nonzero(~positive))

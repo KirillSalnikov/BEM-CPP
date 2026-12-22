@@ -177,6 +177,16 @@ $(|\mathbf D|^2-a^2+u)/(2|\mathbf d|)$ с точностью до членов �
 и при приведении по модулю $2\pi$. При $h>1/2$, радиусе коррекции меньше
 $\max(1/2,2h)$ или $|m|>3$ используется вычисление фазы в FP64.
 
+При выборочной проверке RQMC на каждом луче $i$ сначала накапливаем в FP64
+две комбинации падающих волн, затем такие же комбинации решений.
+Веса зависят от полного номера столбца $2i+p$, где $p=0,1$.
+Сразу после решения вклад этого луча поступает в среднее его сетки.
+Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех столбцов
+использует другой режим хранения.
+
+@code facets/solve.cpp | void add_codes(
+@code surface/radiation.cu | size_t device_radiation_ray(
+@code scripts/krylov.py | def host_memory(
 @code scripts/krylov.py | def subdivide_patches(
 @code scripts/krylov.py | def memory(
 @code scripts/krylov.py | def bands(
@@ -262,6 +272,15 @@ $$
 вместо $F_r$. Интервал разности относится к разности средних со знаком.
 Для контроля поверхности отдельно вычисляем средний модуль изменения по телам.
 
+При $u=\cos\theta$ положим $A_r=2\pi\int_{-1}^1 F_{11,r}(u)\,du$
+и $B_r=2\pi\int_{-1}^1u F_{11,r}(u)\,du$. Тогда
+$C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
+При интегрировании по Кленшоу — Кёртису вклад $T_j(u)$
+в интеграл по $u$ равен $2/(1-j^2)$ для чётных $j$ и нулю для нечётных.
+Для $g$ вычисляем $g_{-r}=(\sum_i B_i-B_r)/(\sum_i A_i-A_r)$.
+Оценка дисперсии равна $(R-1)R^{-1}\sum_r(g_{-r}-\bar g_{-})^2$.
+
+@code scripts/orientation.py | def angular_integrals(
 @code scripts/orientation.py | def member_seed(
 @code scripts/orientation.py | def paired(
 @code scripts/bem_cli.py | def ensemble_average(

@@ -1135,6 +1135,18 @@ def save_and_print(result, out, verbose=False):
             f"точечного интервала 95% ≈ {info['max_halfwidth95_percent_m11']:.4g}% M11 "
             f"({info['element']}, {info['theta_deg']:.5g}°)"
         )
+    integrals = info.get("angular_integrals", {})
+    bounds = []
+    if "ldr_halfwidth95_pp" in info and "ldr" in r:
+        bounds.append(f"LDR {100 * r['ldr']:.6g} ± {info['ldr_halfwidth95_pp']:.3g} %")
+    if "csca_um2" in integrals:
+        bounds.append(
+            f"Csca {integrals['csca_um2']:.7g} ± {integrals['csca_halfwidth95_um2']:.3g} мкм²"
+        )
+    if "g" in integrals:
+        bounds.append(f"g {integrals['g']:.7g} ± {integrals['g_halfwidth95']:.3g}")
+    if bounds:
+        print("По ориентациям, 95%    " + "    ".join(bounds))
     print(f"{out}   {r['wall_s']:.3f} с")
 
 

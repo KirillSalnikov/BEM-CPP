@@ -249,7 +249,7 @@ struct Operator {
     struct Band {int first,end;size_t offset,items;};
     std::vector<Band> bands;
     std::unique_ptr<float2[]> host;
-    size_t resident=0;
+    size_t resident=0,tables=0;
     KrylovStats& stats;
 
     Operator(const Products& g,const KrylovOptions& opts,QuadratureStats& info,KrylovStats& stats)
@@ -337,7 +337,7 @@ struct Operator {
             ++stats.windows;
         }
         stats.host=stats.storage-resident*unit;
-        const size_t tables=metadata+resident*unit+stats.window;
+        tables=metadata+resident*unit+stats.window;
         size_t available,total;
         checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
         const size_t need=tables+scratch;
@@ -544,14 +544,21 @@ inline void solve(Operator& op,cublasHandle_t handle,C* data,const KrylovOptions
 } // namespace mfree
 
 KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,void* blas,
-                         QuadratureStats& info,int rays) {
+                         QuadratureStats& info,int rays,const KrylovRay* stream) {
     KrylovStats result;
     mfree::Operator op(g,opts,info,result);
     int total=0;
     double worst=0.;
     for(int i=0;i<rays;++i) {
         result.iterations=0;
-        mfree::solve(op,static_cast<cublasHandle_t>(blas),field+8ULL*g.points.size()*i,opts);
+        if(stream)stream->incident(i);
+        C* data=stream?field:field+8ULL*g.points.size()*i;
+        mfree::solve(op,static_cast<cublasHandle_t>(blas),data,opts);
+        if(stream) {
+            const size_t projection=stream->observe(i);
+            result.peak=std::max(result.peak,op.tables+sizeof(float4)*op.source.capacity+projection);
+            if(result.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget in radiation");
+        }
         total+=result.iterations;
         worst=std::max(worst,result.residual);
     }

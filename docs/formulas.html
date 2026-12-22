@@ -1,4 +1,4 @@
-<!-- source ba67907403b86a0e30ea2c4a57bbfc57b5cc38b69927c52acbf5380a000ad153 | rendered c812d4b0bba53f15def603b84c8f712222b47f928944afe2e6bc4e746cb1c10d -->
+<!-- source 799763b0c4899972caa2bff3dcfd9ea901436f3bd5187b0bb0b45ff6bc047d57 | rendered 76a51d753d1441164a9ee4b768ca56a3069025d0feca0f2647a792e94a46ca5e -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -325,8 +325,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <code>surface/probes.hpp</code>, строка 51</li>
 <li><a href="../surface/solver.hpp#L25"><code>solve</code></a> ·
 <code>surface/solver.hpp</code>, строка 25</li>
-<li><a href="../facets/solve.cpp#L340"><code>compute</code></a> ·
-<code>facets/solve.cpp</code>, строка 340</li>
+<li><a href="../facets/solve.cpp#L346"><code>compute</code></a> ·
+<code>facets/solve.cpp</code>, строка 346</li>
 </ul>
 <p>На треугольной сетке ключ <code>--gpu-tile</code> разбивает множество
 мод на группы
@@ -360,8 +360,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <ul>
 <li><a href="../scripts/facets.py#L314"><code>_device_arrays</code></a>
 · <code>scripts/facets.py</code>, строка 314</li>
-<li><a href="../facets/solve.cpp#L218"><code>panel_solve</code></a> ·
-<code>facets/solve.cpp</code>, строка 218</li>
+<li><a href="../facets/solve.cpp#L219"><code>panel_solve</code></a> ·
+<code>facets/solve.cpp</code>, строка 219</li>
 <li><a href="../surface/cuda.hpp#L432"><code>contract_panel</code></a> ·
 <code>surface/cuda.hpp</code>, строка 432</li>
 </ul>
@@ -516,7 +516,24 @@ href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code><
 или
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>m</mi><mo stretchy="false" form="prefix">|</mo><mo>&gt;</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">|m|&gt;3</annotation></semantics></math>
 используется вычисление фазы в FP64.</p>
+<p>При выборочной проверке RQMC на каждом луче
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>
+сначала накапливаем в FP64 две комбинации падающих волн, затем такие же
+комбинации решений. Веса зависят от полного номера столбца
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>i</mi><mo>+</mo><mi>p</mi></mrow><annotation encoding="application/x-tex">2i+p</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>0</mn><mo>,</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">p=0,1</annotation></semantics></math>.
+Сразу после решения вклад этого луча поступает в среднее его сетки.
+Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех
+столбцов использует другой режим хранения.</p>
 <ul>
+<li><a href="../facets/solve.cpp#L277"><code>add_codes</code></a> ·
+<code>facets/solve.cpp</code>, строка 277</li>
+<li><a
+href="../surface/radiation.cu#L165"><code>device_radiation_ray</code></a>
+· <code>surface/radiation.cu</code>, строка 165</li>
+<li><a href="../scripts/krylov.py#L155"><code>host_memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 155</li>
 <li><a href="../scripts/krylov.py#L6"><code>subdivide_patches</code></a>
 · <code>scripts/krylov.py</code>, строка 6</li>
 <li><a href="../scripts/krylov.py#L65"><code>memory</code></a> ·
@@ -570,10 +587,10 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 \qquad (\sigma_0,\sigma_1,\sigma_2,\sigma_3)=(I,\sigma_z,\sigma_x,\sigma_y).
 </annotation></semantics></math></p>
 <ul>
-<li><a href="../facets/directions.hpp#L74"><code>accumulate</code></a> ·
-<code>facets/directions.hpp</code>, строка 74</li>
-<li><a href="../facets/directions.hpp#L101"><code>radiation</code></a> ·
-<code>facets/directions.hpp</code>, строка 101</li>
+<li><a href="../facets/directions.hpp#L76"><code>accumulate</code></a> ·
+<code>facets/directions.hpp</code>, строка 76</li>
+<li><a href="../facets/directions.hpp#L103"><code>radiation</code></a> ·
+<code>facets/directions.hpp</code>, строка 103</li>
 <li><a href="../surface/radiation.cu#L26"><code>detect</code></a> ·
 <code>surface/radiation.cu</code>, строка 26</li>
 <li><a href="../scripts/project.py#L92"><code>response</code></a> ·
@@ -670,8 +687,8 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <ul>
 <li><a href="../scripts/bem_cli.py#L623"><code>default_euler</code></a>
 · <code>scripts/bem_cli.py</code>, строка 623</li>
-<li><a href="../facets/directions.hpp#L74"><code>accumulate</code></a> ·
-<code>facets/directions.hpp</code>, строка 74</li>
+<li><a href="../facets/directions.hpp#L76"><code>accumulate</code></a> ·
+<code>facets/directions.hpp</code>, строка 76</li>
 </ul>
 <p>При рандомизации <code>--rqmc R N K</code> каждой точке
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mn>1</mn><msup><mo stretchy="false" form="postfix">)</mo><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">u\in[0,1)^3</annotation></semantics></math>
@@ -705,11 +722,38 @@ s_{\bar F}=\sqrt{\frac{1}{R(R-1)}\sum_{r=1}^R(F_r-\bar F)^2}.
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mi>r</mi></msub><annotation encoding="application/x-tex">F_r</annotation></semantics></math>.
 Интервал разности относится к разности средних со знаком. Для контроля
 поверхности отдельно вычисляем средний модуль изменения по телам.</p>
+<p>При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">u=\cos\theta</annotation></semantics></math>
+положим
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>r</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><msubsup><mo>∫</mo><mrow><mi>−</mi><mn>1</mn></mrow><mn>1</mn></msubsup><msub><mi>F</mi><mrow><mn>11</mn><mo>,</mo><mi>r</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>d</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">A_r=2\pi\int_{-1}^1 F_{11,r}(u)\,du</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mi>r</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><msubsup><mo>∫</mo><mrow><mi>−</mi><mn>1</mn></mrow><mn>1</mn></msubsup><mi>u</mi><msub><mi>F</mi><mrow><mn>11</mn><mo>,</mo><mi>r</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>d</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">B_r=2\pi\int_{-1}^1u F_{11,r}(u)\,du</annotation></semantics></math>.
+Тогда
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi></mrow></msub><mo>=</mo><mover><mi>A</mi><mo accent="true">‾</mo></mover></mrow><annotation encoding="application/x-tex">C_{\mathrm{sca}}=\bar A</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mover><mi>B</mi><mo accent="true">‾</mo></mover><mi>/</mi><mover><mi>A</mi><mo accent="true">‾</mo></mover></mrow><annotation encoding="application/x-tex">g=\bar B/\bar A</annotation></semantics></math>.
+При интегрировании по Кленшоу — Кёртису вклад
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">T_j(u)</annotation></semantics></math>
+в интеграл по
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>
+равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msup><mi>j</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2/(1-j^2)</annotation></semantics></math>
+для чётных
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+и нулю для нечётных. Для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>g</mi><annotation encoding="application/x-tex">g</annotation></semantics></math>
+вычисляем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mrow><mi>−</mi><mi>r</mi></mrow></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>B</mi><mi>i</mi></msub><mo>−</mo><msub><mi>B</mi><mi>r</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>A</mi><mi>i</mi></msub><mo>−</mo><msub><mi>A</mi><mi>r</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">g_{-r}=(\sum_i B_i-B_r)/(\sum_i A_i-A_r)</annotation></semantics></math>.
+Оценка дисперсии равна
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>R</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mo>∑</mo><mi>r</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>g</mi><mrow><mi>−</mi><mi>r</mi></mrow></msub><mo>−</mo><msub><mover><mi>g</mi><mo accent="true">‾</mo></mover><mo>−</mo></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">(R-1)R^{-1}\sum_r(g_{-r}-\bar g_{-})^2</annotation></semantics></math>.</p>
 <ul>
+<li><a
+href="../scripts/orientation.py#L48"><code>angular_integrals</code></a>
+· <code>scripts/orientation.py</code>, строка 48</li>
 <li><a href="../scripts/orientation.py#L7"><code>member_seed</code></a>
 · <code>scripts/orientation.py</code>, строка 7</li>
-<li><a href="../scripts/orientation.py#L140"><code>paired</code></a> ·
-<code>scripts/orientation.py</code>, строка 140</li>
+<li><a href="../scripts/orientation.py#L188"><code>paired</code></a> ·
+<code>scripts/orientation.py</code>, строка 188</li>
 <li><a
 href="../scripts/bem_cli.py#L780"><code>ensemble_average</code></a> ·
 <code>scripts/bem_cli.py</code>, строка 780</li>
@@ -718,8 +762,8 @@ href="../tests/test_checkpoint.py#L119"><code>test_resume_scrambled_ensemble</co
 · <code>tests/test_checkpoint.py</code>, строка 119</li>
 <li><a href="../scripts/orientation.py#L29"><code>grid</code></a> ·
 <code>scripts/orientation.py</code>, строка 29</li>
-<li><a href="../scripts/orientation.py#L48"><code>estimate</code></a> ·
-<code>scripts/orientation.py</code>, строка 48</li>
+<li><a href="../scripts/orientation.py#L93"><code>estimate</code></a> ·
+<code>scripts/orientation.py</code>, строка 93</li>
 </ul>
 <p>Для разложения до
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
@@ -741,8 +785,8 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 · <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</li>
 <li><a href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
 <code>scripts/quadrature.py</code>, строка 9</li>
-<li><a href="../scripts/bem_cli.py#L1260"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1260</li>
+<li><a href="../scripts/bem_cli.py#L1272"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1272</li>
 </ul>
 </section>
 <section id="проверка-точности" class="level2">
@@ -783,19 +827,19 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <ul>
 <li><a href="../surface/residual.hpp#L73"><code>Residual</code></a> ·
 <code>surface/residual.hpp</code>, строка 73</li>
-<li><a href="../facets/solve.cpp#L294"><code>residual</code></a> ·
-<code>facets/solve.cpp</code>, строка 294</li>
-<li><a href="../facets/solve.cpp#L189"><code>incoming_device</code></a>
-· <code>facets/solve.cpp</code>, строка 189</li>
+<li><a href="../facets/solve.cpp#L300"><code>residual</code></a> ·
+<code>facets/solve.cpp</code>, строка 300</li>
+<li><a href="../facets/solve.cpp#L190"><code>incoming_device</code></a>
+· <code>facets/solve.cpp</code>, строка 190</li>
 <li><a href="../facets/device.cu#L592"><code>regular_columns</code></a>
 · <code>facets/device.cu</code>, строка 592</li>
 <li><a href="../scripts/ensemble.py#L120"><code>iter_results</code></a>
 · <code>scripts/ensemble.py</code>, строка 120</li>
 <li><a
-href="../scripts/bem_cli.py#L1329"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1329</li>
-<li><a href="../scripts/bem_cli.py#L1409"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1409</li>
+href="../scripts/bem_cli.py#L1341"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1341</li>
+<li><a href="../scripts/bem_cli.py#L1421"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1421</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

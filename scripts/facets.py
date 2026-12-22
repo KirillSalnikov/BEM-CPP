@@ -896,8 +896,12 @@ def solve(
                         f"{binary.name} exited with {process.returncode} {process.stderr or ''}"
                     )
             report.update(json.loads((work / "solver.json").read_text()))
-            if krylov and "gmres_planar_pairs" not in report:
-                raise RuntimeError("rebuild facets_cuda to enable --krylov")
+            if krylov and (
+                "gmres_planar_pairs" not in report
+                or report.get("gmres_ray_stream") != resources["gmres_ray_stream"]
+                or report.get("gmres_rhs_columns") != resources["gmres_rhs_columns"]
+            ):
+                raise RuntimeError("rebuild facets_cuda to enable --krylov and streamed rays")
             if gmres_window_mib is not None and (
                 report.get("gmres_windows") != resources["gmres_windows"]
                 or report.get("gmres_host_bytes") != round(resources["gmres_host_near_gib"] * GIB)

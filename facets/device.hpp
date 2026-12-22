@@ -1,5 +1,6 @@
 #pragma once
 #include "patches.hpp"
+#include <functional>
 #include "../surface/illumination.hpp"
 
 namespace prism::facets {
@@ -31,8 +32,14 @@ struct KrylovStats {
     size_t host=0,window=0,windows=0,uploaded=0;
     bool fast=false;
 };
-// One pair of polarizations at a time, reusing the corrected operator.
-KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&,int rays);
+// The sampled path keeps one polarization pair in host memory. Once the
+// Arnoldi basis has been freed, the observer consumes that pair immediately.
+struct KrylovRay {
+    std::function<void(int)> incident;
+    std::function<size_t(int)> observe;
+};
+KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&,int rays,
+                         const KrylovRay* stream=nullptr);
 
 inline bool supported_on_device(const Geometry& g) {
     return g.points.size()<=65535;

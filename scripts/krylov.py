@@ -156,11 +156,20 @@ def host_memory(resources, patches, q, check):
     """Approximate host peak over assembly, solve, FP64 audit and radiation."""
     n = resources["points"]
     # Input / solution block, host geometry, patch axes, incoming FP64 probes.
-    common = n * (32 * q + 512) + patches * 1536 + resources["gmres_maps_bytes"]
+    # For sampled GMRES, phase-coded checks and angular projection consume
+    # a single ray at a time. Full checks retain the entire solution matrix.
+    stream = check > 0 and q > 2
+    columns = 2 if stream else q
+    resources.update(gmres_ray_stream=stream, gmres_rhs_columns=columns)
+    common = n * (32 * columns + 512) + patches * 1536 + resources["gmres_maps_bytes"]
     # Reuse the near list memory by releasing each band after assembly.
     prepare = 160 * resources["gmres_intervals"] + n * 96
     solve = round(resources["gmres_host_near_gib"] * 2**30)
+    if stream:
+        # Two coded source and solution columns in FP64 plus detector geometry.
+        solve += n * (2 * 2 * 4 * 16 + 80) + (16 << 20)
     # Krylov checks run in batches of at most eight sites, after the operator
     # and its host coefficient cache have been released.
-    audit = 16 * (32 * 4 * n + (8 * n * q if check < 0 else 8 * n) + 32 * q)
+    checked = q if check < 0 else 2
+    audit = 16 * (32 * 4 * n + 8 * n * checked + 32 * checked)
     return (1.10 * (common + max(prepare, solve, audit)) + (512 << 20)) / 2**30

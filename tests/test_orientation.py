@@ -86,7 +86,7 @@ def test_dense_replicas_vs_so3(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-def test_cli_estimates_after_interpolation(tmp_path):
+def test_cli_estimates_after_interpolation(tmp_path, capsys):
     args = [
         "solve",
         "--task",
@@ -116,6 +116,9 @@ def test_cli_estimates_after_interpolation(tmp_path):
         out = tmp_path / str(i)
         bem_cli.main([*args, *extra, "-o", str(out)])
         info = json.loads((out / "summary.json").read_text())
+        printed = capsys.readouterr().out
+        assert "По ориентациям" in printed and "мкм²" in printed and printed.count("±") == 3
+        assert info["orientation_error"]["angular_integrals"]["theta_count"] == 193
         assert info["interpolated"] == (i == 0)
         with np.load(out / "mueller.npz") as f:
             saved.append(dict(f))
@@ -165,3 +168,34 @@ def test_zero_contrast():
     assert info["zero_intensity_angles"] == 3 and "max_halfwidth95_percent_m11" not in info
     assert "ldr_halfwidth95_pp" not in info
     assert not out.matrix.any() and not out.orientation["halfwidth95_um2_per_sr"].any()
+
+
+def test_integrals_are_estimated_from_whole_scrambles():
+    """An exactly integrable phase function with correlated angular moments."""
+    theta = np.linspace(0.0, 180.0, 181)
+    mu = np.cos(np.deg2rad(theta))
+    a = np.array([3.0, 2.0, 2.5, 4.0])
+    b = np.array([-1.0, 1.0, 0.5, 2.0])
+    c = np.array([0.75, 0.0, 0.25, 1.0])
+    y = np.zeros((4, len(mu), 4, 4))
+    y[:, :, 0, 0] = a[:, None] + b[:, None] * mu + c[:, None] * mu**2
+    _, stats, _ = orientation.estimate(y, theta)
+    result = stats["angular_integrals"]
+    den = a + c / 3
+    csca = 4 * np.pi * den
+    expected_se = csca.std(ddof=1) / 2
+    assert result["csca_um2"] == pytest.approx(csca.mean())
+    assert result["csca_se_um2"] == pytest.approx(expected_se)
+    assert result["csca_halfwidth95_um2"] == pytest.approx(stats["student_t"] * expected_se)
+    assert abs(result["csca_minus_coarse_um2"]) < 1e-12
+    assert result["g"] == pytest.approx(b.sum() / (3 * den.sum()))
+    leave = [np.delete(b, j).sum() / (3 * np.delete(den, j).sum()) for j in range(len(b))]
+    g_se = np.std(leave) * np.sqrt(3)
+    assert result["g_se"] == pytest.approx(g_se)
+    assert result["g_halfwidth95"] == pytest.approx(stats["student_t"] * g_se)
+    assert abs(result["g_minus_coarse"]) < 1e-12
+    assert result["coarse_theta_count"] == 91
+    for v in (theta + 1.0, theta[:-1], theta[::30], theta[::-1]):
+        assert "angular_integrals" not in orientation.estimate(y[:, : len(v)], v)[1]
+    result = orientation.estimate(np.zeros_like(y), theta)[1]["angular_integrals"]
+    assert result["csca_um2"] == result["csca_halfwidth95_um2"] == 0 and "g" not in result

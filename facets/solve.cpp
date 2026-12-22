@@ -107,7 +107,8 @@ inline V regular_site(V r) {
     return r;
 }
 
-template<class T,class Mesh> void incoming(const Job& job,const Mesh& g,Matrix<T>& b,Matrix<T>& observer) {
+template<class T,class Mesh> void incoming(const Job& job,const Mesh& g,Matrix<T>& b,Matrix<T>& observer,
+                                            int first_ray=0) {
     #pragma omp parallel
     {
         Regular regular(job.order);
@@ -129,7 +130,7 @@ template<class T,class Mesh> void incoming(const Job& job,const Mesh& g,Matrix<T
                     }
             } else {
                 for(int j=0;j<b.nc;++j) {
-                    const auto& ray=job.grid->rays[j/2];
+                    const auto& ray=job.grid->rays[first_ray+j/2];
                     const V e=j%2?ray.b:ray.a,h=ray.d.cross(e);
                     const Z phase=std::polar(1.,ray.d.dot(node.r));
                     b(row,j)=T(-phase*frame.b.dot(h));b(row+1,j)=T(phase*frame.a.dot(h));
@@ -273,18 +274,23 @@ namespace prism::facets {
 
 // Two deterministic phase combinations control all excitations together.
 // A separate FP64 operator evaluation covers the requested rows.
-template<class T> Matrix<Z> reduce(const Matrix<T>& b) {
-    Matrix<Z> result(b.nr,2);
+template<class T> void add_codes(const Matrix<T>& b,Matrix<Z>& result,int offset) {
+    if(!result.nc)result=Matrix<Z>(b.nr,2);
     #pragma omp parallel for schedule(static)
     for(int i=0;i<b.nr;++i) {
-        Z x=0.,y=0.;
+        Z x=result(i,0),y=result(i,1);
         for(int j=0;j<b.nc;++j) {
-            const auto c=codes(j);
+            const auto c=codes(offset+j);
             x+=Z(b(i,j))*c[0];
             y+=Z(b(i,j))*c[1];
         }
         result(i,0)=x;result(i,1)=y;
     }
+}
+
+template<class T> Matrix<Z> reduce(const Matrix<T>& b) {
+    Matrix<Z> result(0,0);
+    add_codes(b,result,0);
     return result;
 }
 // With --check all, recompute the incident fields and the entire operator
@@ -404,7 +410,11 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     if(!accelerated)a=geom.template build<T>(0,np);
     double assembly=seconds();
     const bool gpu_waves=accelerated && job.order>0 && (job.check>=0 || job.tile || job.stream || job.tensor_lu || job.lu_fallback);
-    Matrix<T> b(n,gpu_waves && job.check>=0?0:q),obs(job.order && !gpu_waves?q:0,n);
+    // A full check still needs the individual columns. Phase-coded checks
+    // accumulate the same FP64 sums in order while reusing a single ray.
+    const bool pipe=job.krylov && job.check>0 && job.grid->replicas>1;
+    Matrix<T> b(n,pipe?2:(gpu_waves && job.check>=0?0:q)),obs(job.order && !gpu_waves?q:0,n);
+    std::vector<directions::Mueller> sampled;
     Matrix<Z> right(0,0),compressed(0,0);
 #ifdef PRISM_CUDA
     double wave_error=0.;
@@ -416,7 +426,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         if(job.check>0)right=reduce_device(device,n,q);
     } else
 #endif
-    {
+    if(!pipe) {
         incoming(job,geom,b,obs);
         if(job.check>0)right=reduce(b);
     }
@@ -425,7 +435,30 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_CUDA
     if(job.krylov) {
         if constexpr(std::is_same_v<T,C> && std::is_same_v<Mesh,Products>) {
-            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,stats,q/2);
+            std::vector<directions::Position> pts;
+            KrylovRay ray;
+            if(pipe) {
+                sampled.resize(job.grid->bins());
+                ray.incident=[&](int i) {
+                    const double tic=seconds();
+                    incoming(job,geom,b,obs,i);
+                    add_codes(b,right,2*i);
+                    panel_waves+=seconds()-tic;
+                };
+                ray.observe=[&](int i) {
+                    const double tic=seconds();
+                    add_codes(b,compressed,2*i);
+                    if(!i) {
+                        pts.reserve(np);
+                        for(const auto& p:geom.points)pts.push_back({p.r,p.f.a,p.f.b,p.area});
+                    }
+                    const auto bytes=directions::device_radiation_ray(*job.grid,pts,b.raw(),
+                                                                     job.wavelength,i,sampled);
+                    panel_projection+=seconds()-tic;
+                    return bytes;
+                };
+            }
+            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,stats,q/2,pipe?&ray:nullptr);
             assembly+=iterative.assembly;
             inputs+=iterative.assembly;
             device.peak=std::max(device.peak,iterative.peak);
@@ -519,6 +552,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         if(job.tensor_lu && !(std::isfinite(cext) && std::isfinite(csca) && std::isfinite(reciprocity)))
             throw TensorRetry("nonfinite T-matrix");
 #endif
+    } else if(pipe) {
+        // Only publish the accumulated matrices after the independent
+        // FP64 operator check has succeeded.
+        directions::dump(job.dir+"/mean.bin",sampled.data(),sampled.size());
     } else {
         std::vector<directions::Position> pts;
         pts.reserve(np);
@@ -565,6 +602,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     }
     if(job.krylov) {
         field("gmres_split_phase",iterative.fast?"true":"false");
+        field("gmres_ray_stream",pipe?"true":"false");
+        field("gmres_rhs_columns",b.nc);
         field("gmres_iterations",iterative.iterations);field("gmres_cycles",iterative.cycles);
         field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
         field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);

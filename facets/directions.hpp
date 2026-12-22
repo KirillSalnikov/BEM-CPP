@@ -70,6 +70,8 @@ struct Position { V r,a,b;double area; };
 #ifdef PRISM_CUDA
 void device_radiation(const Grid&,const std::vector<Position>&,const void* input,bool input32,
                       bool mixed,double wave,const std::string& directory);
+size_t device_radiation_ray(const Grid&,const std::vector<Position>&,const void* input,
+                            double wave,int ray,std::vector<Mueller>& total);
 #endif
 inline void accumulate(Mueller& out,const Jones& j,double weight) {
     // M_ij = Tr(sigma_i J sigma_j J^H) / 2. Positive V uses sigma_y.

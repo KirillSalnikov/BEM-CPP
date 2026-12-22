@@ -624,3 +624,43 @@ def test_gmres_host_bands(tmp_path, extra, sampled):
         assert r["gmres_host_bytes"] == r["gmres_windows"] == r["gmres_window_bytes"] == 0
     np.testing.assert_allclose(full.matrix, trial.matrix, rtol=2e-6, atol=1e-10)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("rolls", [5, 6])
+def test_gmres_streamed_rays_against_full_audit(tmp_path, rolls):
+    """The grouped quadrature cannot change when columns are consumed early."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("prism", 1.94, aspect=1.52)
+    kw = dict(
+        task="numeric-average",
+        index=1.465,
+        loss=0.009653489,
+        density=0.58,
+        reach=1.7,
+        quad=5,
+        krylov=True,
+        gmres_restart=12,
+        gmres_rtol=2e-6,
+        theta=[0.0, 45.0, 178.1, 180.0],
+        rqmc=(4, 4, rolls),
+        seed=2345,
+        scratch=tmp_path,
+    )
+    with facets.Session(device="cuda", threads=2) as session:
+        pipe = session.solve(body, check=32, **kw)
+        audit = session.solve(body, check=-1, **kw)
+    a, b = pipe.report, audit.report
+    assert a["gmres_ray_stream"] and not b["gmres_ray_stream"]
+    assert a["gmres_rhs_columns"] == a["residual_columns"] == 2
+    assert b["gmres_rhs_columns"] == b["residual_columns"] == a["columns"] == b["columns"] == 32
+    assert a["gmres_iterations"] == b["gmres_iterations"]
+    assert a["gmres_residual"] == b["gmres_residual"]
+    assert 0.0 < max(a["residual_max"], b["residual_max"]) <= 5.0e-5
+    assert a["gpu_array_bytes"] <= a["resources"]["gpu_array_gib"] * facets.GIB
+    for key in pipe.orientation:
+        np.testing.assert_allclose(
+            pipe.orientation[key], audit.orientation[key], rtol=2e-10, atol=1e-14
+        )
+    np.testing.assert_allclose(pipe.matrix, audit.matrix, rtol=2e-10, atol=1e-14)
+    assert not list(tmp_path.iterdir())

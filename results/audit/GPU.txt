@@ -2,26 +2,20 @@ Command    JOBS=3 ARCH=sm_120 scripts/release_audit.sh --gpu
 Local OpenBLAS and temporary paths replaced with placeholders.
 
 BEM-CPP 2.0.0 --gpu
-2026-12-22T06:55:50Z
+2026-12-22T07:53:29Z
 CPU  AMD Ryzen 9 9950X3D 16-Core Processor
 Linux 6.6.114.1-microsoft-standard-WSL2 x86_64
 g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
 GNU Fortran (Ubuntu 15.2.0-16ubuntu1) 15.2.0
 Python 3.13.9 numpy 2.3.5 scipy 1.16.3 pytest 8.4.2
-Source SHA256 2538363fd1525a03a0a31c1a35a20d2c1edddd5ee7b7090ca12dbc7ac46f8471
+Source SHA256 9984210b08bd9124014f74faa6686bafdebced7983967703b64a2555391ffd88
 Formula map OK
 BEM-CPP 2.0.0 manual OK
 Release metadata and data hashes OK
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -c surface/angular.cpp -o build/angular.o
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra surface/fixed.cpp -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -o build/fixed
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -x c++ surface/backscatter.cu -x none -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -o build/backscatter
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra facets/solve.cpp -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -o build/facets
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra surface/far.cpp -o build/far
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra tests/check_tiles.cpp -o build/check_tiles
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -ffp-contract=off -DPRISM_CHECK_EXACT -std=c++17 -fopenmp -Wall -Wextra tests/check_tiles.cpp -o build/check_exact
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra surface/attribution.cpp -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -o build/attribution
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra surface/main.cpp build/angular.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -o build/prism
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra surface/post.cpp build/angular.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -o build/post
+make: Nothing to be done for 'cpu'.
+make: 'build/check_tiles' is up to date.
+make: 'build/check_exact' is up to date.
+make: 'build/attribution' is up to date.
 build/check_exact
 reduced packing gaps 1.9189e-08 1.85794e-08
 wave relative gap 3.85766e-15
@@ -40,12 +34,12 @@ matrix relative gap 6.90655e-18
 max component gap, waves 4.83244e-17 grouped 32 4.7242e-08 grouped 64 0
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m pytest -q tests --ignore=tests/test_gpu.py
 ........................................................................ [ 41%]
-........................................................................ [ 83%]
-............................                                             [100%]
-172 passed in 23.11s
-480 nodes, 1920 rows, 126 inputs, assembly 0.0440233 s
+........................................................................ [ 82%]
+..............................                                           [100%]
+174 passed in 26.91s
+480 nodes, 1920 rows, 126 inputs, assembly 0.0387682 s
 analytic-average  facets  cpu  Csca=0.004824056  Cext=0.005494541  M11(180°)=0.0003283401  LDR=3.793437e-10  невязка=6.589777e-16
-MIE_TMP/sphere   0.248 с
+MIE_TMP/sphere   0.220 с
 {
   "command": [
     "./bem",
@@ -92,24 +86,16 @@ NVIDIA GeForce RTX 5080, 621.47, 16303 MiB
 Cuda compilation tools, release 13.1, V13.1.115
 Build cuda_13.1.r13.1/compiler.37061995_0
 CUDA target sm_120
-nvcc -O3 -std=c++17 -arch=sm_120 -DPRISM_CUDA --extended-lambda -x cu -c surface/angular.cpp -o build/angular_cuda.o
-nvcc -O3 -std=c++17 -arch=sm_120 -DPRISM_CUDA -c surface/packing.cu -o build/packing.o
-nvcc -O3 -std=c++17 -arch=sm_120 -c surface/quarters.cu -o build/quarters.o
-nvcc -O3 -std=c++17 -arch=sm_120 -DPRISM_CUDA -Xcompiler=-fopenmp -c surface/product.cu -o build/product.o
-nvcc -O3 -std=c++17 -arch=sm_120 -DPRISM_CUDA -Xcompiler=-fopenmp -c surface/backscatter.cu -o build/backscatter_cuda.o
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -I/usr/local/cuda/include surface/post.cpp build/angular_cuda.o build/packing.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -L/usr/local/cuda/lib64 -lcusolver -lcublas -lcudart -o build/post_cuda
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -I/usr/local/cuda/include surface/main.cpp build/assembly.o build/angular_cuda.o build/packing.o build/quarters.o build/product.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -L/usr/local/cuda/lib64 -lcusolver -lcublas -lcudart -o build/prism_cuda
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -I/usr/local/cuda/include surface/fixed.cpp build/assembly.o build/product.o build/radiation.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -L/usr/local/cuda/lib64 -lcusolver -lcublas -lcudart -o build/fixed_cuda
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -I/usr/local/cuda/include tests/check_product.cpp build/product.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -L/usr/local/cuda/lib64 -lcusolver -lcublas -lcudart -o build/check_product_cuda
-g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp build/backscatter_cuda.o build/assembly.o build/product.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -L/usr/local/cuda/lib64 -lcusolver -lcublas -lcudart -o build/backscatter_cuda
+make: Nothing to be done for 'cuda'.
+make: 'build/check_product_cuda' is up to date.
 g++ -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-trapping-math -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -I/usr/local/cuda/include tests/check_tensor.cpp build/fast_update.o build/triangles.o -LOPENBLAS_LIB -Wl,-rpath,OPENBLAS_LIB -l:libopenblas.so.0 -L/usr/local/cuda/lib64 -lcusolver -lcublas -lcudart -o build/check_tensor_cuda
 build/check_product_cuda
 CUDA NVIDIA GeForce RTX 5080 sm_120
-{"ka":1,"aspect":1.4,"index":1,"step":1.8,"reach":0,"margin":10,"points":648,"bits":64,"resident":0,"entries":2916,"images":27,"batches":2,"samples":98461,"relative":0,"max_panel_relative":0,"max_component":0,"planar_error":0,"other_error":0,"peak_bytes":351384,"upload_bytes":257208,"download_bytes":23328,"gpu_s":0.47889596602181,"plan_s":0.018655347987078,"integrate_s":0.45947850006633,"finish_s":0.00070576602593064,"cpu_s":0.00109303498175}
-{"ka":5,"aspect":1.6495721976846,"index":1.3116,"step":1.8,"reach":5,"margin":10,"points":792,"bits":64,"resident":1,"entries":134748,"images":315,"batches":4,"samples":358109,"relative":7.3146826801871e-16,"max_panel_relative":2.0463612943004e-15,"max_component":2.0544745398336e-16,"planar_error":6.984267783867e-16,"other_error":2.0920000597077e-15,"peak_bytes":4354616,"upload_bytes":1083760,"download_bytes":0,"gpu_s":0.094570551998913,"plan_s":0.031112423050217,"integrate_s":0.062773063022178,"finish_s":9.9942553788424e-08,"cpu_s":0.0046859179856256}
-{"ka":8,"aspect":0.4,"index":1.5,"step":1.7,"reach":1.25,"margin":10,"points":1152,"bits":64,"resident":0,"entries":36000,"images":120,"batches":4,"samples":357055,"relative":6.9003337599969e-16,"max_panel_relative":1.7289780246315e-15,"max_component":3.8541519533548e-16,"planar_error":2.4189445547649e-15,"other_error":2.0416160143126e-15,"peak_bytes":2279096,"upload_bytes":903496,"download_bytes":288000,"gpu_s":0.10980214201845,"plan_s":0.045196387043688,"integrate_s":0.06272505002562,"finish_s":0.0013789619551972,"cpu_s":0.0045921849668957}
-{"ka":25,"aspect":2.2,"index":1.1,"step":2,"reach":9,"margin":10,"points":4032,"bits":32,"resident":1,"entries":1337760,"images":554,"batches":4,"samples":2486696,"relative":2.5304183304059e-08,"max_panel_relative":3.0375209512813e-08,"max_component":1.7957894145097e-09,"planar_error":9.0558244590107e-08,"other_error":1.4379470211182e-07,"peak_bytes":40785744,"upload_bytes":5404200,"download_bytes":0,"gpu_s":0.1407480109483,"plan_s":0.043054752983153,"integrate_s":0.096530532056931,"finish_s":1.7002457752824e-07,"cpu_s":0.04004246101249}
-{"ka":25,"aspect":2.2,"index":1.1,"step":2,"reach":9,"margin":10,"points":4032,"bits":32,"resident":0,"entries":1337760,"images":554,"batches":4,"samples":2486696,"relative":2.5304183304059e-08,"max_panel_relative":3.0375209512813e-08,"max_component":1.7957894145097e-09,"planar_error":9.0558244590107e-08,"other_error":1.4379470211182e-07,"peak_bytes":44909904,"upload_bytes":5404200,"download_bytes":5351040,"gpu_s":0.14477172400802,"plan_s":0.040259210160002,"integrate_s":0.1003939610091,"finish_s":0.0027371720643714,"cpu_s":0.032660230004694}
+{"ka":1,"aspect":1.4,"index":1,"step":1.8,"reach":0,"margin":10,"points":648,"bits":64,"resident":0,"entries":2916,"images":27,"batches":2,"samples":98461,"relative":0,"max_panel_relative":0,"max_component":0,"planar_error":0,"other_error":0,"peak_bytes":351384,"upload_bytes":257208,"download_bytes":23328,"gpu_s":1.5554914509994,"plan_s":0.019748168007936,"integrate_s":1.5348236360005,"finish_s":0.00065564998658374,"cpu_s":0.0010470440029167}
+{"ka":5,"aspect":1.6495721976846,"index":1.3116,"step":1.8,"reach":5,"margin":10,"points":792,"bits":64,"resident":1,"entries":134748,"images":315,"batches":4,"samples":358109,"relative":7.3146826801871e-16,"max_panel_relative":2.0463612943004e-15,"max_component":2.0544745398336e-16,"planar_error":6.984267783867e-16,"other_error":2.0920000597077e-15,"peak_bytes":4354616,"upload_bytes":1083760,"download_bytes":0,"gpu_s":0.060693913022988,"plan_s":0.020120232016779,"integrate_s":0.039955977990758,"finish_s":1.0005896911025e-07,"cpu_s":0.0055223780218512}
+{"ka":8,"aspect":0.4,"index":1.5,"step":1.7,"reach":1.25,"margin":10,"points":1152,"bits":64,"resident":0,"entries":36000,"images":120,"batches":4,"samples":357055,"relative":6.9003337599969e-16,"max_panel_relative":1.7289780246315e-15,"max_component":3.8541519533548e-16,"planar_error":2.4189445547649e-15,"other_error":2.0416160143126e-15,"peak_bytes":2279096,"upload_bytes":903496,"download_bytes":288000,"gpu_s":0.060737154039089,"plan_s":0.023215834982693,"integrate_s":0.035709818010218,"finish_s":0.0013974830508232,"cpu_s":0.0040401130099781}
+{"ka":25,"aspect":2.2,"index":1.1,"step":2,"reach":9,"margin":10,"points":4032,"bits":32,"resident":1,"entries":1337760,"images":554,"batches":4,"samples":2486696,"relative":2.5304183304059e-08,"max_panel_relative":3.0375209512813e-08,"max_component":1.7957894145097e-09,"planar_error":9.0558244590107e-08,"other_error":1.4379470211182e-07,"peak_bytes":40785744,"upload_bytes":5404200,"download_bytes":0,"gpu_s":0.095787730999291,"plan_s":0.035119241045322,"integrate_s":0.05956086498918,"finish_s":2.4004839360714e-07,"cpu_s":0.04640037502395}
+{"ka":25,"aspect":2.2,"index":1.1,"step":2,"reach":9,"margin":10,"points":4032,"bits":32,"resident":0,"entries":1337760,"images":554,"batches":4,"samples":2486696,"relative":2.5304183304059e-08,"max_panel_relative":3.0375209512813e-08,"max_component":1.7957894145097e-09,"planar_error":9.0558244590107e-08,"other_error":1.4379470211182e-07,"peak_bytes":44909904,"upload_bytes":5404200,"download_bytes":5351040,"gpu_s":0.14129218697781,"plan_s":0.021678795979824,"integrate_s":0.11106750706676,"finish_s":0.0072446580161341,"cpu_s":0.033485129009932}
 build/check_tensor_cuda
 22-bit normalized row storage guards passed
 CUDA NVIDIA GeForce RTX 5080 sm_120
@@ -123,131 +109,131 @@ tensor LU guards passed
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 BEM_TEST_CUDA=1 python3 -m pytest -q -s tests/test_gpu.py
 ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.25 GiB
 maximum phase-coded residual 4.5025e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda0_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.052s
+PYTEST_TMP/test_column_average_cuda0_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.064s
 analytic-average  d6h  cpu  Csca=0.5443612  Cext=0.5435606  M11(180°)=0.002252806  LDR=0.1141165  невязка=4.502473e-07
-PYTEST_TMP/test_column_average_cuda0_0/cpu   0.056 с
+PYTEST_TMP/test_column_average_cuda0_0/cpu   0.074 с
 ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.25 GiB
 maximum phase-coded residual 9.9539e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda0_0/cuda  Csca=0.5443611427  Cext=0.5435606311  LDR=0.11411620200886177  wall=1.290s
+PYTEST_TMP/test_column_average_cuda0_0/cuda  Csca=0.5443611427  Cext=0.5435606311  LDR=0.11411620200886177  wall=1.276s
 analytic-average  d6h  cuda  Csca=0.5443611  Cext=0.5435606  M11(180°)=0.002252808  LDR=0.1141162  невязка=9.953925e-07
-PYTEST_TMP/test_column_average_cuda0_0/cuda   1.344 с
+PYTEST_TMP/test_column_average_cuda0_0/cuda   1.331 с
 relative to CPU, normalized by M11 for angular tables 1.264073561867005e-06
 .ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.25 GiB
 maximum phase-coded residual 4.5025e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda1_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.051s
+PYTEST_TMP/test_column_average_cuda1_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.131s
 analytic-average  d6h  cpu  Csca=0.5443612  Cext=0.5435606  M11(180°)=0.002252806  LDR=0.1141165  невязка=4.502473e-07
-PYTEST_TMP/test_column_average_cuda1_0/cpu   0.056 с
+PYTEST_TMP/test_column_average_cuda1_0/cpu   0.139 с
 ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.50 GiB
 maximum phase-coded residual 9.4526e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda1_0/cuda  Csca=0.5443612214  Cext=0.5435606716  LDR=0.11411629511291527  wall=1.410s
+PYTEST_TMP/test_column_average_cuda1_0/cuda  Csca=0.5443612214  Cext=0.5435606716  LDR=0.11411629511291527  wall=1.365s
 analytic-average  d6h  cuda  Csca=0.5443612  Cext=0.5435607  M11(180°)=0.002252809  LDR=0.1141163  невязка=9.452579e-07
-PYTEST_TMP/test_column_average_cuda1_0/cuda   1.458 с
+PYTEST_TMP/test_column_average_cuda1_0/cuda   1.420 с
 relative to CPU, normalized by M11 for angular tables 1.3129547315887332e-06
 .ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.25 GiB
 maximum phase-coded residual 4.5025e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda2_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.048s
+PYTEST_TMP/test_column_average_cuda2_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.051s
 analytic-average  d6h  cpu  Csca=0.5443612  Cext=0.5435606  M11(180°)=0.002252806  LDR=0.1141165  невязка=4.502473e-07
-PYTEST_TMP/test_column_average_cuda2_0/cpu   0.053 с
+PYTEST_TMP/test_column_average_cuda2_0/cpu   0.058 с
 ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.29 GiB
 maximum phase-coded residual 6.0606e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda2_0/cuda  Csca=0.5443611102  Cext=0.5435606521  LDR=0.11411644096700146  wall=5.055s
+PYTEST_TMP/test_column_average_cuda2_0/cuda  Csca=0.5443611102  Cext=0.5435606521  LDR=0.11411644096700146  wall=3.588s
 analytic-average  d6h  cuda  Csca=0.5443611  Cext=0.5435607  M11(180°)=0.002252806  LDR=0.1141164  невязка=6.060552e-07
-PYTEST_TMP/test_column_average_cuda2_0/cuda   5.117 с
+PYTEST_TMP/test_column_average_cuda2_0/cuda   3.642 с
 relative to CPU, normalized by M11 for angular tables 5.780290325350709e-07
 .ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.25 GiB
 maximum phase-coded residual 4.5025e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda3_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.076s
+PYTEST_TMP/test_column_average_cuda3_0/cpu  Csca=0.5443611509  Cext=0.5435606438  LDR=0.11411646821684958  wall=0.181s
 analytic-average  d6h  cpu  Csca=0.5443612  Cext=0.5435606  M11(180°)=0.002252806  LDR=0.1141165  невязка=4.502473e-07
-PYTEST_TMP/test_column_average_cuda3_0/cpu   0.102 с
+PYTEST_TMP/test_column_average_cuda3_0/cpu   0.187 с
 ka=3.5  720 sites  240 rows  L=11  |m|<=9  estimate 0.25 GiB
 maximum phase-coded residual 9.9539e-07, 30 sites
-PYTEST_TMP/test_column_average_cuda3_0/cuda  Csca=0.5443611362  Cext=0.543560668  LDR=0.11411635814656543  wall=2.613s
+PYTEST_TMP/test_column_average_cuda3_0/cuda  Csca=0.5443611362  Cext=0.543560668  LDR=0.11411635814656543  wall=1.447s
 analytic-average  d6h  cuda  Csca=0.5443611  Cext=0.5435607  M11(180°)=0.002252806  LDR=0.1141164  невязка=9.953925e-07
-PYTEST_TMP/test_column_average_cuda3_0/cuda   3.173 с
+PYTEST_TMP/test_column_average_cuda3_0/cuda   1.491 с
 relative to CPU, normalized by M11 for angular tables 5.125986132637714e-07
 .CUDA NVIDIA GeForce RTX 5080 sm_120
 fixed  d6h  cpu  M11(180°)=0.001588775
-PYTEST_TMP/test_direct_oblique_False_0/cpu   0.058 с
+PYTEST_TMP/test_direct_oblique_False_0/cpu   0.034 с
 fixed  d6h  cuda  M11(180°)=0.001588772
-PYTEST_TMP/test_direct_oblique_False_0/cuda   1.280 с
+PYTEST_TMP/test_direct_oblique_False_0/cuda   1.003 с
 relative to CPU, normalized by M11 for angular tables 2.986916531600504e-06
 .CUDA NVIDIA GeForce RTX 5080 sm_120
 fixed  d6h  cpu  M11(180°)=0.001588776
-PYTEST_TMP/test_direct_oblique_True_0/cpu   0.042 с
+PYTEST_TMP/test_direct_oblique_True_0/cpu   0.037 с
 fixed  d6h  cuda  M11(180°)=0.001588776
-PYTEST_TMP/test_direct_oblique_True_0/cuda   0.986 с
+PYTEST_TMP/test_direct_oblique_True_0/cuda   1.263 с
 relative to CPU, normalized by M11 for angular tables 1.2029086075596314e-14
 .CUDA NVIDIA GeForce RTX 5080 sm_120
 numeric-average  d6h  cpu  M11(180°)=0.0003783739  LDR=0.02741794
-PYTEST_TMP/test_explicit_orientation_grid0/cpu   0.376 с
+PYTEST_TMP/test_explicit_orientation_grid0/cpu   0.246 с
 numeric-average  d6h  cuda  M11(180°)=0.0003783737  LDR=0.02741782
-PYTEST_TMP/test_explicit_orientation_grid0/cuda   2.110 с
+PYTEST_TMP/test_explicit_orientation_grid0/cuda   1.004 с
 relative to CPU, normalized by M11 for angular tables 6.284440844702259e-07
 .CUDA NVIDIA GeForce RTX 5080 sm_120
 numeric-average  d6h  cpu  M11(180°)=0.0003783739  LDR=0.02741793
 PYTEST_TMP/test_explicit_orientation_grid1/cpu   0.092 с
 numeric-average  d6h  cuda  M11(180°)=0.0003783739  LDR=0.02741793
-PYTEST_TMP/test_explicit_orientation_grid1/cuda   2.875 с
+PYTEST_TMP/test_explicit_orientation_grid1/cuda   2.176 с
 relative to CPU, normalized by M11 for angular tables 2.595066289365314e-15
-.plane waves s0p0 t=0.0264264 s
-plane waves s0p1 t=0.0287844 s
-plane waves s1p0 t=0.0320781 s
-plane waves s1p1 t=0.0345489 s
-plane waves s2p0 t=0.0371127 s
-plane waves s2p1 t=0.0396278 s
-plane waves s3p0 t=0.0416245 s
-plane waves s3p1 t=0.0434954 s
+.plane waves s0p0 t=0.0156765 s
+plane waves s0p1 t=0.0174348 s
+plane waves s1p0 t=0.0203877 s
+plane waves s1p1 t=0.0227013 s
+plane waves s2p0 t=0.0251136 s
+plane waves s2p1 t=0.0277181 s
+plane waves s3p0 t=0.0295338 s
+plane waves s3p1 t=0.0314027 s
 direct M11 0.006336789008043 M22 0.005464058083632 M44 -0.004591327250568 LDR 0.07395493879643
 CUDA NVIDIA GeForce RTX 5080 sm_120
-plane waves s0p0 t=0.752828 s
-plane waves s0p1 t=0.774465 s
-plane waves s1p0 t=0.794759 s
-plane waves s1p1 t=0.807157 s
-plane waves s2p0 t=0.819546 s
-plane waves s2p1 t=0.832239 s
-plane waves s3p0 t=0.862504 s
-plane waves s3p1 t=0.890594 s
+plane waves s0p0 t=1.33529 s
+plane waves s0p1 t=1.36339 s
+plane waves s1p0 t=1.38362 s
+plane waves s1p1 t=1.39602 s
+plane waves s2p0 t=1.40843 s
+plane waves s2p1 t=1.42083 s
+plane waves s3p0 t=1.45286 s
+plane waves s3p1 t=1.48097 s
 direct M11 0.006336792380941 M22 0.005464059731563 M44 -0.0045913271736 LDR 0.07395505350445
-63 incidence directions, both polarizations, 0.047 s
+63 incidence directions, both polarizations, 0.035 s
 backscatter  d6h  cpu  M11(180°)=0.006336789  LDR=0.07395494
-PYTEST_TMP/test_backscatter0/cpu   0.053 с
-63 incidence directions, both polarizations, 1.006 s
+PYTEST_TMP/test_backscatter0/cpu   0.041 с
+63 incidence directions, both polarizations, 1.590 s
 backscatter  d6h  cuda  M11(180°)=0.006336792  LDR=0.07395505
-PYTEST_TMP/test_backscatter0/cuda   1.060 с
+PYTEST_TMP/test_backscatter0/cuda   1.644 с
 relative to CPU, normalized by M11 for angular tables 1.55105286602896e-06
-.120 nodes, 480 rows, 2 inputs, assembly 0.00713153 s
+.120 nodes, 480 rows, 2 inputs, assembly 0.00589532 s
 CUDA NVIDIA GeForce RTX 5080 sm_120
-120 nodes, 480 rows, 2 inputs, assembly 0.00641979 s
+120 nodes, 480 rows, 2 inputs, assembly 0.00597595 s
 fixed  facets  cpu  M11(180°)=0.0006517151  невязка=6.088335e-16
-PYTEST_TMP/test_general_mesh_options0_0/cpu   0.032 с
+PYTEST_TMP/test_general_mesh_options0_0/cpu   0.023 с
 fixed  facets  cuda  M11(180°)=0.0006517151  невязка=2.220445e-15
-PYTEST_TMP/test_general_mesh_options0_0/cuda   0.489 с
+PYTEST_TMP/test_general_mesh_options0_0/cuda   0.562 с
 relative to CPU, normalized by M11 for angular tables 1.7831877411546515e-15
-.60 nodes, 240 rows, 48 inputs, assembly 0.00303793 s
+.60 nodes, 240 rows, 48 inputs, assembly 0.00295628 s
 CUDA NVIDIA GeForce RTX 5080 sm_120
-60 nodes, 240 rows, 48 inputs, assembly 0.00294207 s
+60 nodes, 240 rows, 48 inputs, assembly 0.00307853 s
 numeric-average  facets  cpu  M11(180°)=0.0006350274  LDR=2.750126e-08  невязка=2.405223e-07
-PYTEST_TMP/test_general_mesh_options1_0/cpu   0.014 с
+PYTEST_TMP/test_general_mesh_options1_0/cpu   0.016 с
 numeric-average  facets  cuda  M11(180°)=0.0006350274  LDR=2.746273e-08  невязка=5.308169e-07
-PYTEST_TMP/test_general_mesh_options1_0/cuda   0.523 с
+PYTEST_TMP/test_general_mesh_options1_0/cuda   0.552 с
 relative to CPU, normalized by M11 for angular tables 1.1432063032330362e-07
-.120 nodes, 480 rows, 160 inputs, assembly 0.0280946 s
+.120 nodes, 480 rows, 160 inputs, assembly 0.0239517 s
 CUDA NVIDIA GeForce RTX 5080 sm_120
-120 nodes, 480 rows, 160 inputs, assembly 0.0228346 s
+120 nodes, 480 rows, 160 inputs, assembly 0.0246916 s
 analytic-average  patches  cpu  Csca=0.01184574  Cext=0.01191564  M11(180°)=0.0006550134  LDR=0.00886887  невязка=2.791515e-07
-PYTEST_TMP/test_general_mesh_options2_0/cpu   0.083 с
+PYTEST_TMP/test_general_mesh_options2_0/cpu   0.074 с
 analytic-average  patches  cuda  Csca=0.01184574  Cext=0.01191564  M11(180°)=0.0006550134  LDR=0.008868873  невязка=8.56098e-07
-PYTEST_TMP/test_general_mesh_options2_0/cuda   0.528 с
+PYTEST_TMP/test_general_mesh_options2_0/cuda   0.514 с
 relative to CPU, normalized by M11 for angular tables 1.2643512346143168e-07
 .Сетка greek.obj  удалено нулевых граней 4, развёрнуто 802
-802 nodes, 3208 rows, 160 inputs, assembly 0.122378 s
+802 nodes, 3208 rows, 160 inputs, assembly 0.120067 s
 Сетка greek.obj  удалено нулевых граней 4, развёрнуто 802
 CUDA NVIDIA GeForce RTX 5080 sm_120
-802 nodes, 3208 rows, 160 inputs, assembly 0.0331296 s
+802 nodes, 3208 rows, 160 inputs, assembly 0.0263137 s
 analytic-average  facets  cpu  Csca=0.01190605  Cext=0.01201737  M11(180°)=0.0006648122  LDR=0.004417257  невязка=2.451673e-07
-PYTEST_TMP/test_general_mesh_options3_0/cpu   0.573 с
+PYTEST_TMP/test_general_mesh_options3_0/cpu   0.584 с
 analytic-average  facets  cuda  Csca=0.01190606  Cext=0.01201737  M11(180°)=0.0006648127  LDR=0.004417227  невязка=4.411771e-07
-PYTEST_TMP/test_general_mesh_options3_0/cuda   0.715 с
+PYTEST_TMP/test_general_mesh_options3_0/cuda   0.966 с
 relative to CPU, normalized by M11 for angular tables 8.441202513474881e-07
 .mapped CUDA vs host geometry and waves 6.96930166778281e-17 1.498535838040136e-16
 mapped CUDA vs host geometry and waves 2.6873957565196e-16 4.152457876583554e-16
@@ -255,26 +241,26 @@ mapped CUDA vs host geometry and waves 2.6873957565196e-16 4.152457876583554e-16
 mapped CUDA vs host geometry and waves 2.720937781774662e-16 4.152457876583554e-16
 .mapped CUDA vs host geometry and waves 1.485037664648766e-19 4.551849306519671e-18
 mapped CUDA vs host geometry and waves 5.033571059044236e-18 5.744876326925793e-18
-.......240 nodes, 960 rows, 126 inputs, assembly 0.0735295 s
-324 nodes, 1296 rows, 126 inputs, assembly 0.119605 s
-340 nodes, 1360 rows, 126 inputs, assembly 0.104985 s
+.......240 nodes, 960 rows, 126 inputs, assembly 0.0725561 s
+324 nodes, 1296 rows, 126 inputs, assembly 0.116831 s
+340 nodes, 1360 rows, 126 inputs, assembly 0.0932005 s
 .automatic GPU panel 1024 relative angular difference 0.0
 .mapped wave panels 64 13 T 5.212667856522928e-16 M 5.219062109878463e-15
 .mapped wave panels 32 17 T 6.1322456751292495e-09 M 4.408237878892341e-10
 .mapped wave panels 32 96 T 0.0 M 0.0
 .CUDA NVIDIA GeForce RTX 5080 sm_120
 weighted-average  d6h  cpu  M11(180°)=0.0002561022
-PYTEST_TMP/test_batch_direct_fields_extra0/cpu   0.552 с
+PYTEST_TMP/test_batch_direct_fields_extra0/cpu   0.573 с
 weighted-average  d6h  cuda  M11(180°)=0.000256102
-PYTEST_TMP/test_batch_direct_fields_extra0/cuda   1.099 с
+PYTEST_TMP/test_batch_direct_fields_extra0/cuda   1.038 с
 relative to CPU, normalized by M11 for angular tables 7.447929300823831e-07
-.60 nodes, 240 rows, 54 inputs, assembly 0.00313137 s
+.60 nodes, 240 rows, 54 inputs, assembly 0.00311943 s
 CUDA NVIDIA GeForce RTX 5080 sm_120
-60 nodes, 240 rows, 54 inputs, assembly 0.00333321 s
+60 nodes, 240 rows, 54 inputs, assembly 0.00332354 s
 weighted-average  facets  cpu  M11(180°)=0.0003082757  невязка=1.419507e-07
-PYTEST_TMP/test_batch_direct_fields_extra1/cpu   0.325 с
+PYTEST_TMP/test_batch_direct_fields_extra1/cpu   0.302 с
 weighted-average  facets  cuda  M11(180°)=0.0003082756  невязка=4.326235e-07
-PYTEST_TMP/test_batch_direct_fields_extra1/cuda   0.776 с
+PYTEST_TMP/test_batch_direct_fields_extra1/cuda   0.893 с
 relative to CPU, normalized by M11 for angular tables 2.4069759386307875e-07
 .tensor LU None True 4.419215302713063e-07 5.16265138265273e-07
 .tensor LU 81 True 4.419215302713063e-07 5.16265138265273e-07
@@ -291,11 +277,11 @@ relative to CPU, normalized by M11 for angular tables 2.4069759386307875e-07
 .GMRES 0.009653489 19 1.527807192152163e-06 3.869888771870811e-06
 .CUDA NVIDIA GeForce RTX 5080 sm_120
 ....CUDA NVIDIA GeForce RTX 5080 sm_120
-16640 nodes, 66560 rows, 2 inputs, assembly 0.000112613 s
+16640 nodes, 66560 rows, 2 inputs, assembly 2.314e-05 s
 packed 1283930 corrected pairs, 55168320 bytes, 0 on host, 326627440 total required on GPU
-GMRES 20 relative residual 1.53711e-06, operator 0.299601 s
-.288 nodes, 1152 rows, 16 inputs, assembly 0.093877 s
-.288 nodes, 1152 rows, 16 inputs, assembly 0.061735 s
-....
-52 passed in 109.65s (0:01:49)
+GMRES 20 relative residual 1.53711e-06, operator 0.340115 s
+.288 nodes, 1152 rows, 16 inputs, assembly 0.0628634 s
+.288 nodes, 1152 rows, 16 inputs, assembly 0.0898424 s
+......
+54 passed in 134.14s (0:02:14)
 BEM-CPP 2.0.0 --gpu passed

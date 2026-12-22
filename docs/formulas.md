@@ -69,7 +69,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 - [`assemble_sector`](../surface/assembly.hpp#L80) · `surface/assembly.hpp`, строка 80
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
-- [`compute`](../facets/solve.cpp#L340) · `facets/solve.cpp`, строка 340
+- [`compute`](../facets/solve.cpp#L346) · `facets/solve.cpp`, строка 346
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -84,7 +84,7 @@ $2048,1024,512,\ldots,1$. Учитываются пик сборки и разм
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
 - [`_device_arrays`](../scripts/facets.py#L314) · `scripts/facets.py`, строка 314
-- [`panel_solve`](../facets/solve.cpp#L218) · `facets/solve.cpp`, строка 218
+- [`panel_solve`](../facets/solve.cpp#L219) · `facets/solve.cpp`, строка 219
 - [`contract_panel`](../surface/cuda.hpp#L432) · `surface/cuda.hpp`, строка 432
 
 ## Ускоренная факторизация для общей формы
@@ -176,6 +176,16 @@ $(|\mathbf D|^2-a^2+u)/(2|\mathbf d|)$ с точностью до членов �
 и при приведении по модулю $2\pi$. При $h>1/2$, радиусе коррекции меньше
 $\max(1/2,2h)$ или $|m|>3$ используется вычисление фазы в FP64.
 
+При выборочной проверке RQMC на каждом луче $i$ сначала накапливаем в FP64
+две комбинации падающих волн, затем такие же комбинации решений.
+Веса зависят от полного номера столбца $2i+p$, где $p=0,1$.
+Сразу после решения вклад этого луча поступает в среднее его сетки.
+Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех столбцов
+использует другой режим хранения.
+
+- [`add_codes`](../facets/solve.cpp#L277) · `facets/solve.cpp`, строка 277
+- [`device_radiation_ray`](../surface/radiation.cu#L165) · `surface/radiation.cu`, строка 165
+- [`host_memory`](../scripts/krylov.py#L155) · `scripts/krylov.py`, строка 155
 - [`subdivide_patches`](../scripts/krylov.py#L6) · `scripts/krylov.py`, строка 6
 - [`memory`](../scripts/krylov.py#L65) · `scripts/krylov.py`, строка 65
 - [`bands`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
@@ -205,8 +215,8 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 \qquad (\sigma_0,\sigma_1,\sigma_2,\sigma_3)=(I,\sigma_z,\sigma_x,\sigma_y).
 $$
 
-- [`accumulate`](../facets/directions.hpp#L74) · `facets/directions.hpp`, строка 74
-- [`radiation`](../facets/directions.hpp#L101) · `facets/directions.hpp`, строка 101
+- [`accumulate`](../facets/directions.hpp#L76) · `facets/directions.hpp`, строка 76
+- [`radiation`](../facets/directions.hpp#L103) · `facets/directions.hpp`, строка 103
 - [`detect`](../surface/radiation.cu#L26) · `surface/radiation.cu`, строка 26
 - [`response`](../scripts/project.py#L92) · `scripts/project.py`, строка 92
 - [`evaluate_many`](../scripts/project.py#L181) · `scripts/project.py`, строка 181
@@ -245,7 +255,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
 - [`default_euler`](../scripts/bem_cli.py#L623) · `scripts/bem_cli.py`, строка 623
-- [`accumulate`](../facets/directions.hpp#L74) · `facets/directions.hpp`, строка 74
+- [`accumulate`](../facets/directions.hpp#L76) · `facets/directions.hpp`, строка 76
 
 При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
 Среднее $F_r$ одной сетки содержит $NK$ ориентаций. Для каждого угла и элемента стандартная ошибка среднего по $R$ независимым сеткам равна
@@ -261,12 +271,21 @@ $$
 вместо $F_r$. Интервал разности относится к разности средних со знаком.
 Для контроля поверхности отдельно вычисляем средний модуль изменения по телам.
 
+При $u=\cos\theta$ положим $A_r=2\pi\int_{-1}^1 F_{11,r}(u)\,du$
+и $B_r=2\pi\int_{-1}^1u F_{11,r}(u)\,du$. Тогда
+$C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
+При интегрировании по Кленшоу — Кёртису вклад $T_j(u)$
+в интеграл по $u$ равен $2/(1-j^2)$ для чётных $j$ и нулю для нечётных.
+Для $g$ вычисляем $g_{-r}=(\sum_i B_i-B_r)/(\sum_i A_i-A_r)$.
+Оценка дисперсии равна $(R-1)R^{-1}\sum_r(g_{-r}-\bar g_{-})^2$.
+
+- [`angular_integrals`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
 - [`member_seed`](../scripts/orientation.py#L7) · `scripts/orientation.py`, строка 7
-- [`paired`](../scripts/orientation.py#L140) · `scripts/orientation.py`, строка 140
+- [`paired`](../scripts/orientation.py#L188) · `scripts/orientation.py`, строка 188
 - [`ensemble_average`](../scripts/bem_cli.py#L780) · `scripts/bem_cli.py`, строка 780
 - [`test_resume_scrambled_ensemble`](../tests/test_checkpoint.py#L119) · `tests/test_checkpoint.py`, строка 119
 - [`grid`](../scripts/orientation.py#L29) · `scripts/orientation.py`, строка 29
-- [`estimate`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
+- [`estimate`](../scripts/orientation.py#L93) · `scripts/orientation.py`, строка 93
 
 Для разложения до $L$ степени полиномов усреднённой матрицы в $\cos\theta$ не превосходят $2L$.
 Сохранённые в `angular.bin` значения на узлах Чебышёва дают эти полиномы при любом угле.
@@ -277,7 +296,7 @@ $$
 - [`integrate`](../surface/angular.cpp#L307) · `surface/angular.cpp`, строка 307
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1260) · `scripts/bem_cli.py`, строка 1260
+- [`resample`](../scripts/bem_cli.py#L1272) · `scripts/bem_cli.py`, строка 1272
 
 ## Проверка точности
 
@@ -302,10 +321,10 @@ $$
 Число узлов относится к представителям орбит.
 
 - [`Residual`](../surface/residual.hpp#L73) · `surface/residual.hpp`, строка 73
-- [`residual`](../facets/solve.cpp#L294) · `facets/solve.cpp`, строка 294
-- [`incoming_device`](../facets/solve.cpp#L189) · `facets/solve.cpp`, строка 189
+- [`residual`](../facets/solve.cpp#L300) · `facets/solve.cpp`, строка 300
+- [`incoming_device`](../facets/solve.cpp#L190) · `facets/solve.cpp`, строка 190
 - [`regular_columns`](../facets/device.cu#L592) · `facets/device.cu`, строка 592
 - [`iter_results`](../scripts/ensemble.py#L120) · `scripts/ensemble.py`, строка 120
-- [`per_shape_change`](../scripts/bem_cli.py#L1329) · `scripts/bem_cli.py`, строка 1329
-- [`compare`](../scripts/bem_cli.py#L1409) · `scripts/bem_cli.py`, строка 1409
+- [`per_shape_change`](../scripts/bem_cli.py#L1341) · `scripts/bem_cli.py`, строка 1341
+- [`compare`](../scripts/bem_cli.py#L1421) · `scripts/bem_cli.py`, строка 1421
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

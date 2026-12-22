@@ -474,3 +474,40 @@ def test_gmres_window_planning():
             facets.solve(body, **opts, gmres_window_mib=mib, plan=True)
     with pytest.raises(ValueError, match="window"):
         facets.solve(body, task="fixed", gmres_window_mib=2, plan=True)
+
+
+def test_krylov_sampled_storage_is_bounded():
+    """Only frame metadata may grow with the number of phase-checked rays."""
+    body = mesh.load_mesh("prism", 3.04, aspect=1.46)
+
+    def plan(n, check):
+        return facets.solve(
+            body,
+            device="cuda",
+            density=0.58,
+            reach=2.7,
+            task="numeric-average",
+            krylov=True,
+            plan=True,
+            check=check,
+            rqmc=(8, n, 12),
+            theta=[0.0, 90.0, 180.0],
+        ).report["resources"]
+
+    small = plan(1, 64)
+    many = plan(512, 64)
+    full = plan(512, -1)
+    assert small["gmres_ray_stream"] and many["gmres_ray_stream"] and not full["gmres_ray_stream"]
+    assert small["gmres_rhs_columns"] == many["gmres_rhs_columns"] == 2
+    assert small["gpu_array_gib"] == many["gpu_array_gib"]
+    assert small["temporary_rqmc_gib"] == many["temporary_rqmc_gib"]
+    delta = many["approx_ram_gib"] - small["approx_ram_gib"]
+    assert delta * facets.GIB == pytest.approx((4096 - 8) * 96)
+    assert many["columns"] == full["columns"] == full["gmres_rhs_columns"] == 8192
+    assert full["approx_ram_gib"] > many["approx_ram_gib"]
+
+    # Repeat with an FP64 audit large enough to dominate preparation and solve.
+    from scripts.krylov import host_memory
+
+    meta = dict(points=4_000_000, gmres_maps_bytes=0, gmres_intervals=0, gmres_host_near_gib=0)
+    assert host_memory(meta, 120_000, 16, 64) == host_memory(meta, 120_000, 8192, 64)
