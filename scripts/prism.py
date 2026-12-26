@@ -27,9 +27,16 @@ PRESETS = {
 }
 
 
-def parameters(x, aspect, index, preset):
+def column_width(x, aspect, cavity_mu=0.0):
+    """Width across flats in k0 units at fixed material volume."""
+    if not 0 <= cavity_mu < 1:
+        raise ValueError("--cavity-mu must be in [0,1)")
+    return x * (8 * math.pi / (3 * math.sqrt(3) * aspect * (1 - cavity_mu / 3))) ** (1 / 3)
+
+
+def parameters(x, aspect, index, preset, cavity_mu=0.0):
     step, edge, near, margin, l_tail, m_tail = PRESETS[preset]
-    width = x * (8 * math.pi / (3 * math.sqrt(3) * aspect)) ** (1 / 3)
+    width = column_width(x, aspect, cavity_mu)
     radius = width / math.sqrt(3)
     outer = math.hypot(radius, 0.5 * width * aspect)
     if x < 60:
@@ -91,7 +98,7 @@ def build_if_needed(binary, engine):
 
 
 def make_plan(args):
-    opts = parameters(args.ka, args.aspect, args.index, args.preset)
+    opts = parameters(args.ka, args.aspect, args.index, args.preset, args.cavity_mu)
     for k in list(opts):
         if getattr(args, k) is not None:
             opts[k] = getattr(args, k)
@@ -105,11 +112,12 @@ def make_plan(args):
         threads=args.threads,
         probes=args.probes,
         cap=args.cap,
+        cavity_mu=args.cavity_mu,
         base=args.base,
     )
     cmd = [str(BINARY if args.device == "cpu" else BINARY.with_name("prism_cuda"))]
     for key, value in opts.items():
-        cmd.extend(["--" + key, str(value)])
+        cmd.extend(["--" + key.replace("_", "-"), str(value)])
     if args.host_assembly or args.check_assembly:
         if args.device != "cuda":
             raise ValueError("assembly options require --device cuda")
@@ -299,7 +307,7 @@ def solve(args, cmd, env, plan, folder):
         extra = {"theta": args.theta} if hasattr(args, "theta") else {}
         a, summary = mean(folder, threads=args.threads, batch=plan["so3_batch"], **extra)
     wall = time.perf_counter() - start
-    summary.update(wall_s=wall, solver_wall_s=setup, command=cmd)
+    summary.update(wall_s=wall, solver_wall_s=setup, command=cmd, keep_t=not args.discard_t)
     if args.residual_sites:
         residual = json.loads((folder / "residual.json").read_text())
         summary.update(residual_max=residual["max_relative"], residual_sites=residual["sites"])
@@ -350,6 +358,9 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ka", type=float, required=True, help="k0 times equal-volume radius")
     parser.add_argument("--aspect", type=float, default=ASPECT, help="height / width across flat sides")
+    parser.add_argument(
+        "--cavity-mu", type=float, default=0.0, help="two end pits, depth = mu*height/2, 0 <= mu < 1"
+    )
     parser.add_argument("--index", type=float, default=1.3116, help="real relative refractive index")
     parser.add_argument(
         "--wavelength", type=float, default=WAVE, help="wavelength in the ambient medium, microns"
@@ -471,6 +482,8 @@ def parse_args(argv=None):
         parser.error("--engine none saves T only, omit --discard-t, --reference and --batch")
     if args.batch is not None and not 1 <= args.batch <= 64:
         parser.error("--batch must be in [1,64]")
+    if not 0 <= args.cavity_mu < 1:
+        parser.error("--cavity-mu must be in [0,1)")
     if args.audit and not args.probes:
         args.probes = 8
     if args.residual_limit is not None and not (

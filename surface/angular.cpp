@@ -252,6 +252,7 @@ static std::vector<double> evaluate(Coefficients& coefficients,Layout d) {
 #else
             float* dst=matrix+words*first;
 #endif
+            #pragma omp parallel for schedule(static) if(end-first>=8)
             for(int j=first;j<end;++j)
                 coefficients.unpack(d.base+j,t[j],m[j],dst+words*(j-first));
 #ifdef PRISM_CUDA
@@ -288,11 +289,16 @@ static std::vector<double> evaluate(Coefficients& coefficients,Layout d) {
         const auto axis=beta.ptr+first;
         auto rotation=rotations.ptr;
         rotations.zero(size_t(count)*d.N*d.E*d.K);
-        parallel(count*d.E*d.K,ANGLE_LAMBDA(int i) {
-            const int k=i%d.K,t=(i/d.K)%d.E,b=(i/d.K)/d.E;
-            if(k>2*d.L || t>2*d.M) return;
-            rotate_degrees(tab,axis[b],t-d.M,k-d.L,d.L,[=](int l,double x) {
-                rotation[((b*d.N+l)*d.E+t)*d.K+k]=float(x);
+        // d^l_{-t,-k}=(-1)^(t-k) d^l_{t,k}. Each output cell has a
+        // unique writer, including the t=0 row and the central element.
+        parallel(count*(d.M+1)*d.K,ANGLE_LAMBDA(int i) {
+            const int k=i%d.K-d.L,t=(i/d.K)%(d.M+1),b=(i/d.K)/(d.M+1);
+            if(k>d.L || (!t && k<0))return;
+            const int shift=t*d.K+k;
+            rotate_degrees(tab,axis[b],t,k,d.L,[=](int l,double x) {
+                const int centre=((b*d.N+l)*d.E+d.M)*d.K+d.L;
+                rotation[centre+shift]=float(x);
+                if(shift)rotation[centre-shift]=float((t-k)&1?-x:x);
             });
         });
         illuminate(alg,d,count,azimuth.ptr,matrix,rotation,tmp.ptr,response.ptr);
@@ -304,17 +310,51 @@ static std::vector<double> evaluate(Coefficients& coefficients,Layout d) {
     return result;
 }
 
-void integrate(Coefficients& coefficients,const std::string& path,int groups) {
+Integration integrate(Coefficients& coefficients,const std::string& path,int groups) {
     if(coefficients.mask!=255) throw std::invalid_argument("angular quadrature needs all eight sectors");
-    const Layout d=coefficients.layout;
+    auto& d=coefficients.layout;
     if(!groups) groups=d.V;
     if(groups<1) throw std::invalid_argument("invalid azimuthal batch");
+    // A dense table is already allocated on the CPU or GPU that owns it.
+    // The compact CPU table has to be expanded one band at a time.
+#ifdef PRISM_CUDA
+    const bool resident=coefficients.device!=nullptr;
+    size_t free_bytes,total_bytes;
+    checked(cudaMemGetInfo(&free_bytes,&total_bytes),"available CUDA memory for orientation average");
+    constexpr size_t reserve=512ULL<<20;
+    if(free_bytes<=reserve)throw std::runtime_error("insufficient GPU memory for orientation average");
+    const size_t limit=free_bytes-reserve;
+    const size_t permanent=resident?sizeof(float)*d.coefficients():0;
+#else
+    const bool resident=!coefficients.indices();
+    const size_t limit=std::numeric_limits<size_t>::max();
+    const size_t permanent=sizeof(float)*coefficients.entries.size();
+#endif
+    const auto needed=[&](const Layout& part) {
+        return part.bytes()-(resident?sizeof(float)*part.coefficients():0);
+    };
+    // Batch size affects scratch space but never the coefficient indices.
+    while(needed(d.slice(0,1))>limit) {
+        if(d.batch<=1)throw std::runtime_error("insufficient GPU memory for orientation average");
+        --d.batch;
+    }
     std::vector<double> result(8*d.K);
     // The azimuth integrals remove all cross terms between distinct v.
     // A band of Fourier indices can therefore be contracted independently.
-    for(int start=0;start<d.V;start+=groups) {
-        auto partial=evaluate(coefficients,d.slice(start,groups));
+    Integration info;
+    for(int start=0;start<d.V;) {
+        // High azimuthal differences contain fewer (out_m,in_m) pairs.
+        // Use the saved space to amortize rotation tables across more v.
+        int width=std::min(groups,d.V-start);
+        while(width>0 && needed(d.slice(start,width))>limit) --width;
+        if(!width)throw std::runtime_error("insufficient memory for angular slice");
+        const auto part=d.slice(start,width);
+        auto partial=evaluate(coefficients,part);
         for(size_t j=0;j<result.size();++j) result[j]+=partial[j];
+        info.width=std::max(info.width,width);
+        info.peak=std::max(info.peak,permanent+needed(part));
+        ++info.passes;
+        start+=width;
     }
     std::ofstream out(path+"/angular.bin",std::ios::binary);
     out.exceptions(std::ios::failbit|std::ios::badbit);
@@ -324,5 +364,6 @@ void integrate(Coefficients& coefficients,const std::string& path,int groups) {
             if(!std::isfinite(row[i])) throw std::runtime_error("nonfinite angular result");
         out.write(reinterpret_cast<const char*>(row),sizeof(double)*(2*d.L+1));
     }
+    return info;
 }
 } // namespace prism::angular

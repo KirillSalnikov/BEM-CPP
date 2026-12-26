@@ -1,0 +1,29 @@
+{
+  "ka": 200,
+  "index": 1.3116,
+  "wavelength_um": 0.532,
+  "cavity_mu": 0.8,
+  "aspect": 1.6495721976846454,
+  "preset": "standard",
+  "ntheta": 181,
+  "rtol": 0.01,
+  "levels": [
+    [
+      240,
+      48
+    ],
+    [
+      480,
+      96
+    ]
+  ],
+  "rolls": 768,
+  "batch": 46657,
+  "threads": 16,
+  "panel_fft": true,
+  "stream_currents": true,
+  "spectral_azimuth": true,
+  "spectral_polar": true,
+  "fast_panel": true,
+  "reduced_rings": true
+}

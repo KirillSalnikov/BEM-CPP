@@ -29,6 +29,8 @@ class Result:
 
 
 def solver_binary(device, pfft=False, mlfma=False):
+    if mlfma not in (False, True, "compact"):
+        raise ValueError("invalid MLFMA mode")
     if mlfma:
         if pfft or device != "cuda":
             raise ValueError("MLFMA requires CUDA and cannot be combined with pFFT")
@@ -296,6 +298,25 @@ def angles_array(theta):
     ):
         raise ValueError("scattering angles must be a non-empty vector in [0,180]")
     return angles
+
+
+def angle_indices(reference, requested):
+    """Match every requested angle to exactly one tabulated reference row."""
+    ref = angles_array(reference)
+    angles = angles_array(requested)
+    order = np.argsort(ref)
+    grid = ref[order]
+    # The tolerance covers round-off between radians and degrees only.
+    tol = 1.0e-10
+    lo = np.searchsorted(grid, angles - tol, side="left")
+    hi = np.searchsorted(grid, angles + tol, side="right")
+    missing = np.flatnonzero(lo == hi)
+    if len(missing):
+        raise ValueError(f"reference angles missing {angles[missing[0]]:g} degrees")
+    ambiguous = np.flatnonzero(hi - lo > 1)
+    if len(ambiguous):
+        raise ValueError(f"ambiguous reference angles at {angles[ambiguous[0]]:g} degrees")
+    return order[lo]
 
 
 def estimate(
@@ -743,6 +764,7 @@ def solve(
                 window_mib=gmres_window_mib,
                 pfft=pfft,
                 ml_index=index if mlfma else None,
+                ml_compact=mlfma == "compact",
             )
         )
         resources["dense_equivalent_gib"] = resources.pop("matrix_gib")
@@ -821,6 +843,8 @@ def solve(
         report.update(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol
         )
+        if mlfma:
+            report["mlfma_mode"] = "compact" if mlfma == "compact" else "standard"
         if gmres_window_mib is not None:
             report["gmres_window_mib"] = gmres_window_mib
     if density is not None:
@@ -887,6 +911,8 @@ def solve(
                 + "\n",
                 encoding="ascii",
             )
+            if mlfma == "compact":
+                (work / "mlfma_compact").touch()
             if gmres_window_mib is not None:
                 (work / "gmres_window").write_text(f"{gmres_window_mib}\n", encoding="ascii")
         if stream_rows:
@@ -937,10 +963,16 @@ def solve(
             report.update(json.loads((work / "solver.json").read_text()))
             if mlfma and (
                 not report.get("mlfma_applications")
+                or report.get("mlfma_compact", False) != (mlfma == "compact")
                 or report["mlfma_local_pairs"] != resources["mlfma_local_pairs"]
                 or report["mlfma_bytes"] != round(resources["mlfma_gpu_gib"] * GIB)
             ):
-                raise RuntimeError("MLFMA tree does not match the plan")
+                raise RuntimeError(
+                    "MLFMA tree does not match the plan "
+                    f"(local pairs {report.get('mlfma_local_pairs')}/{resources['mlfma_local_pairs']}, "
+                    f"bytes {report.get('mlfma_bytes')}/{round(resources['mlfma_gpu_gib'] * GIB)}, "
+                    f"applications {report.get('mlfma_applications')})"
+                )
             if pfft and not report.get("pfft_applications"):
                 raise RuntimeError("rebuild facets_pfft for hybrid GMRES")
             if krylov and (

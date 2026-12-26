@@ -14,7 +14,7 @@ struct Samples {
     alignas(64) double r[6][12],q[6][12];
     void evaluate(const std::vector<Image>& images,const Site& point,int id,
                   int sx,int sz,double m) {
-        const double u=sx*point.r.x, v=point.cap ? point.r.y : sz*point.r.z;
+        const double u=sx*point.r.x, v=point.cap ? point.v : sz*point.r.z;
         const int type=point.cap ? (sz>0 ? 1 : 2) : 0;
         for(int g=0;g<6;++g) {
             const auto &image=images[type+3*g];

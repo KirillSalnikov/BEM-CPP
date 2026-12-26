@@ -5,7 +5,7 @@
 #pragma once
 namespace mfree {
 
-struct F {
+struct alignas(8) F {
     float x,y;
     __device__ F operator+(F b)const{return {x+b.x,y+b.y};}
     __device__ F operator-(F b)const{return {x-b.x,y-b.y};}
@@ -94,9 +94,10 @@ __global__ void expand_currents(Layout g,const F* y) {
 template<bool split,bool correction=false,bool local=false>
 __global__ void distant_field(Layout g,F* result,int first=0,
                               const int* offsets=nullptr,const Correction* pairs=nullptr,
-                              const int* ids=nullptr,const int* owner=nullptr) {
-    const int i=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
-    if(i>=g.nodes)return;
+                              const int* ids=nullptr,const int* owner=nullptr,const int* order=nullptr) {
+    const int target=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
+    if(target>=g.nodes)return;
+    const int i=local?order[target]:target;
     const auto t=g.sites[i];
     const auto mat=g.mat;
     const auto th=g.source[i],tl=g.source[i+g.nodes];
@@ -280,6 +281,7 @@ __global__ void unpack_fft(Layout g,const F* fields,F* out) {
 struct Operator {
 #ifdef PRISM_MLFMA
     std::unique_ptr<wave::Solver> ml_solver;
+    bool compact=false;
 #endif
 #ifdef PRISM_PFFT
     std::unique_ptr<DeviceFFT> fft;
@@ -339,7 +341,8 @@ struct Operator {
             }
         }
 #ifdef PRISM_MLFMA
-        ml::Tree tree(g,near);
+        compact=opts.compact_waves;
+        ml::Tree tree(g,near,compact);
 #endif
         // Once the intervals are known, build bands from the same byte
         // counts as the external planner. Keeping whole targets in one
@@ -368,7 +371,22 @@ struct Operator {
         const size_t metadata=size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range);
         const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+size_t(np)*8*sizeof(float4);
         const size_t scratch=std::max(arnoldi,(size_t(256)<<20)+maps);
-        const size_t fixed=metadata+scratch;
+        size_t available,total;
+        checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
+        // Account for the angular tree BEFORE choosing the resident prefix.
+        // Otherwise a host window can fill the budget and crowd out MLFMA.
+#ifdef PRISM_MLFMA
+        constexpr size_t reserve=128ULL<<20;
+        const size_t cap=std::min(opts.budget,available>reserve?available-reserve:0);
+        if(cap<=metadata+scratch)throw std::runtime_error("insufficient memory for MLFMA");
+        ml_solver=std::make_unique<wave::Solver>(g,tree,cap-metadata-scratch);
+        stats.ml_levels=int(tree.levels.size());
+        stats.ml_bytes=ml_solver->bytes;
+        stats.ml_direct=tree.direct;
+        std::cerr<<"MLFMA "<<stats.ml_levels<<" levels, "<<stats.ml_bytes
+                 <<" bytes, "<<tree.direct<<" local pairs\n";
+#endif
+        const size_t fixed=metadata+scratch+stats.ml_bytes;
         size_t limit=used;
         if(opts.window && fixed+stats.storage>opts.budget) {
             limit=opts.budget>fixed+opts.window?(opts.budget-fixed-opts.window)/unit:0;
@@ -388,9 +406,7 @@ struct Operator {
             ++stats.windows;
         }
         stats.host=stats.storage-resident*unit;
-        tables=metadata+resident*unit+stats.window;
-        size_t available,total;
-        checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
+        tables=metadata+resident*unit+stats.window+stats.ml_bytes;
         const size_t need=tables+scratch;
         std::cerr<<"packed "<<stats.near<<" corrected pairs, "<<stats.storage<<" bytes, "
                  <<stats.host<<" on host, "<<need<<" total required on GPU\n";
@@ -460,18 +476,6 @@ struct Operator {
         stats.peak+=stats.fft_bytes;
         tables+=stats.fft_bytes;
 #endif
-#ifdef PRISM_MLFMA
-        const size_t cap=std::min<size_t>(opts.budget,available-(128ULL<<20));
-        if(cap<=stats.peak)throw std::runtime_error("insufficient memory for MLFMA");
-        ml_solver=std::make_unique<wave::Solver>(g,tree,cap-stats.peak);
-        stats.ml_levels=int(tree.levels.size());
-        stats.ml_bytes=ml_solver->bytes;
-        stats.ml_direct=tree.direct;
-        stats.peak+=stats.ml_bytes;
-        tables+=stats.ml_bytes;
-        std::cerr<<"MLFMA "<<stats.ml_levels<<" levels, "<<stats.ml_bytes
-                 <<" bytes, "<<tree.direct<<" local pairs\n";
-#endif
         stats.assembly=seconds()-tic;
         info.prepare=stats.assembly-info.integrate;
         double bound2=0.;
@@ -486,13 +490,72 @@ struct Operator {
         const int n=view.nodes;
         // Bound each launch on display GPUs. Every stripe owns all
         // source contributions for its targets, with no cross-launch sum.
-        const int tile=std::max(4,int(std::min<size_t>(n+3,(size_t(1)<<32)/n)) & ~3);
+        constexpr int warps=8;
+        const int tile=std::max(warps,int(std::min<size_t>(n+warps-1,(size_t(1)<<32)/n)) & ~(warps-1));
         for(int first=0;first<n;first+=tile) {
-            const int blocks=(std::min(n-first,tile)+3)/4;
-            if(fast)distant_field<true><<<blocks,dim3(32,4)>>>(view,b,first);
-            else distant_field<false><<<blocks,dim3(32,4)>>>(view,b,first);
+            const int blocks=(std::min(n-first,tile)+warps-1)/warps;
+            if(fast)distant_field<true><<<blocks,dim3(32,warps)>>>(view,b,first);
+            else distant_field<false><<<blocks,dim3(32,warps)>>>(view,b,first);
         }
     }
+#ifdef PRISM_MLFMA
+    void wave_field(F* b) {
+        const int n=view.nodes;
+        auto& ml=*ml_solver;
+        auto owner=ml.layers[0][0]->owner.ptr;
+        auto order=ml.layers[0][0]->a.ids;
+        const dim3 threads(32,4);
+        if(fast)distant_field<true,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner,order);
+        else distant_field<false,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner,order);
+        ml.apply(view,b);
+    }
+
+    // On entry b holds the first wave product. A compulsory direct audit also
+    // warms both paths before timing. Neither transfer nor the common singular
+    // quadrature is part of the comparison. Leave the selected product in b.
+    void check_wave_field(F* b) {
+        std::vector<C> trial(size_t(8)*view.nodes),ref(trial.size());
+        const size_t bytes=trial.size()*sizeof(C);
+        checked(cudaMemcpy(trial.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA audit");
+        direct_field(b);
+        checked(cudaMemcpy(ref.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA reference");
+        double err=0.,scale=0.;
+        for(size_t j=0;j<trial.size();j++){
+            err+=std::norm(Z(trial[j])-Z(ref[j]));
+            scale+=std::norm(Z(ref[j]));
+        }
+        stats.ml_gap=std::sqrt(err/std::max(scale,1.e-300));
+        if(!std::isfinite(stats.ml_gap))throw std::runtime_error("nonfinite MLFMA audit");
+        stats.ml_rejected=compact && stats.ml_gap>1.e-4;
+        if(compact && !stats.ml_rejected) {
+            double wave[3],direct[3];
+            for(int i=0;i<3;i++) {
+                const double t=seconds();
+                wave_field(b);
+                checked(cudaDeviceSynchronize(),"time wave product");
+                const double mid=seconds();
+                direct_field(b);
+                checked(cudaDeviceSynchronize(),"time direct product");
+                wave[i]=mid-t;direct[i]=seconds()-mid;
+                stats.probe_pairs=i+1;
+                // Avoid spending several expensive direct products in a
+                // regime with a decisive win already on the warm measurements.
+                if(!i && direct[0]>.05 && wave[0]<.65*direct[0])break;
+            }
+            std::sort(wave,wave+stats.probe_pairs);
+            std::sort(direct,direct+stats.probe_pairs);
+            stats.ml_probe=wave[stats.probe_pairs/2];
+            stats.direct_probe=direct[stats.probe_pairs/2];
+            stats.ml_slower=stats.ml_probe>=.98*stats.direct_probe;
+            std::cerr<<"MLFMA probe "<<stats.ml_probe<<" s, direct "<<stats.direct_probe
+                     <<" s ("<<stats.probe_pairs<<" warm pairs)\n";
+        }
+        if(!stats.ml_rejected && !stats.ml_slower)
+            checked(cudaMemcpy(b,trial.data(),bytes,cudaMemcpyHostToDevice),"restore MLFMA");
+        std::cerr<<"MLFMA first relative difference "<<stats.ml_gap
+                 <<(stats.ml_rejected?", accuracy fallback":stats.ml_slower?", time fallback":"")<<"\n";
+    }
+#endif
     void apply(const float2* x,float2* y,bool exact=false) {
         const double tic=seconds();
         const int n=view.nodes;
@@ -501,31 +564,10 @@ struct Operator {
         auto b=reinterpret_cast<F*>(y);
         expand_currents<<<(n+127)/128,128>>>(view,a);
 #ifdef PRISM_MLFMA
-        if(!exact){
-            auto& ml=*ml_solver;
-            auto owner=ml.layers[0][0]->owner.ptr;
-            const dim3 threads(32,4);
-            if(fast)distant_field<true,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner);
-            else distant_field<false,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner);
-            ml.apply(view,b);
-            if(!stats.ml_applications && std::getenv("BEM_MLFMA_AUDIT")){
-                // Compare the smooth operator before adding the shared singular
-                // quadrature. Restore the unmodified accelerated product.
-                std::vector<C> trial(8*n),ref(8*n);
-                const size_t bytes=trial.size()*sizeof(C);
-                checked(cudaMemcpy(trial.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA audit");
-                direct_field(b);
-                checked(cudaMemcpy(ref.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA reference");
-                checked(cudaMemcpy(b,trial.data(),bytes,cudaMemcpyHostToDevice),"restore MLFMA");
-                double err=0.,scale=0.;
-                for(size_t j=0;j<trial.size();j++){
-                    err+=std::norm(Z(trial[j])-Z(ref[j]));
-                    scale+=std::norm(Z(ref[j]));
-                }
-                stats.ml_gap=std::sqrt(err/std::max(scale,1.e-300));
-                if(!std::isfinite(stats.ml_gap))throw std::runtime_error("nonfinite MLFMA audit");
-                std::cerr<<"MLFMA first relative difference "<<stats.ml_gap<<"\n";
-            }
+        if(!exact && !stats.ml_rejected && !stats.ml_slower) {
+            wave_field(b);
+            if(!stats.ml_applications && (compact || std::getenv("BEM_MLFMA_AUDIT")))
+                check_wave_field(b);
             ++stats.ml_applications;
         } else
 #endif

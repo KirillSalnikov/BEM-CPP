@@ -16,6 +16,15 @@ def test_forced_source_is_local_across_parent_boundary():
     assert after["mlfma_local_pairs"] == before["mlfma_local_pairs"] + 2
 
 
+def test_nodes_on_box_faces_are_stable():
+    xyz = np.array([[0., -16., 32.], [-1.e-13, -16. - 2.e-13, 32. - 1.e-13],
+                    [-1.e-7, -16. - 1.e-7, 32. - 1.e-7]])
+    original = xyz.copy()
+    tree = Tree(xyz)
+    np.testing.assert_array_equal(tree.cells[tree.owner], [[0, -1, 2], [0, -1, 2], [-1, -2, 1]])
+    np.testing.assert_array_equal(xyz, original)
+
+
 def test_local_cardinality():
     xyz = np.random.default_rng(42).uniform(-200, 200, (300, 3))
     plan = Tree(xyz).plan(1.465)
@@ -52,3 +61,35 @@ def test_checkpoint_uses_selected_solver(monkeypatch):
     files = json.loads(checkpoint.manifest(args, [], "test"))["programs"]
     assert "build/facets_mlfma" in files and "build/facets_cuda" not in files
     assert "scripts/mlfma.py" in files
+
+
+def test_compact_angular_grid_and_window_reserve():
+    """Memory for the plane waves cannot be reused by an incoming near band."""
+    body = mesh.load_mesh("prism", 29)
+    kw = dict(plan=True, device="cuda", density=0.36, task="fixed", max_patch_edge=28, krylov=True)
+    full = facets.solve(body, mlfma=True, **kw).report["resources"]
+    result = facets.solve(body, mlfma="compact", **kw).report
+    small = result["resources"]
+    assert result["mlfma_mode"] == "compact"
+    assert small["gmres_near_pairs"] == full["gmres_near_pairs"]
+    assert small["mlfma_local_pairs"] < full["mlfma_local_pairs"]
+    assert small["mlfma_gpu_gib"] < full["mlfma_gpu_gib"]
+    assert small["mlfma_min_distance_squared"] == 5
+    assert small["mlfma_interpolation_taps"] == 10
+    budget = small["gmres_fixed_gib"] + 3 / 1024
+    r = facets.solve(body, mlfma="compact", gmres_window_mib=1, gpu_arrays_gib=budget, **kw)
+    mem = r.report["resources"]
+    assert mem["gpu_array_gib"] <= budget and mem["gmres_windows"] > 1
+    assert mem["gmres_host_near_gib"] > 0
+    assert mem["gmres_resident_gib"] + mem["gmres_host_near_gib"] == mem["gmres_near_gib"]
+    assert 0 < mem["gmres_window_gib"] <= 1 / 1024
+    with pytest.raises(ValueError):
+        facets.solver_binary("cuda", mlfma="typo")
+
+
+def test_compact_preserves_all_forced_pairs():
+    pts = np.array([[0., 0., 0.], [32., 16., 0.], [145., 0., 0.]])
+    tree = Tree(pts)
+    assert tree.plan(1.31, compact=True)["mlfma_local_pairs"] == 3
+    tree.panel(0, 1, np.array([1, 2]))
+    assert tree.plan(1.31, compact=True)["mlfma_local_pairs"] == 5

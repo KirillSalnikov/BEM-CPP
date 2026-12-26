@@ -76,7 +76,7 @@ def surface_bricks(xyz, dims):
     return int(np.count_nonzero(directory)), int(np.prod(shape))
 
 
-def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, window_mib=None, pfft=False, ml_index=None):
+def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
     from scipy.spatial import cKDTree
@@ -150,16 +150,17 @@ def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, windo
         for rule in rules
     )
     fixed = tables + max(basis, (256 << 20) + maps)
+    # The tree owns memory for the whole GMRES solve, including streamed bands.
+    extra = {}
+    if ml_index is not None:
+        extra = waves.plan(ml_index, compact=ml_compact)
+        fixed += round(extra["mlfma_gpu_gib"] * 2**30)
     resident, stage, windows = packed, 0, 0
     if by_target is not None:
         by_target *= 32
         if int(by_target.sum()) != packed:
             raise ArithmeticError("inconsistent GMRES row lengths")
         resident, stage, windows = bands(by_target, int(budget * 2**30) - fixed, window_mib << 20)
-    extra = {}
-    if ml_index is not None:
-        extra = waves.plan(ml_index)
-        fixed += round(extra["mlfma_gpu_gib"] * 2**30)
     if pfft:
 
         def smooth(k):

@@ -74,6 +74,10 @@ struct Job {
                 ||bits!=32||order||degree!=3||(check>=0 && check<16)
                 ||!std::filesystem::exists(dir+"/gpu_weights")||std::filesystem::exists(dir+"/verify_gpu"))
                 throw std::invalid_argument("invalid matrix-free GMRES configuration");
+            gmres.compact_waves=std::filesystem::exists(dir+"/mlfma_compact");
+#ifndef PRISM_MLFMA
+            if(gmres.compact_waves)throw std::invalid_argument("compact waves require the MLFMA binary");
+#endif
             gmres.parent.resize(faces);
             for(int j=0;j<faces;++j)
                 if(!(input>>gmres.parent[j]) || gmres.parent[j]<0 ||
@@ -603,7 +607,15 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     if(job.krylov) {
 #ifdef PRISM_MLFMA
         field("mlfma_applications",iterative.ml_applications);
+        field("mlfma_compact",job.gmres.compact_waves?"true":"false");
+        field("mlfma_audit_rejected",iterative.ml_rejected?"true":"false");
         if(iterative.ml_gap>=0.)field("mlfma_first_gap",iterative.ml_gap);
+        if(iterative.probe_pairs) {
+            field("mlfma_timing_rejected",iterative.ml_slower?"true":"false");
+            field("mlfma_probe_pairs",iterative.probe_pairs);
+            field("mlfma_probe_s",iterative.ml_probe);
+            field("direct_probe_s",iterative.direct_probe);
+        }
         field("mlfma_levels",iterative.ml_levels);
         field("mlfma_local_pairs",iterative.ml_direct);
         field("mlfma_bytes",iterative.ml_bytes);

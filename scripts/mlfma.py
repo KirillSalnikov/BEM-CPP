@@ -9,7 +9,12 @@ from scipy.spatial import cKDTree
 class Tree:
     def __init__(self, xyz):
         self.xyz = xyz
-        self.cells, owner = np.unique(np.floor(xyz / 16).astype(np.int64), axis=0, return_inverse=True)
+        # The C++ and SciPy quadratures round symmetric nodes independently.
+        # Snap the box index only. Physical positions and phases are unchanged.
+        scaled = xyz / 16
+        face = np.rint(scaled)
+        scaled = np.where(np.abs(scaled - face) <= 1e-11, face, scaled)
+        self.cells, owner = np.unique(np.floor(scaled).astype(np.int64), axis=0, return_inverse=True)
         self.owner = owner.ravel()
         self.forced = set()
 
@@ -18,13 +23,14 @@ class Tree:
         dst = np.union1d(src, self.owner[targets])
         self.forced.update((int(i), int(j)) for i in dst for j in src)
 
-    def plan(self, index):
+    def plan(self, index, *, compact=False):
+        guard, taps, margin, extra = (5, 10, 2.6, 0) if compact else (8, 16, 3.4, 3)
         cells, owner, forced = self.cells, self.owner, self.forced
         levels = []
         while True:
             if len(cells) > 65535:
                 raise MemoryError("MLFMA exceeds kernel limits")
-            near = cKDTree(cells).query_ball_tree(cKDTree(cells), math.sqrt(7.5))
+            near = cKDTree(cells).query_ball_tree(cKDTree(cells), math.sqrt(guard - 0.5))
             near = [set(row) for row in near]
             for i, j in forced:
                 near[i].add(j)
@@ -67,7 +73,7 @@ class Tree:
             size = 0
             for h, ((cells, owner, _), row) in enumerate(zip(levels, data)):
                 x = math.sqrt(3) * (16 << h) * k
-                n = math.ceil(x + 3.4 * x ** (1 / 3) + 2) + 3
+                n = math.ceil(x + margin * x ** (1 / 3) + 2) + extra
                 if n > 1024:
                     raise MemoryError("MLFMA angular grid limit")
                 row["polar"].append(n)
@@ -79,14 +85,16 @@ class Tree:
                     low = data[h - 1]["polar"][-1]
                     intermediate = max(intermediate, 8 * len(owner) * low * n)
                     # Longitude taps and their transpose are padded by row.
-                    # A span of 16 low-grid intervals covers at most
-                    # ceil(16*n/low) equispaced high-grid longitudes.
-                    width = (16 * n + low - 1) // low
-                    tables += 4 * (3 * (low + n) + 2) + 8 * (64 * n + 2 * low * width)
+                    # The widest transposed row covers ceil(taps*n/low) samples.
+                    width = (taps * n + low - 1) // low
+                    tables += 4 * (3 * (low + n) + 2) + 8 * (4 * taps * n + 2 * low * width)
             workspace = max(workspace, size)
         size = tables + 8 * (2 * workspace + intermediate)
         return dict(
             mlfma_tree=data,
+            mlfma_compact=bool(compact),
+            mlfma_interpolation_taps=taps,
+            mlfma_min_distance_squared=guard,
             mlfma_local_pairs=direct,
             mlfma_gpu_gib=size / 2**30,
             mlfma_host_gib=(tables + 256 * len(self.owner)) / 2**30,

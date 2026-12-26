@@ -68,10 +68,10 @@ check-gpu: cpu cuda $(BUILD)/check_product_cuda $(BUILD)/check_tensor_cuda
 
 $(BUILD)/angular.o: surface/angular.cpp surface/angular.hpp surface/waves.hpp surface/geometry.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -c $< -o $@
-$(BUILD)/attribution: surface/attribution.cpp surface/angular.hpp surface/waves.hpp surface/geometry.hpp | $(BUILD)
+$(BUILD)/attribution: surface/attribution.cpp surface/column_tag.hpp surface/angular.hpp surface/waves.hpp surface/geometry.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< $(BLAS) -o $@
 $(BUILD)/angular_cuda.o: surface/angular.cpp $(wildcard surface/*.hpp) | $(BUILD)
-	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA --extended-lambda -x cu -c $< -o $@
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA --extended-lambda -Xcompiler=-fopenmp -x cu -c $< -o $@
 $(BUILD)/post: surface/post.cpp $(BUILD)/angular.o $(wildcard surface/*.hpp) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< $(BUILD)/angular.o $(BLAS) -o $@
 $(BUILD)/post_cuda: surface/post.cpp $(BUILD)/angular_cuda.o $(BUILD)/packing.o $(wildcard surface/*.hpp) | $(BUILD)
@@ -88,8 +88,12 @@ $(BUILD)/fixed: surface/fixed.cpp facets/directions.hpp $(wildcard surface/*.hpp
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< $(BLAS) -o $@
 $(BUILD)/radiation.o: surface/radiation.cu facets/directions.hpp $(wildcard surface/*.hpp) | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -Xcompiler=-fopenmp -c $< -o $@
-$(BUILD)/fixed_cuda: surface/fixed.cpp facets/directions.hpp $(wildcard surface/*.hpp) $(BUILD)/assembly.o $(BUILD)/product.o $(BUILD)/radiation.o | $(BUILD)
-	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/assembly.o $(BUILD)/product.o $(BUILD)/radiation.o $(BLAS) $(CUDA_LIBS) -o $@
+$(BUILD)/panel_radiation.o: surface/panel_radiation.cu facets/directions.hpp $(wildcard surface/*.hpp) | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -Xcompiler=-fopenmp -c $< -o $@
+$(BUILD)/stream_traces.o: surface/stream_traces.cu $(wildcard surface/*.hpp) | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -Xcompiler=-fopenmp -c $< -o $@
+$(BUILD)/fixed_cuda: surface/fixed.cpp facets/directions.hpp $(wildcard surface/*.hpp) $(BUILD)/assembly.o $(BUILD)/product.o $(BUILD)/quarters.o $(BUILD)/radiation.o $(BUILD)/panel_radiation.o $(BUILD)/stream_traces.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA $(CUDA_CPPFLAGS) $< $(BUILD)/assembly.o $(BUILD)/product.o $(BUILD)/quarters.o $(BUILD)/radiation.o $(BUILD)/panel_radiation.o $(BUILD)/stream_traces.o $(BLAS) $(CUDA_LIBS) -lcufft -o $@
 
 # Unified v2 builds. CUDA adds a GPU factorization and projection backend.
 .PHONY: cpu

@@ -25,7 +25,7 @@ struct Plan {
         const V x=image->pos;
         const double outside=std::max(0.,std::abs(x.x)-p.length/2);
         vertical=split(p.v,p.mid-p.half,p.half,x.y,std::hypot(outside,x.z),
-                       k*(p.cap?2/sqrt3:1.),margin,true);
+                       k*p.vertical_scale(),margin,true);
         for(const auto& part:vertical) count+=part.n;
     }
     void expand(const Patch& p,double m,int margin,int id) {

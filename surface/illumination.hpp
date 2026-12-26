@@ -60,7 +60,7 @@ struct WaveInput {
             #pragma omp for schedule(static)
             for(int i=0;i<mesh.n;++i) {
                 const auto& p=mesh.points[i];
-                h.prepare(p.r,frame(p.cap),true);
+                h.prepare(p.r,p.axes,true);
                 store(i,h,p.weight);
             }
         }

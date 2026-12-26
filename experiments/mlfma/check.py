@@ -29,11 +29,15 @@ def check(ka, aspect, task, loss, depth):
     )
     if task == "numeric-average":
         options.update(rqmc=(4, 1, 8), seed=132)
-    results = []
-    for mode in (False, True):
+    with facets.Session(device="cuda", threads=4) as session:
+        ref = session.solve(shape, **options)
+    for mode in (True, "compact"):
         with facets.Session(device="cuda", threads=4, mlfma=mode) as session:
-            results.append(session.solve(shape, **options))
-    ref, new = results
+            new = session.solve(shape, **options)
+        verify(ref, new, depth, task, mode)
+
+
+def verify(ref, new, depth, task, mode):
     r = new.report
     assert r["mlfma_levels"] == depth
     assert 0 < r["mlfma_applications"] <= r["gmres_iterations"]
@@ -46,8 +50,17 @@ def check(ka, aspect, task, loss, depth):
         delta = np.linalg.norm(new.jones - ref.jones) / np.linalg.norm(ref.jones)
     else:
         key = "replica_means_um2_per_sr"
+        np.testing.assert_array_equal(
+            new.orientation["incident_frames_deg"], ref.orientation["incident_frames_deg"]
+        )
         delta = np.max(abs(new.orientation[key] - ref.orientation[key]) / ref.orientation[key][:, :, :1, :1])
-    print(task, depth, "operator", r["mlfma_first_gap"], "observable", delta, "residual", r["gmres_residual"])
+    print(task, depth, mode, "operator", r["mlfma_first_gap"], "observable", delta,
+          "residual", r["gmres_residual"], "seconds", r["wall_s"])
+    if mode == "compact":
+        assert r["mlfma_compact"] and not r["mlfma_audit_rejected"]
+        assert r["mlfma_probe_pairs"] in (1, 3)
+        if r["mlfma_timing_rejected"]:
+            assert r["mlfma_applications"] == 1
     assert r["mlfma_first_gap"] < 1e-4 and delta < 2e-4
 
 

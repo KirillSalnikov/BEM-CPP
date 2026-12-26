@@ -1,6 +1,7 @@
 #pragma once
 #include "../surface/solver.hpp"
 #include <sstream>
+#include <functional>
 
 namespace prism::directions {
 struct Incidence {
@@ -11,7 +12,7 @@ struct Grid {
     std::vector<Incidence> rays;
     std::vector<double> angles;
     std::vector<double> rolls;
-    bool members=false, explicit_beams=false;
+    bool members=false, explicit_beams=false, nested_rolls=false;
     int replicas=1;
     size_t bins() const { return size_t(replicas)*angles.size(); }
     size_t bin(int ray,int angle) const {
@@ -30,7 +31,15 @@ struct Grid {
         if(!sizes.eof()) {
             // Optional fourth field identifies an explicit list of incident
             // frames. Only such lists may request all complex amplitudes.
-            if(sizes.peek()=='r') {
+            if(sizes.peek()=='n') {
+                // One roll average per incident direction. The CUDA path
+                // also stores half and quarter grids from the same fields.
+                std::string kind;
+                if(!(sizes>>kind) || kind!="nested" || ng%4)
+                    throw std::invalid_argument("nested grid needs a multiple of four rolls");
+                replicas=n;
+                nested_rolls=true;
+            } else if(sizes.peek()=='r') {
                 std::string kind;
                 if(!(sizes>>kind>>replicas) || kind!="rqmc" || replicas<4 || replicas>n || n%replicas)
                     throw std::invalid_argument("invalid randomized quadrature batches");
@@ -68,6 +77,9 @@ using Jones=std::array<Z,4>;
 using Mueller=std::array<double,16>;
 struct Position { V r,a,b;double area; };
 #ifdef PRISM_CUDA
+using LoadCurrent=std::function<void(int,void*)>;
+void panel_radiation(const Grid&,const std::vector<Position>&,const void* input,
+                     double wave,const std::string& directory,LoadCurrent load={},bool fast=false);
 void device_radiation(const Grid&,const std::vector<Position>&,const void* input,bool input32,
                       bool mixed,double wave,const std::string& directory);
 size_t device_radiation_ray(const Grid&,const std::vector<Position>&,const void* input,

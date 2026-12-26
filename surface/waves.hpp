@@ -110,7 +110,7 @@ void illuminations(const Mesh& mesh,const Basis& basis,const std::vector<int>& i
         #pragma omp for schedule(static)
         for(int i=0;i<mesh.n;++i) {
             const auto &site=mesh.points[i];
-            h.prepare(site.r,frame(site.cap));
+            h.prepare(site.r,site.axes);
             const double scale=-(mirror ? 24 : 12)*site.weight/(4*pi);
             for(int j=0;j<int(ids.size());++j) {
                 const auto &mode=basis.waves[ids[j]];

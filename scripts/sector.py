@@ -13,14 +13,14 @@ import time
 import tempfile
 
 import numpy as np
-from .blocks import block_error, load
+from .blocks import block_cavity, block_error, load
 from .cases import ASPECT
 
 
 def selected(left, right, levels=(1, 10, 30, 60, 80, 90, 100, 110, 115)):
     """Rows for each requested degree, and the most discrepant row per degree."""
     u, ell, mm, a = load(left)
-    v, _, _, b = load(right)
+    v, _, _, b = load(right, expected_mu=block_cavity(left))
     if u != v:
         raise ValueError(f"{u} != {v}")
     n = min(len(a), len(b))

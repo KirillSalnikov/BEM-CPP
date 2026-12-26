@@ -13,6 +13,7 @@ __device__ F shift(float4 s,float3 r,F k){
     float a=s.x*r.x+s.y*r.y+s.z*r.z;
     F z;
     __sincosf(a*k.x,&z.y,&z.x);
+    if(k.y==0.f)return z;
     return z*__expf(-a*k.y);
 }
 // e_theta=(cos(theta) cos(phi),cos(theta) sin(phi),-sin(theta))
@@ -27,21 +28,40 @@ struct Frame2 {
     __device__ F phi(const F* f)const {return f[1]*x-f[0]*y;}
 };
 __global__ void emit(Layout g,Grid a,F* out){
+    // A block handles 128 directions of the same leaf. Gather each
+    // noncontiguous source once, then broadcast it to all directions.
+    // The last partial block must also participate in both barriers.
+    constexpr int batch=64;
+    __shared__ float4 tile[7][batch];
     int q=blockIdx.x*blockDim.x+threadIdx.x,b=blockIdx.y;
-    if(q>=a.d)return;
-    auto s=a.dir[q];
+    auto s=a.dir[min(q,a.d-1)];
     Frame2 frame(s);
     F field[2][6]={};
-    for(int j=a.start[b];j<a.start[b+1];j++){
-        int i=a.ids[j];
-        F w=shift(s,a.dr[i],a.k*(-1.f))*g.sites[i].area;
+    const int end=a.start[b+1];
+    for(int first=a.start[b];first<end;first+=batch){
+        const int size=min(batch,end-first),lane=threadIdx.x;
+        __syncthreads();
+        if(lane<size){
+            int i=a.ids[first+lane];
+            const auto v=a.dr[i];
+            tile[0][lane]=make_float4(v.x,v.y,v.z,g.sites[i].area);
 #pragma unroll
-        for(int p=0;p<6;p++){
-            auto z=g.source[(p+2)*g.nodes+i];
-            field[0][p]=field[0][p]+F{z.x,z.y}*w;
-            field[1][p]=field[1][p]+F{z.z,z.w}*w;
+            for(int p=0;p<6;p++)tile[1+p][lane]=g.source[(p+2)*g.nodes+i];
+        }
+        __syncthreads();
+#pragma unroll 2
+        for(int j=0;j<size;j++){
+            const auto r=tile[0][j];
+            const F w=shift(s,make_float3(r.x,r.y,r.z),a.k*(-1.f))*r.w;
+#pragma unroll
+            for(int p=0;p<6;p++){
+                auto z=tile[1+p][j];
+                field[0][p]=field[0][p]+F{z.x,z.y}*w;
+                field[1][p]=field[1][p]+F{z.z,z.w}*w;
+            }
         }
     }
+    if(q>=a.d)return;
 #pragma unroll
     for(int h=0;h<2;h++){
         F *f=field[h];
@@ -52,10 +72,14 @@ __global__ void emit(Layout g,Grid a,F* out){
     }
 }
 __global__ void receive(Layout g,Grid a,const F* in,const int *owner,F* out,float sign){
-    int i=blockIdx.x*4+threadIdx.y,lane=threadIdx.x;
-    if(i>=g.nodes)return;
+    int j=blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
+    if(j>=g.nodes)return;
+    // Adjacent warps now read the same leaf spectrum. Write back in
+    // physical order and retain the original per-node summation order.
+    int i=a.ids[j];
     int b=owner[i];
     Currents field{};
+#pragma unroll 2
     for(int q=lane;q<a.d;q+=32){
         auto s=a.dir[q];
         F w=shift(s,a.dr[i],a.k)*sign;
@@ -95,14 +119,21 @@ __global__ void synthesize(Grid a,int degree,const double3* R,const double2* coe
     }
     table[t*a.d+j]={float(u*s.w),float(v*s.w)};
 }
-__global__ void translate(Grid a,const int* start,const Link* pairs,const F* table,const F* up,F* down){
-    // Process neighboring boxes for one tile of directions together so
-    // overlapping interaction lists can share source amplitudes in L2.
-    int j=(blockIdx.x/a.boxes)*blockDim.x+threadIdx.x,b=blockIdx.x%a.boxes;
-    if(j>=a.d)return;
+// The launch bound keeps the maximum 32 warps legal on builds with a
+// different CUDA compiler or register allocation than the tuned SM 86.
+__global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const Link* __restrict__ pairs,
+                          const F* __restrict__ table,const F* __restrict__ up,F* __restrict__ down){
+    // One warp processes a box. Neighboring warps reuse the same 32
+    // angular samples of common sources and translations in L1/L2.
+    // Each lane still traverses its interaction list in the original order.
+    int j=(blockIdx.z*gridDim.y+blockIdx.y)*32+threadIdx.x;
+    int b=blockIdx.x*blockDim.y+threadIdx.y;
+    if(b>=a.boxes || j>=a.d)return;
     int w=2*a.n,y=j/w,x=j%w;
     F z[4]={};
-    for(int i=start[b];i<start[b+1];i++){
+    const int last=start[b+1];
+#pragma unroll 3
+    for(int i=start[b];i<last;i++){
         auto e=pairs[i];
         int u=(e.flip&1)?a.n-x:x;
         if(e.flip&2)u=-u;
@@ -224,8 +255,9 @@ struct Level {
     dim3 grid()const{return dim3((a.d+127)/128,a.boxes);}
     Level(Memory& mem,const Products& g,const Tree& tree,int h,Z k,int low){
         auto& l=tree.levels[h];
-        const int degree=order(l.edge,k.real());
-        int n=degree+3;
+        const int degree=order(l.edge,k.real(),tree.compact);
+        const int taps=tree.compact?10:16;
+        int n=degree+(tree.compact?0:3);
         if(l.keys.size()>65535 || l.shift.size()>65535 || n>1024)
             throw std::runtime_error("MLFMA exceeds kernel limits");
         int d=2*n*n;
@@ -245,8 +277,8 @@ struct Level {
         }
         mem.put(dr,offsets);
         if(h){
-            phi.both(mem,phiT,interpolation(low,n,false),2*low,true);
-            theta.both(mem,thetaT,interpolation(low,n,true),low);
+            phi.both(mem,phiT,interpolation(low,n,false,taps),2*low,true);
+            theta.both(mem,thetaT,interpolation(low,n,true,taps),low);
         }
         std::vector<float4> gridpoints;
         auto& rule=gauss(n);
@@ -325,7 +357,13 @@ struct Solver {
                         l.phi.view(),up.ptr+c.off,temp.ptr);
                     ascend<<<l.grid(),128>>>(a,c.a.n,l.theta.view(),temp.ptr,up.ptr+l.off);
                 }
-                translate<<<((a.d+127)/128)*a.boxes,128>>>(a,l.links.ptr,l.pairs.ptr,l.table.ptr,up.ptr+l.off,down.ptr+l.off);
+                // At n=1024, 2*n*n directions need 65536 warps, one more
+                // than the CUDA limit along y. Split this case across z.
+                const int tiles=(a.d+31)/32,planes=tiles>65535?2:1;
+                const int boxes=std::min(32,a.boxes);
+                const dim3 blocks((a.boxes+boxes-1)/boxes,(tiles+planes-1)/planes,planes);
+                translate<<<blocks,dim3(32,boxes)>>>(a,l.links.ptr,l.pairs.ptr,l.table.ptr,
+                                                   up.ptr+l.off,down.ptr+l.off);
             }
             for(int h=int(ls.size())-1;h>0;h--){
                 auto& l=*ls[h];auto& c=*ls[h-1];

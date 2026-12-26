@@ -177,7 +177,7 @@ struct PanelWeights {
         const double lower=panel.mid-panel.half, height=2*panel.half;
         const double outside=std::max(0.,std::abs(x.x)-panel.length/2);
         const auto outer=split(panel.v,lower,panel.half,x.y,std::hypot(outside,x.z),
-                               k*(panel.cap ? 2/sqrt3 : 1.),margin,true);
+                               k*panel.vertical_scale(),margin,true);
         const int stride_all=nu*nf;
         std::vector<double> matrix(nv*stride_all,0.);
         std::vector<double> ly(nv),lx(nu),weight(stride_all);
@@ -253,9 +253,10 @@ struct Image {
     V pos;
     PanelWeights weights;
     Image(const Site& target,const Patch& p,int rot,int sign) :
-        rot(rot),side(sign),kind(p.cap),basis(frame(p.cap,rot)),
-        axes(frame(target.cap),basis),pos(basis.local(target.r)) {
-        pos.z-=sign*p.normal;
+        rot(rot),side(sign),kind(p.cap),basis(p.source_frame(rot,sign)),
+        axes(target.axes,basis),pos(basis.local(p.cap ? target.r-ez*(sign*p.normal) : target.r)) {
+        if(!p.cap) pos.z-=p.normal;
+        if(std::abs(pos.z)<1.e-12) pos.z=0;
     }
     int correction_size(const Patch& p,double reach) const {
         V local=pos;

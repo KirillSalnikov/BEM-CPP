@@ -14,7 +14,12 @@ static_assert(sizeof(F)==sizeof(C));
 using Pair=ComplexPair<double>;
 struct Direction {V d,e,f; double weight;};
 struct Jones {Pair a[4];};
-struct Geometry {const DeviceSite* point;int n;const Direction* dir;};
+struct Geometry {
+    const DeviceSite* point;
+    int n;
+    const Direction* dir;
+    V cap_tangent;
+};
 
 // A backscattered amplitude contains two incident-direction exponentials
 // and two polarization factors. In an intensity the transverse phase
@@ -77,7 +82,8 @@ PRISM_HD inline void excite(Geometry v,int s,int h,int mirror,int index,int i,F*
         for(int g=0;g<6;++g) {
             const double c=g==0?1.:g==3?-1.:(g==1||g==5?.5:-.5);
             const double b=g==0||g==3?0.:(g<=2?.5*sqrt3:-.5*sqrt3);
-            const V ea={c,b,0},eb=p.cap?V{-b,c,0}:V{0,0,1};
+            const double cos_t=v.cap_tangent.y;
+            const V ea={c,b,0},eb=p.cap?V{-b*cos_t,c*cos_t,0}:V{0,0,1};
             const double phase=ray.d.x*(c*x-b*p.r.y)+ray.d.y*(b*x+c*p.r.y);
             const Pair q=cx(phase);
             const int j=(g*s)%6;
@@ -92,6 +98,15 @@ PRISM_HD inline void excite(Geometry v,int s,int h,int mirror,int index,int i,F*
                     const int u=k%4;
                     const bool even=u==3||u==(p.cap?2:0);
                     add(a[side][k],even?up:down,coeff[k]);
+                }
+                // Reflection reverses only the vertical part of this tangent.
+                // Its excitation thus belongs to the opposite z-parity.
+                if(p.cap && v.cap_tangent.z!=0.) {
+                    const double dz=v.cap_tangent.z;
+                    add(a[side][0],up,  -dz*ray.f.z);
+                    add(a[side][2],down, dz*ray.e.z);
+                    add(a[side][4],up,   dz*ray.e.z);
+                    add(a[side][6],down, dz*ray.f.z);
                 }
             }
         }
@@ -184,16 +199,17 @@ Result average(const std::vector<Direction>& rays,const std::vector<Jones>& valu
 }
 
 void run(int argc,char** argv) {
-    if(argc!=14 && argc!=16) throw std::invalid_argument(
-        "usage: backscatter ka index aspect wave step edge near margin nz na batch threads output.json [tail paired]");
+    if(argc!=14 && argc!=16 && argc!=17) throw std::invalid_argument(
+        "usage: backscatter ka index aspect wave step edge near margin nz na batch threads output.json [tail flags [cavity-mu]]");
     const double ka=std::stod(argv[1]),m=std::stod(argv[2]),aspect=std::stod(argv[3]),
                  wave=std::stod(argv[4]),step=std::stod(argv[5]),edge=std::stod(argv[6]),
                  near=std::stod(argv[7]);
     const int margin=std::stoi(argv[8]),nz=std::stoi(argv[9]),na=std::stoi(argv[10]),
               batch=std::stoi(argv[11]),threads=std::stoi(argv[12]);
-    const double tail=argc==16?std::stod(argv[14]):0.;
+    const double cavity_mu=argc==17 ? std::stod(argv[16]) : 0.;
+    const double tail=argc>=16?std::stod(argv[14]):0.;
     const bool plan=std::string(argv[13])=="--plan-json";
-    const int flags=argc==16 ? std::stoi(argv[15]) : 0;
+    const int flags=argc>=16 ? std::stoi(argv[15]) : 0;
     const bool paired=flags&1, gpu_weights=flags&2;
 #ifndef PRISM_CUDA
     if((paired || gpu_weights) && !(plan && (flags&4))) throw std::invalid_argument("GPU assembly requires CUDA");
@@ -204,7 +220,8 @@ void run(int argc,char** argv) {
         throw std::invalid_argument("invalid backscatter parameters");
     omp_set_num_threads(threads);
     const double start=seconds();
-    Mesh mesh(ka,aspect,step,edge,6);
+    Mesh mesh(ka,aspect,step,edge,6,1.,cavity_mu);
+    const V tangent=mesh.patches[1].source_frame().b;
     int min_na=1024,max_na=0;
     auto rays=directions(nz,na,mesh.width/sqrt3,tail,min_na,max_na);
     const int count=rays.size();
@@ -275,7 +292,7 @@ void run(int argc,char** argv) {
                 int cols=(mirror?2:4)*size;
                 const size_t words=size_t(cols)*n;
 #ifdef PRISM_CUDA
-                Geometry v{device.points.ptr,mesh.n,directions.ptr+offset};
+                Geometry v{device.points.ptr,mesh.n,directions.ptr+offset,tangent};
                 device.b.reserve(words); device.obs.reserve(words);
                 auto* inc=reinterpret_cast<F*>(device.obs.ptr);
                 auto* cur=reinterpret_cast<F*>(device.b.ptr);
@@ -286,7 +303,7 @@ void run(int argc,char** argv) {
                 back_field<<<size,width>>>(v,mirror,inc,cur,results.ptr+offset);
                 checked(cudaGetLastError(),"backscattering amplitudes");
 #else
-                Geometry v{points.data(),mesh.n,rays.data()+offset};
+                Geometry v{points.data(),mesh.n,rays.data()+offset,tangent};
                 std::vector<F> inc(words);
                 #pragma omp parallel for schedule(static)
                 for(int j=0;j<size;++j)
@@ -313,6 +330,7 @@ void run(int argc,char** argv) {
     out<<std::setprecision(16)<<"{\n";
     auto field=[&](const char* key,auto value) {out<<"  \""<<key<<"\": "<<value<<",\n";};
     field("ka",ka);field("index",m);field("aspect",aspect);field("wavelength",wave);
+    field("cavity_mu",cavity_mu);
     field("step",step);field("edge",edge);field("near",near);field("margin",margin);
     field("points",mesh.n*24);field("polar",nz);field("azimuth",tail?0:na);
     field("azimuth_min",min_na);field("azimuth_max",max_na);field("azimuth_tail",tail);

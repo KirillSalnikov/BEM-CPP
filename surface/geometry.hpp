@@ -36,7 +36,7 @@ struct V {
     PRISM_HD V operator*(double a) const { return {x*a, y*a, z*a}; }
     PRISM_HD double dot(V v) const { return x*v.x+y*v.y+z*v.z; }
     PRISM_HD double norm2() const { return dot(*this); }
-    V cross(V b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
+    PRISM_HD V cross(V b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
 };
 constexpr V ex{1,0,0}, ey{0,1,0}, ez{0,0,1};
 inline V rotate(V p, int step) {
@@ -135,6 +135,8 @@ struct Site {
     double weight;
     int row, col, id;
     bool cap;
+    double v;            // signed in-plane coordinate, different from global y on a pit
+    Frame axes;          // outward right-handed frame of the representative site
 };
 struct Row {
     double y, w, half;
@@ -144,15 +146,33 @@ struct Row {
 struct Patch {
     bool cap;
     double length, height, normal, mid, half;
+    double depth, slant_edge;
     Axis v;
     std::vector<Row> rows;
     int count=0, full=0, max_u=0;
-    double width(double y) const { return cap ? -y/sqrt3 : length/2; }
+    double width(double y) const {
+        if(!cap) return length/2;
+        return depth==0 ? -y/sqrt3 : -y*length/(4*half);
+    }
+    // Maximum stretch of a line from the apex to a point on the base.
+    double vertical_scale() const {
+        return !cap ? 1. : depth==0 ? 2/sqrt3 : slant_edge/(2*half);
+    }
+    // The lower source is the z-reflection of both upper tangents. Use
+    // their cross product as the local coordinate normal. The axial-vector
+    // sign under reflection is applied by Pair::place / matrix_tile.
+    Frame source_frame(int rot=0,int sign=1) const {
+        if(depth==0) return frame(cap,rot);
+        const double c=length*sqrt3/(4*half), s=sign*depth/(2*half);
+        return {rotate(ex,rot),rotate({0,c,-s},rot),rotate({0,s,c},rot)};
+    }
     Patch(bool cap, double radius, double h, double step, double edge, int base,
-          double cap_scale) : cap(cap),length(radius),height(h),
-        normal(cap ? h/2 : radius*sqrt3/2),mid(cap ? -radius*sqrt3/4 : 0),
-        half(cap ? radius*sqrt3/4 : h/2),
-        v(Axis::choose(cap ? radius : h,cap ? cap_scale*step : step,edge,base),edge) {
+          double cap_scale,double cavity_mu=0.) : cap(cap),length(radius),height(h),
+        normal(cap ? (1-cavity_mu)*h/2 : radius*sqrt3/2),
+        mid(cap ? -std::hypot(radius*sqrt3/4,cavity_mu*h/4) : 0),
+        half(cap ? -mid : h/2),depth(cap ? cavity_mu*h/2 : 0.),
+        slant_edge(std::hypot(radius,depth)),
+        v(Axis::choose(cap ? slant_edge : h,cap ? cap_scale*step : step,edge,base),edge) {
         for (int j=0; j<v.n; ++j) {
             double y=mid+half*v.x[j], a=width(y);
             const int nu=Axis::choose(2*a,cap ? cap_scale*step : step,edge,base);
@@ -167,38 +187,47 @@ struct Patch {
         const double x=std::abs(p.x), y=p.y;
         if(!cap) return sq(std::max(0.,x-length/2))+sq(std::max(0.,std::abs(y)-half))
                       +sq(p.z-normal);
-        if (y>=-2*half && y<=0 && x<=-y/sqrt3) return sq(p.z-normal);
-        const double u=clamp(.5*(x-sqrt3*y),0.,length);
-        const double diag=sq(x-.5*u)+sq(y+sqrt3*.5*u);
+        if (y>=-2*half && y<=0 && x<=width(y)) return sq(p.z-normal);
+        const double u=clamp((.5*length*x-2*half*y)/sq(slant_edge),0.,1.);
+        const double diag=sq(x-.5*length*u)+sq(y+2*half*u);
         const double base=sq(y+2*half)+sq(std::max(x-length/2,0.));
         return std::min(diag,base)+sq(p.z-normal);
     }
 };
+// ka always refers to the volume of material. Two pyramids of
+// depth mu*H/2 leave the fraction 1-mu/3 of the original prism.
+inline double column_width(double x,double aspect,double cavity_mu) {
+    if(!(cavity_mu>=0 && cavity_mu<1))
+        throw std::invalid_argument("cavity-mu must be in [0,1)");
+    return x*std::cbrt(8*pi/(3*sqrt3*aspect*(1-cavity_mu/3)));
+}
 struct Mesh {
     double ka,aspect,width,radius,h;
     std::array<Patch,2> patches;
     std::vector<Site> points; // x>0, z>0 within representative patches
     int n;
     double area=0.;
-    Mesh(double x,double aspect,double step,double edge,int base,double cap_scale=1.)
-        : ka(x),aspect(aspect),width(x*std::cbrt(8*pi/(3*sqrt3*aspect))),
+    Mesh(double x,double aspect,double step,double edge,int base,double cap_scale=1.,double cavity_mu=0.)
+        : ka(x),aspect(aspect),width(column_width(x,aspect,cavity_mu)),
           radius(width/sqrt3),h(width*aspect),
           patches{Patch(false,radius,h,step,edge,base,cap_scale),
-                  Patch(true,radius,h,step,edge,base,cap_scale)} {
+                  Patch(true,radius,h,step,edge,base,cap_scale,cavity_mu)} {
         for(const Patch &p:patches) {
+            const Frame axes=p.source_frame();
+            const V origin=p.cap ? ez*p.normal : axes.n*p.normal;
             for(int j=p.cap ? 0 : p.v.n/2; j<p.v.n; ++j) {
                 const auto &r=p.rows[j];
                 for(int i=r.x.n/2; i<r.x.n; ++i) {
-                    const V xyz=frame(p.cap).point(r.half*r.x.x[i],r.y,p.normal);
+                    const V xyz=origin+axes.point(r.half*r.x.x[i],r.y,0.);
                     const double weight=r.half*r.x.w[i]*r.w;
-                    points.push_back({xyz,weight,j,i,r.offset+i,p.cap});
+                    points.push_back({xyz,weight,j,i,r.offset+i,p.cap,r.y,axes});
                     area+=24*weight;
                 }
             }
         }
         n=int(points.size());
     }
-    double exact_area() const { return 6*radius*h+sqrt3*width*width; }
+    double exact_area() const { return 6*radius*(h+2*patches[1].half); }
     int source_id(int i, int sx, int sz) const {
         const auto &s=points[i];
         const Patch &p=patches[s.cap];

@@ -13,6 +13,7 @@ import time
 import numpy as np
 
 from .blocks import load
+from .prism import column_width
 
 
 class Traces:
@@ -142,11 +143,13 @@ def verify(folder, targets=96, angles=160, order=0, mode_check=0):
     t0 = time.perf_counter()
     a = Traces(folder)
     ka = a.meta["ka"]
-    w = ka * (8 * np.pi / (3 * np.sqrt(3) * a.meta["aspect"])) ** (1 / 3)
+    mu = a.meta.get("cavity_mu", 0.0)
+    w = column_width(ka, a.meta["aspect"], mu)
     height = w * a.meta["aspect"]
     rng = np.random.default_rng(42)
     xyz = rng.uniform(-1, 1, (targets, 3))
-    inside = xyz * np.array([0.32 * w, 0.32 * w, 0.36 * height])
+    # The waist between the two apices contains the whole test box.
+    inside = xyz * np.array([0.32 * w, 0.32 * w, 0.36 * height * (1 - mu)])
     outside = rng.normal(size=xyz.shape)
     outside *= 1.24 * np.hypot(w / np.sqrt(3), height / 2) / np.linalg.norm(outside, axis=1)[:, None]
     xi, hi = a.incident(inside)

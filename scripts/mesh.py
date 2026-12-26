@@ -222,17 +222,21 @@ def icosahedron():
     return v / np.linalg.norm(v[0]), f, len(f)
 
 
-def column(aspect):
+def column(aspect, cavity_mu=0.0):
+    if not 0 <= cavity_mu < 1:
+        raise ValueError("--cavity-mu must be in [0,1)")
     # Horizontal distance across flats is sqrt(3), circumradius is one.
     a = np.arange(6) * (np.pi / 3)
     ring = np.stack((np.cos(a), np.sin(a), np.zeros_like(a)), axis=1)
     h = np.array([0.0, 0.0, math.sqrt(3) * aspect / 2])
-    vertices = np.vstack((ring - h, ring + h, -h, h))
+    # Moving only the two central vertices preserves both sets of rim edges.
+    apex = h * (1 - cavity_mu)
+    vertices = np.vstack((ring - h, ring + h, -apex, apex))
     faces = []
     for i in range(6):
         j = (i + 1) % 6
         faces.extend([[i, j, j + 6], [i, j + 6, i + 6], [12, j, i], [13, i + 6, j + 6]])
-    return vertices, np.array(faces), 8
+    return vertices, np.array(faces), 18 if cavity_mu else 8
 
 
 def subdivide(vertices, faces, sphere=False):
@@ -355,15 +359,17 @@ def check_intersections(vertices, faces):
             )
 
 
-def load_mesh(shape, ka, *, aspect=ASPECT, ref=0, strict=False):
+def load_mesh(shape, ka, *, aspect=ASPECT, ref=0, strict=False, cavity_mu=0.0):
     if not (math.isfinite(ka) and ka > 0 and math.isfinite(aspect) and aspect > 0):
         raise ValueError("size and aspect ratio must be finite and positive")
     name = str(shape)
     path = None
+    if cavity_mu and name not in ("prism", "sciice-column"):
+        raise ValueError("--cavity-mu requires a built-in prism or sciice-column")
     if name == "sphere":
         vertices, faces, nfaces = icosahedron()
     elif name in ("sciice-column", "prism"):
-        vertices, faces, nfaces = column(aspect)
+        vertices, faces, nfaces = column(aspect, cavity_mu)
     else:
         path = GREEK if name == "greek" else Path(shape)
         raw = path.read_bytes()
@@ -438,4 +444,6 @@ def load_mesh(shape, ka, *, aspect=ASPECT, ref=0, strict=False):
         rms_edge_k=float(np.sqrt((max_edge**2).mean())),
         min_height_over_edge=float((2 * areas / max_edge**2).min()),
     )
+    if cavity_mu:
+        report.update(cavity_mu=cavity_mu, pit_depth_k=float(np.ptp(vertices[:, 2]) * cavity_mu / 2))
     return Mesh(vertices, faces, report)

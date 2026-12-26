@@ -1,4 +1,4 @@
-<!-- source 799763b0c4899972caa2bff3dcfd9ea901436f3bd5187b0bb0b45ff6bc047d57 | rendered 76a51d753d1441164a9ee4b768ca56a3069025d0feca0f2647a792e94a46ca5e -->
+<!-- source 43f92fd68587df7242b90a3313aa8efe0202fc5ecdd2737c9c3c430d15f1e355 | rendered e817291ca5744241428947bdba2918b37452adaef2822663bd87412b461d13d5 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -7,9 +7,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
   <title>BEM-CPP 2.0. Формулы и реализация</title>
   <style>
-    /* Default styles provided by pandoc.
-    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
-    */
     html {
       color: #1a1a1a;
       background-color: #fdfdfd;
@@ -64,10 +61,6 @@
     img {
       max-width: 100%;
     }
-    svg {
-      height: auto;
-      max-width: 100%;
-    }
     h1, h2, h3, h4, h5, h6 {
       margin-top: 1.4em;
     }
@@ -111,8 +104,8 @@
      overflow: visible;
     }
     hr {
+      background-color: #1a1a1a;
       border: none;
-      border-top: 1px solid #1a1a1a;
       height: 1px;
       margin: 1em 0;
     }
@@ -201,11 +194,35 @@ id="toc-поточное-исключение-по-блокам-строк">По
 блокам строк</a></li>
 <li><a href="#одна-плоская-волна-без-плотной-матрицы"
 id="toc-одна-плоская-волна-без-плотной-матрицы">Одна плоская волна без
-плотной матрицы</a></li>
+плотной матрицы</a>
+<ul>
+<li><a href="#дальнее-поле-при-применении-матрицы-в-gmres"
+id="toc-дальнее-поле-при-применении-матрицы-в-gmres">Дальнее поле при
+применении матрицы в GMRES</a></li>
+</ul></li>
 <li><a href="#от-токов-к-наблюдаемым-величинам"
 id="toc-от-токов-к-наблюдаемым-величинам">От токов к наблюдаемым
-величинам</a></li>
+величинам</a>
+<ul>
+<li><a href="#взаимность-для-прямого-расчёта-вдоль-оси"
+id="toc-взаимность-для-прямого-расчёта-вдоль-оси">Взаимность для прямого
+расчёта вдоль оси</a></li>
+</ul></li>
 <li><a href="#ориентации" id="toc-ориентации">Ориентации</a></li>
+<li><a href="#независимое-усреднение-по-направлениям-у-призмы"
+id="toc-независимое-усреднение-по-направлениям-у-призмы">Независимое
+усреднение по направлениям у призмы</a>
+<ul>
+<li><a href="#восстановление-комплексных-токов-по-азимуту"
+id="toc-восстановление-комплексных-токов-по-азимуту">Восстановление
+комплексных токов по азимуту</a></li>
+<li><a href="#восстановление-токов-по-полярному-углу"
+id="toc-восстановление-токов-по-полярному-углу">Восстановление токов по
+полярному углу</a></li>
+<li><a href="#поле-на-плоских-гранях-через-бпф"
+id="toc-поле-на-плоских-гранях-через-бпф">Поле на плоских гранях через
+БПФ</a></li>
+</ul></li>
 <li><a href="#проверка-точности" id="toc-проверка-точности">Проверка
 точности</a></li>
 </ul>
@@ -213,7 +230,7 @@ id="toc-от-токов-к-наблюдаемым-величинам">От то�
 <section id="положение-тела-и-масштаб" class="level2">
 <h2>Положение тела и масштаб</h2>
 <p>При
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>e</mi><mrow><mi>−</mi><mi>i</mi><mi>ω</mi><mi>t</mi></mrow></msup><annotation encoding="application/x-tex">e^{-i\omega t}</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mi>ω</mi><mi>t</mi></mrow></msup><annotation encoding="application/x-tex">e^{-i\omega t}</annotation></semantics></math>
 пассивный материал имеет показатель
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>=</mo><mi>n</mi><mo>+</mo><mi>i</mi><mi>κ</mi></mrow><annotation encoding="application/x-tex">m=n+i\kappa</annotation></semantics></math>
 с
@@ -221,11 +238,11 @@ id="toc-от-токов-к-наблюдаемым-величинам">От то�
 Внешнее волновое число
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mn>0</mn></msub><mo>=</mo><mn>2</mn><mi>π</mi><mi>/</mi><mi>λ</mi></mrow><annotation encoding="application/x-tex">k_0=2\pi/\lambda</annotation></semantics></math>.
 Программа хранит координаты
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mn>0</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>𝐱</mi><mo>−</mo><mi>𝐜</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">k_0(\mathbf x-\mathbf c)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mn>0</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo>−</mo><mi>𝐜</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">k_0(\mathbf x-\mathbf c)</annotation></semantics></math>,
 где
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐜</mi><annotation encoding="application/x-tex">\mathbf c</annotation></semantics></math>
 — объёмный центр. Для ориентированной границы</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mfrac><mn>1</mn><mn>6</mn></mfrac><munder><mo>∑</mo><mi>f</mi></munder><msub><mi>𝐚</mi><mi>f</mi></msub><mo>⋅</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>𝐛</mi><mi>f</mi></msub><mo>×</mo><msub><mi>𝐜</mi><mi>f</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mi>a</mi><mo>=</mo><mroot><mrow><mn>3</mn><mi>V</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>4</mn><mi>π</mi><mo stretchy="false" form="postfix">)</mo></mrow><mn>3</mn></mroot><mo>,</mo><mspace width="2.0em"></mspace><mi>k</mi><mi>a</mi><mo>=</mo><msub><mi>k</mi><mn>0</mn></msub><mi>a</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mfrac><mn>1</mn><mn>6</mn></mfrac><munder><mo>∑</mo><mi>f</mi></munder><msub><mi>𝐚</mi><mi>f</mi></msub><mo>⋅</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>𝐛</mi><mi>f</mi></msub><mo>×</mo><msub><mi>𝐜</mi><mi>f</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mi>a</mi><mo>=</mo><mroot><mrow><mn>3</mn><mi>V</mi><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>4</mn><mi>π</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><mn>3</mn></mroot><mo>,</mo><mspace width="2.0em"></mspace><mi>k</mi><mi>a</mi><mo>=</mo><msub><mi>k</mi><mn>0</mn></msub><mi>a</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
 V=\frac16\sum_f \mathbf a_f\cdot(\mathbf b_f\times\mathbf c_f),\qquad
 a=\sqrt[3]{3V/(4\pi)},\qquad ka=k_0a .
 </annotation></semantics></math></p>
@@ -239,11 +256,69 @@ a=\sqrt[3]{3V/(4\pi)},\qquad ka=k_0a .
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><msqrt><mn>3</mn></msqrt><msup><mi>W</mi><mn>2</mn></msup><mi>H</mi><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">V=\sqrt3 W^2H/2</annotation></semantics></math>
 и
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><mi>H</mi><mi>/</mi><mi>W</mi></mrow><annotation encoding="application/x-tex">A=H/W</annotation></semantics></math>.</p>
+<p>Для полого столбика опция <code>--cavity-mu</code> задаёт
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>=</mo><mn>2</mn><mi>d</mi><mi>/</mi><mi>H</mi></mrow><annotation encoding="application/x-tex">\mu=2d/H</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math>
+— глубина <strong>каждой</strong> из двух одинаковых пирамидальных
+полостей. Объём материала
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>V</mi><annotation encoding="application/x-tex">V</annotation></semantics></math>
+задаёт масштаб всей задачи.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mfrac><msqrt><mn>3</mn></msqrt><mn>2</mn></mfrac><msup><mi>W</mi><mn>2</mn></msup><mo>,</mo><mspace width="2.0em"></mspace><mi>V</mi><mo>=</mo><mi>S</mi><mi>H</mi><mo>−</mo><mn>2</mn><mfrac><mrow><mi>S</mi><mi>d</mi></mrow><mn>3</mn></mfrac><mo>=</mo><mi>S</mi><mi>H</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>μ</mi><mi>/</mi><mn>3</mn><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>k</mi><mn>0</mn></msub><mi>W</mi><mo>=</mo><mi>k</mi><mi>a</mi><msup><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><mn>8</mn><mi>π</mi></mrow><mrow><mn>3</mn><msqrt><mn>3</mn></msqrt><mspace width="0.167em"></mspace><mi>A</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>μ</mi><mi>/</mi><mn>3</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mn>1</mn><mi>/</mi><mn>3</mn></mrow></msup><mi>.</mi></mrow><annotation encoding="application/x-tex">
+S=\frac{\sqrt3}{2}W^2,\qquad
+V=S H-2\frac{S d}{3}=S H(1-\mu/3),\qquad
+k_0 W=ka\left(\frac{8\pi}{3\sqrt3\,A(1-\mu/3)}\right)^{1/3}.
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>S</mi><annotation encoding="application/x-tex">S</annotation></semantics></math>
+— площадь основания до вырезания полостей,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><mi>H</mi><mi>/</mi><mi>W</mi></mrow><annotation encoding="application/x-tex">A=H/W</annotation></semantics></math>.
+При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>μ</mi><mo>&lt;</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">0\leq\mu&lt;1</annotation></semantics></math>
+между вершинами остаётся зазор
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>μ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">H(1-\mu)</annotation></semantics></math>.
+Сплошной призме соответствует
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mu=0</annotation></semantics></math>.
+Верхний треугольник над ребром
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>=</mo><mo>−</mo><mi>W</mi><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">y=-W/2</annotation></semantics></math>
+задаётся расстоянием
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math>
+от вершины вдоль апофемы и поперечной координатой
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mo>ℓ</mo></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msqrt><mrow><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>W</mi><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mi>d</mi><mn>2</mn></msup></mrow></msqrt><mo>,</mo><mspace width="2.0em"></mspace><mi>c</mi><mo>=</mo><mfrac><mi>W</mi><mrow><mn>2</mn><mo>ℓ</mo></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><mi>s</mi><mo>=</mo><mfrac><mi>d</mi><mo>ℓ</mo></mfrac><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><mi>𝐫</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>u</mi><mo>,</mo><mi>t</mi><mo stretchy="true" form="postfix">)</mo></mrow></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>u</mi><mo>,</mo><mo>−</mo><mi>c</mi><mi>t</mi><mo>,</mo><mi>H</mi><mi>/</mi><mn>2</mn><mo>−</mo><mi>d</mi><mo>+</mo><mi>s</mi><mi>t</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mn>0</mn><mo>≤</mo><mi>t</mi><mo>≤</mo><mo>ℓ</mo><mo>,</mo><mspace width="1.0em"></mspace><mrow><mo stretchy="true" form="prefix">|</mo><mi>u</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>≤</mo><mfrac><mrow><mi>W</mi><mi>t</mi></mrow><mrow><mn>2</mn><msqrt><mn>3</mn></msqrt><mspace width="0.167em"></mspace><mo>ℓ</mo></mrow></mfrac><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+\ell&amp;=\sqrt{(W/2)^2+d^2},\qquad c=\frac{W}{2\ell},\qquad s=\frac d\ell,\\
+\mathbf r(u,t)&amp;=(u,-ct,H/2-d+st),\qquad 0\le t\le\ell,\quad
+ |u|\le\frac{W t}{2\sqrt3\,\ell}.
+\end{aligned}
+</annotation></semantics></math></p>
+<p>Верхняя внешняя нормаль
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mn>0</mn><mo>,</mo><mi>s</mi><mo>,</mo><mi>c</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(0,s,c)</annotation></semantics></math>
+направлена в полость. Единичные касательные
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1,0,0)</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mn>0</mn><mo>,</mo><mi>c</mi><mo>,</mo><mo>−</mo><mi>s</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(0,c,-s)</annotation></semantics></math>
+образуют с ней правую тройку. Для нижней полости отражаем координату
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>.
+Отражение меняет ориентацию тройки. Знак аксиального вектора учитывается
+при преобразовании полей. Остальные треугольники получаем вращениями
+вокруг оси
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>
+через
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mi>/</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">\pi/3</annotation></semantics></math>.
+Наклон влияет на фазу, проекции токов и расстояние до конечной грани при
+выборе ближней квадратуры.</p>
 <ul>
-<li><a href="../scripts/mesh.py#L358"><code>load_mesh</code></a> ·
-<code>scripts/mesh.py</code>, строка 358</li>
-<li><a href="../surface/geometry.hpp#L177"><code>Mesh</code></a> ·
-<code>surface/geometry.hpp</code>, строка 177</li>
+<li><a href="../surface/geometry.hpp#L199"><code>column_width</code></a>
+· <code>surface/geometry.hpp</code>, строка 199</li>
+<li><a href="../surface/geometry.hpp#L164"><code>source_frame</code></a>
+· <code>surface/geometry.hpp</code>, строка 164</li>
+<li><a href="../surface/geometry.hpp#L186"><code>dist2</code></a> ·
+<code>surface/geometry.hpp</code>, строка 186</li>
+<li><a href="../scripts/mesh.py#L362"><code>load_mesh</code></a> ·
+<code>scripts/mesh.py</code>, строка 362</li>
+<li><a href="../surface/geometry.hpp#L204"><code>Mesh</code></a> ·
+<code>surface/geometry.hpp</code>, строка 204</li>
 </ul>
 </section>
 <section id="два-тока-на-границе" class="level2">
@@ -255,62 +330,62 @@ a=\sqrt[3]{3V/(4\pi)},\qquad ka=k_0a .
 компоненты токов
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐉</mi><mo>=</mo><mi>N</mi><mi>𝐡</mi></mrow><annotation encoding="application/x-tex">\mathbf J=N\mathbf h</annotation></semantics></math>
 и
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐌</mi><mo>=</mo><mi>−</mi><mi>N</mi><mi>𝐄</mi></mrow><annotation encoding="application/x-tex">\mathbf M=-N\mathbf E</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐌</mi><mo>=</mo><mo>−</mo><mi>N</mi><mi>𝐄</mi></mrow><annotation encoding="application/x-tex">\mathbf M=-N\mathbf E</annotation></semantics></math>.
 В безразмерных координатах</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mi>t</mi></msub><mi>𝐮</mi><mo>=</mo><msub><mo>∫</mo><mi mathvariant="normal">Γ</mi></msub><mfrac><msup><mi>e</mi><mrow><mi>i</mi><mi>t</mi><mi>ρ</mi></mrow></msup><mrow><mn>4</mn><mi>π</mi><mi>ρ</mi></mrow></mfrac><mi>𝐮</mi><mo stretchy="false" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>d</mi><msub><mi>S</mi><mi>y</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>K</mi><mi>t</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">.</mi><mi mathvariant="normal">v</mi><mi mathvariant="normal">.</mi></mrow><mspace width="0.167em"></mspace><mi>N</mi><mi>∇</mi><mo>×</mo><msub><mi>S</mi><mi>t</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>D</mi><mi>t</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>t</mi><mn>2</mn></msup><mi>I</mi><mo>+</mo><mi>∇</mi><mi>∇</mi><mi>⋅</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>S</mi><mi>t</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mi>t</mi></msub><mi>𝐮</mi><mo>=</mo><msub><mo>∫</mo><mi>Γ</mi></msub><mfrac><msup><mi>e</mi><mrow><mi>i</mi><mi>t</mi><mi>ρ</mi></mrow></msup><mrow><mn>4</mn><mi>π</mi><mi>ρ</mi></mrow></mfrac><mi>𝐮</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="true" form="postfix">)</mo></mrow><mspace width="0.167em"></mspace><mi>d</mi><msub><mi>S</mi><mi>y</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>K</mi><mi>t</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">.</mi><mi mathvariant="normal">v</mi><mi mathvariant="normal">.</mi></mrow><mspace width="0.167em"></mspace><mi>N</mi><mi>∇</mi><mo>×</mo><msub><mi>S</mi><mi>t</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>D</mi><mi>t</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>t</mi><mn>2</mn></msup><mi>I</mi><mo>+</mo><mi>∇</mi><mi>∇</mi><mo>⋅</mo><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>S</mi><mi>t</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
 S_t\mathbf u=\int_\Gamma\frac{e^{it\rho}}{4\pi\rho}\mathbf u(\mathbf y)\,dS_y,\quad
 K_t=\mathrm{p.v.}\,N\nabla\times S_t,\quad
 D_t=(t^2 I+\nabla\nabla\cdot)S_t .
 </annotation></semantics></math></p>
 <p>Введём
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϵ</mi><mo>=</mo><msup><mi>m</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\epsilon=m^2</annotation></semantics></math>,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>D</mi><mo>=</mo><msub><mi>D</mi><mn>1</mn></msub><mo>−</mo><msub><mi>D</mi><mi>m</mi></msub></mrow><annotation encoding="application/x-tex">\Delta D=D_1-D_m</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mi>D</mi><mo>=</mo><msub><mi>D</mi><mn>1</mn></msub><mo>−</mo><msub><mi>D</mi><mi>m</mi></msub></mrow><annotation encoding="application/x-tex">\Delta D=D_1-D_m</annotation></semantics></math>.
 Сложение предельных уравнений даёт</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>I</mi><mo>−</mo><msub><mi>K</mi><mn>1</mn></msub><mo>+</mo><msub><mi>K</mi><mi>m</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><mi>−</mi><mi>i</mi><mi>N</mi><mi mathvariant="normal">Δ</mi><mi>D</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>i</mi><mi>N</mi><mi mathvariant="normal">Δ</mi><mi>D</mi></mtd><mtd columnalign="center" style="text-align: center"><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><mi>ϵ</mi><mo stretchy="false" form="postfix">)</mo><mi>I</mi><mi>/</mi><mn>2</mn><mo>−</mo><msub><mi>K</mi><mn>1</mn></msub><mo>+</mo><mi>ϵ</mi><msub><mi>K</mi><mi>m</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mo stretchy="true" form="prefix">(</mo><mfrac linethickness="0"><mi>𝐉</mi><mi>𝐌</mi></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mfrac linethickness="0"><mrow><mi>N</mi><msub><mi>𝐡</mi><mn>0</mn></msub></mrow><mrow><mi>−</mi><mi>N</mi><msub><mi>𝐄</mi><mn>0</mn></msub></mrow></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>I</mi><mo>−</mo><msub><mi>K</mi><mn>1</mn></msub><mo>+</mo><msub><mi>K</mi><mi>m</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><mo>−</mo><mi>i</mi><mi>N</mi><mi>Δ</mi><mi>D</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>i</mi><mi>N</mi><mi>Δ</mi><mi>D</mi></mtd><mtd columnalign="center" style="text-align: center"><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><mi>ϵ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>I</mi><mi>/</mi><mn>2</mn><mo>−</mo><msub><mi>K</mi><mn>1</mn></msub><mo>+</mo><mi>ϵ</mi><msub><mi>K</mi><mi>m</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mo stretchy="true" form="prefix">(</mo><mfrac linethickness="0"><mi>𝐉</mi><mi>𝐌</mi></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mfrac linethickness="0"><mrow><mi>N</mi><msub><mi>𝐡</mi><mn>0</mn></msub></mrow><mrow><mo>−</mo><mi>N</mi><msub><mi>𝐄</mi><mn>0</mn></msub></mrow></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 \begin{pmatrix} I-K_1+K_m&amp;-iN\Delta D\\
 iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 \binom{\mathbf J}{\mathbf M}=\binom{N\mathbf h_0}{-N\mathbf E_0}.
 </annotation></semantics></math></p>
 <p>Скачки слоёв записаны явно на диагонали. В разности гессианов
 сокращаются ведущие члены. При
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>m</mi><mo stretchy="false" form="prefix">|</mo><mi>ρ</mi><mo>≪</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">|m|\rho\ll1</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mi>ρ</mi><mo>≪</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">|m|\rho\ll1</annotation></semantics></math>
 выражения с близкими значениями экспонент вычисляются рядами.</p>
 <ul>
 <li><a href="../facets/operator.hpp#L114"><code>kernel</code></a> ·
 <code>facets/operator.hpp</code>, строка 114</li>
 <li><a href="../facets/operator.hpp#L192"><code>put</code></a> ·
 <code>facets/operator.hpp</code>, строка 192</li>
-<li><a href="../facets/solve.cpp#L110"><code>incoming</code></a> ·
-<code>facets/solve.cpp</code>, строка 110</li>
+<li><a href="../facets/solve.cpp#L114"><code>incoming</code></a> ·
+<code>facets/solve.cpp</code>, строка 114</li>
 </ul>
 </section>
 <section id="квадратура-и-симметрия" class="level2">
 <h2>Квадратура и симметрия</h2>
 <p>Для узлового представления
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐉</mi><mo stretchy="false" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="false" form="postfix">)</mo><mo>≃</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>l</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>𝐉</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf J(\mathbf y)\simeq\sum_i l_i(\mathbf y)\mathbf J_i</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐉</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>≃</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>l</mi><mi>i</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>𝐉</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf J(\mathbf y)\simeq\sum_i l_i(\mathbf y)\mathbf J_i</annotation></semantics></math>
 вес ближней пары содержит интеграл
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∫</mo><mi>f</mi></msub><mi>G</mi><mo stretchy="false" form="prefix">(</mo><mi>𝐱</mi><mo>,</mo><mi>𝐲</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>l</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="false" form="postfix">)</mo><mi>d</mi><msub><mi>S</mi><mi>y</mi></msub></mrow><annotation encoding="application/x-tex">\int_f G(\mathbf x,\mathbf y)l_i(\mathbf y)dS_y</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∫</mo><mi>f</mi></msub><mi>G</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐱</mi><mo>,</mo><mi>𝐲</mi><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>l</mi><mi>i</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐲</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>d</mi><msub><mi>S</mi><mi>y</mi></msub></mrow><annotation encoding="application/x-tex">\int_f G(\mathbf x,\mathbf y)l_i(\mathbf y)dS_y</annotation></semantics></math>.
 На треугольнике используются либо полиномы до второй степени, либо сетка
 переменного порядка. Сгущение вблизи проекции точки наблюдения
 интегрирует особенности внутри грани. Грани остаются плоскими.</p>
 <ul>
 <li><a href="../facets/operator.hpp#L149"><code>corrected</code></a> ·
 <code>facets/operator.hpp</code>, строка 149</li>
-<li><a href="../facets/device.cu#L441"><code>fan_integral</code></a> ·
-<code>facets/device.cu</code>, строка 441</li>
+<li><a href="../facets/device.cu#L447"><code>fan_integral</code></a> ·
+<code>facets/device.cu</code>, строка 447</li>
 <li><a href="../facets/patches.hpp#L76"><code>near_weights</code></a> ·
 <code>facets/patches.hpp</code>, строка 76</li>
-<li><a href="../facets/device.cu#L116"><code>horizontal</code></a> ·
-<code>facets/device.cu</code>, строка 116</li>
-<li><a href="../surface/weights.hpp#L275"><code>Near</code></a> ·
-<code>surface/weights.hpp</code>, строка 275</li>
+<li><a href="../facets/device.cu#L122"><code>horizontal</code></a> ·
+<code>facets/device.cu</code>, строка 122</li>
+<li><a href="../surface/weights.hpp#L276"><code>Near</code></a> ·
+<code>surface/weights.hpp</code>, строка 276</li>
 <li><a href="../surface/product.cu#L351"><code>device_product</code></a>
 · <code>surface/product.cu</code>, строка 351</li>
 </ul>
 <p>У призмы
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
 используются проекторы вращений
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>s</mi></msub><mo>=</mo><msubsup><mo>∑</mo><mrow><mi>g</mi><mo>=</mo><mn>0</mn></mrow><mn>5</mn></msubsup><msup><mi>e</mi><mrow><mi>−</mi><mn>2</mn><mi>π</mi><mi>i</mi><mi>s</mi><mi>g</mi><mi>/</mi><mn>6</mn></mrow></msup><msub><mi>R</mi><mi>g</mi></msub><mi>/</mi><mn>6</mn></mrow><annotation encoding="application/x-tex">P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>s</mi></msub><mo>=</mo><msubsup><mo>∑</mo><mrow><mi>g</mi><mo>=</mo><mn>0</mn></mrow><mn>5</mn></msubsup><msup><mi>e</mi><mrow><mo>−</mo><mn>2</mn><mi>π</mi><mi>i</mi><mi>s</mi><mi>g</mi><mi>/</mi><mn>6</mn></mrow></msup><msub><mi>R</mi><mi>g</mi></msub><mi>/</mi><mn>6</mn></mrow><annotation encoding="application/x-tex">P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6</annotation></semantics></math>
 и две чётности по высоте. После перехода к локальным базисам секторы
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
 и
@@ -325,8 +400,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <code>surface/probes.hpp</code>, строка 51</li>
 <li><a href="../surface/solver.hpp#L25"><code>solve</code></a> ·
 <code>surface/solver.hpp</code>, строка 25</li>
-<li><a href="../facets/solve.cpp#L346"><code>compute</code></a> ·
-<code>facets/solve.cpp</code>, строка 346</li>
+<li><a href="../facets/solve.cpp#L350"><code>compute</code></a> ·
+<code>facets/solve.cpp</code>, строка 350</li>
 </ul>
 <p>На треугольной сетке ключ <code>--gpu-tile</code> разбивает множество
 мод на группы
@@ -342,9 +417,9 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 При
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
 строках системы и
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>2</mn><mi>L</mi><mo stretchy="false" form="prefix">(</mo><mi>L</mi><mo>+</mo><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">q=2L(L+2)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>2</mn><mi>L</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>L</mi><mo>+</mo><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">q=2L(L+2)</annotation></semantics></math>
 модах основные массивы требуют
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>n</mi><mo>+</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo><mi>w</mi></mrow><annotation encoding="application/x-tex">n^2+(2n+q)w</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup><mo>+</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mi>n</mi><mo>+</mo><mi>q</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>w</mi></mrow><annotation encoding="application/x-tex">n^2+(2n+q)w</annotation></semantics></math>
 комплексных элементов GPU. Дополнительно нужны таблицы волн и рабочая
 память библиотек. Полная матрица
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>×</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">q\times q</annotation></semantics></math>
@@ -358,10 +433,10 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 Учитываются пик сборки и размер массивов волн. Резерв библиотек CUDA и
 драйвера нужно оставить сверх выбранного бюджета.</p>
 <ul>
-<li><a href="../scripts/facets.py#L314"><code>_device_arrays</code></a>
-· <code>scripts/facets.py</code>, строка 314</li>
-<li><a href="../facets/solve.cpp#L219"><code>panel_solve</code></a> ·
-<code>facets/solve.cpp</code>, строка 219</li>
+<li><a href="../scripts/facets.py#L354"><code>_device_arrays</code></a>
+· <code>scripts/facets.py</code>, строка 354</li>
+<li><a href="../facets/solve.cpp#L223"><code>panel_solve</code></a> ·
+<code>facets/solve.cpp</code>, строка 223</li>
 <li><a href="../surface/cuda.hpp#L432"><code>contract_panel</code></a> ·
 <code>surface/cuda.hpp</code>, строка 432</li>
 </ul>
@@ -377,21 +452,21 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 с
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">s=256</annotation></semantics></math>
 образуются
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mrow><mi mathvariant="normal">F</mi><mi mathvariant="normal">P</mi><mn mathvariant="normal">16</mn></mrow><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">h=\mathrm{FP16}(sx)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mrow><mi mathvariant="normal">F</mi><mi mathvariant="normal">P</mi><mn mathvariant="normal">16</mn></mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>s</mi><mi>x</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">h=\mathrm{FP16}(sx)</annotation></semantics></math>
 и
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo>=</mo><mrow><mi mathvariant="normal">F</mi><mi mathvariant="normal">P</mi><mn mathvariant="normal">16</mn></mrow><mo stretchy="false" form="prefix">(</mo><mi>s</mi><mi>x</mi><mo>−</mo><mi>h</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\ell=\mathrm{FP16}(sx-h)</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>ℓ</mo><mo>=</mo><mrow><mi mathvariant="normal">F</mi><mi mathvariant="normal">P</mi><mn mathvariant="normal">16</mn></mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>s</mi><mi>x</mi><mo>−</mo><mi>h</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\ell=\mathrm{FP16}(sx-h)</annotation></semantics></math>.
 В одном произведении с накоплением FP32 вычисляется приближение</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>B</mi><mo>≃</mo><msup><mi>s</mi><mrow><mi>−</mi><mn>2</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>A</mi><mi>ℓ</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>A</mi><mi>h</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>A</mi><mi>h</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>B</mi><mi>h</mi></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>B</mi><mi>ℓ</mi></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>B</mi><mi>h</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>B</mi><mo>≃</mo><msup><mi>s</mi><mrow><mo>−</mo><mn>2</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>A</mi><mo>ℓ</mo></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>A</mi><mi>h</mi></msub></mtd><mtd columnalign="center" style="text-align: center"><msub><mi>A</mi><mi>h</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>B</mi><mi>h</mi></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>B</mi><mo>ℓ</mo></msub></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><msub><mi>B</mi><mi>h</mi></msub></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 AB\simeq s^{-2}
 \begin{bmatrix} A_\ell&amp;A_h&amp;A_h\end{bmatrix}
 \begin{bmatrix} B_h\\B_\ell\\B_h\end{bmatrix}.
 </annotation></semantics></math></p>
 <p>Комплексный множитель слева разворачивается в пары строк
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>a</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>−</mi><mi>b</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>b</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>a</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\left(\begin{smallmatrix}a&amp;-b\\ b&amp;a\end{smallmatrix}\right)</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>a</mi></mtd><mtd columnalign="center" style="text-align: center"><mo>−</mo><mi>b</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>b</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>a</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\left(\begin{smallmatrix}a&amp;-b\\ b&amp;a\end{smallmatrix}\right)</annotation></semantics></math>.
 Отброшено произведение двух остатков. Ошибка решения зависит также от
 обусловленности и роста элементов при исключении. При нулевом ведущем
 элементе, выходе за диапазон или невязке выше
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mo>⋅</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">5\cdot10^{-5}</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mo>⋅</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">5\cdot10^{-5}</annotation></semantics></math>
 программа собирает систему заново и повторяет решение с выбором ведущего
 элемента. Невязка на выбранных строках не ограничивает ошибку физических
 величин.</p>
@@ -408,13 +483,13 @@ href="../facets/fast_update.cu#L47"><code>compensated_update</code></a>
 <section id="поточное-исключение-по-блокам-строк" class="level2">
 <h2>Поточное исключение по блокам строк</h2>
 <p>При <code>--stream-lu</code> на устройстве хранится одна полоса
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><msub><mi>A</mi><mrow><mi>i</mi><mo>,</mo><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>B</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[A_{i,:}\mid B_i]</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>A</mi><mrow><mi>i</mi><mo>,</mo><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>B</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[A_{i,:}\mid B_i]</annotation></semantics></math>.
 Для каждой уже обработанной строки
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>&lt;</mo><mi>i</mi></mrow><annotation encoding="application/x-tex">k&lt;i</annotation></semantics></math>
 из правой части этой полосы вычитается
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><msup><mi>A</mi><mo>′</mo></msup><mrow><mi>i</mi><mi>k</mi></mrow></msub><mo stretchy="false" form="prefix">[</mo><msub><mi>U</mi><mrow><mi>k</mi><mo>,</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>Y</mi><mi>k</mi></msub><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">A&#39;_{ik}[U_{k,k+1:}\mid Y_k]</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><msub><mi>′</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>U</mi><mrow><mi>k</mi><mo>,</mo><mi>k</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>Y</mi><mi>k</mi></msub><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">A&#39;_{ik}[U_{k,k+1:}\mid Y_k]</annotation></semantics></math>.
 Остаток нормируется решением</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><msub><mi>U</mi><mrow><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>Y</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><msup><mi>A</mi><mo>′</mo></msup><mrow><mi>i</mi><mi>i</mi></mrow></msub><msup><mo stretchy="false" form="postfix">)</mo><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="false" form="prefix">[</mo><msub><msup><mi>A</mi><mo>′</mo></msup><mrow><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><msup><mi>B</mi><mo>′</mo></msup><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>U</mi><mrow><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><msub><mi>Y</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">]</mo></mrow><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>A</mi><msub><mi>′</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mo>−</mo><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">[</mo><mi>A</mi><msub><mi>′</mi><mrow><mi>i</mi><mo>,</mo><mi>i</mi><mo>+</mo><mn>1</mn><mo>:</mo></mrow></msub><mo>∣</mo><mi>B</mi><msub><mi>′</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 [U_{i,i+1:}\mid Y_i]=(A&#39;_{ii})^{-1}[A&#39;_{i,i+1:}\mid B&#39;_i].
 </annotation></semantics></math></p>
 <p>В ОЗУ сохраняются
@@ -431,31 +506,31 @@ href="../facets/fast_update.cu#L47"><code>compensated_update</code></a>
 и
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
 падающих мод хранилище на CPU занимает
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mi>/</mi><mn>4</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>−</mo><msub><mo>∑</mo><mi>i</mi></msub><msubsup><mi>w</mi><mi>i</mi><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><mo>+</mo><mi>n</mi><mi>q</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">(b/4)[(n^2-\sum_i w_i^2)/2+nq]</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>b</mi><mi>/</mi><mn>4</mn><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mo stretchy="true" form="prefix">[</mo><mrow><mo stretchy="true" form="prefix">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo>−</mo><msub><mo>∑</mo><mi>i</mi></msub><msubsup><mi>w</mi><mi>i</mi><mn>2</mn></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mn>2</mn><mo>+</mo><mi>n</mi><mi>q</mi><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">(b/4)[(n^2-\sum_i w_i^2)/2+nq]</annotation></semantics></math>
 байт. По умолчанию
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>=</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">b=32</annotation></semantics></math>.
 При <code>--stream-bits 22</code> числам при записи в ОЗУ оставляют
 знак, пять бит показателя и 16 бит дробной части. Для целых полей
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>,</mo><mi>e</mi><mo>,</mo><mi>f</mi></mrow><annotation encoding="application/x-tex">s,e,f</annotation></semantics></math>
 модуль равен
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>e</mi><mo>−</mo><mn>24</mn></mrow></msup><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mn>2</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup><mi>f</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2^{e-24}(1+2^{-16} f)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>e</mi><mo>−</mo><mn>24</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mn>2</mn><mrow><mo>−</mo><mn>16</mn></mrow></msup><mi>f</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">2^{e-24}(1+2^{-16} f)</annotation></semantics></math>
 при
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>≤</mo><mi>e</mi><mo>≤</mo><mn>31</mn></mrow><annotation encoding="application/x-tex">1\leq e\leq31</annotation></semantics></math>,
 а при
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>e</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">e=0</annotation></semantics></math>
 он равен
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>−</mi><mn>39</mn></mrow></msup><mi>f</mi></mrow><annotation encoding="application/x-tex">2^{-39} f</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mo>−</mo><mn>39</mn></mrow></msup><mi>f</mi></mrow><annotation encoding="application/x-tex">2^{-39} f</annotation></semantics></math>.
 На середине между представимыми числами выбирается чётное. Ошибка
 округления нормального числа по модулю не превышает
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mi>−</mi><mn>17</mn></mrow></msup><mo stretchy="false" form="prefix">|</mo><mi>x</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">2^{-17}|x|</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mo>−</mo><mn>17</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">|</mo><mi>x</mi><mo stretchy="true" form="postfix">|</mo></mrow></mrow><annotation encoding="application/x-tex">2^{-17}|x|</annotation></semantics></math>,
 для малых чисел действует абсолютная граница
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>−</mi><mn>40</mn></mrow></msup><annotation encoding="application/x-tex">2^{-40}</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mo>−</mo><mn>40</mn></mrow></msup><annotation encoding="application/x-tex">2^{-40}</annotation></semantics></math>.
 Это ограничение одной записи. Накопленная ошибка решения зависит от
 обусловленности и проверяется через исходную систему в FP64. Выбор
 ведущего элемента в резервной схеме ограничен диагональным блоком.</p>
 <ul>
-<li><a href="../scripts/facets.py#L360"><code>_stream_arrays</code></a>
-· <code>scripts/facets.py</code>, строка 360</li>
+<li><a href="../scripts/facets.py#L400"><code>_stream_arrays</code></a>
+· <code>scripts/facets.py</code>, строка 400</li>
 <li><a
 href="../facets/stream_lu.hpp#L44"><code>stream_project</code></a> ·
 <code>facets/stream_lu.hpp</code>, строка 44</li>
@@ -465,8 +540,8 @@ href="../facets/stream_lu.hpp#L44"><code>stream_project</code></a> ·
 href="../tests/check_tensor.cpp#L12"><code>check_packing</code></a> ·
 <code>tests/check_tensor.cpp</code>, строка 12</li>
 <li><a
-href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code></a>
-· <code>tests/test_gpu.py</code>, строка 365</li>
+href="../tests/test_gpu.py#L396"><code>test_streamed_matches_resident_lu</code></a>
+· <code>tests/test_gpu.py</code>, строка 396</li>
 </ul>
 </section>
 <section id="одна-плоская-волна-без-плотной-матрицы" class="level2">
@@ -475,10 +550,10 @@ href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code><
 каждого узла. Дальняя часть применяет узловую квадратуру ко всем
 остальным источникам. Ближняя часть применяет сохранённые интегралы с
 поправками. Скачок на диагонали равен
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mi>d</mi><mo>,</mo><mi>d</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">D=\operatorname{diag}(1,1,d,d)</annotation></semantics></math>,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mi>m</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">d=(1+m^2)/2</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mi>d</mi><mo>,</mo><mi>d</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">D=\operatorname{diag}(1,1,d,d)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><msup><mi>m</mi><mn>2</mn></msup><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">d=(1+m^2)/2</annotation></semantics></math>
 в каждом узле. Глобальный GMRES с перезапусками одновременно уменьшает
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><msup><mi>D</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><mo stretchy="false" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>A</mi><mi>X</mi><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\|D^{-1}(B-AX)\|_F</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><msup><mi>D</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mo>−</mo><mi>A</mi><mi>X</mi><mo stretchy="true" form="postfix">)</mo></mrow><msub><mo stretchy="false" form="postfix">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\|D^{-1}(B-AX)\|_F</annotation></semantics></math>
 для двух поляризаций. Невязка на выходе дополнительно проверяется на CPU
 для исходной системы без предобусловливания.</p>
 <p>После деления треугольника соседи в одной исходной плоскости имеют
@@ -491,20 +566,20 @@ href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code><
 сохраняет порядок суммы.</p>
 <p>При достаточно большом радиусе ближней коррекции дальние фазы можно
 вычислять в FP32 с компенсацией. Положим
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><msub><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><msub><mi>𝐫</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">R=\max_i|\mathbf r_i|</annotation></semantics></math>,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><msup><mn>2</mn><mrow><mo stretchy="false" form="prefix">⌈</mo><msub><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mn>2</mn></msub><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mi>R</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2046</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">⌉</mo></mrow></msup></mrow><annotation encoding="application/x-tex">h=2^{\lceil\log_2(\max(1,R)/2046)\rceil}</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><msub><mo>max</mo><mi>i</mi></msub><mrow><mo stretchy="true" form="prefix">|</mo><msub><mi>𝐫</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">|</mo></mrow></mrow><annotation encoding="application/x-tex">R=\max_i|\mathbf r_i|</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><msup><mn>2</mn><mrow><mo stretchy="false" form="prefix">⌈</mo><msub><mo>log</mo><mn>2</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mi>R</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mn>2046</mn><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="false" form="postfix">⌉</mo></mrow></msup></mrow><annotation encoding="application/x-tex">h=2^{\lceil\log_2(\max(1,R)/2046)\rceil}</annotation></semantics></math>.
 Округление координат к ближайшей точке решётки с шагом
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math>
 даёт для разности двух точек
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐝</mi><mo>=</mo><mi>𝐃</mi><mo>+</mo><mi>𝛜</mi></mrow><annotation encoding="application/x-tex">\mathbf d=\mathbf D+\boldsymbol\epsilon</annotation></semantics></math>.
 Сумма квадратов
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>𝐃</mi><mi>/</mi><mi>h</mi><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup><mo>&lt;</mo><msup><mn>4096</mn><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">|\mathbf D/h|^2&lt;4096^2</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mrow><mo stretchy="true" form="prefix">|</mo><mi>𝐃</mi><mi>/</mi><mi>h</mi><mo stretchy="true" form="postfix">|</mo></mrow><mn>2</mn></msup><mo>&lt;</mo><msup><mn>4096</mn><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">|\mathbf D/h|^2&lt;4096^2</annotation></semantics></math>
 целая и точно представима в FP32. Величина
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mn>2</mn><mi>𝐃</mi><mo>⋅</mo><mi>𝛜</mi><mo>+</mo><mo stretchy="false" form="prefix">|</mo><mi>𝛜</mi><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">u=2\mathbf D\cdot\boldsymbol\epsilon+|\boldsymbol\epsilon|^2</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mn>2</mn><mi>𝐃</mi><mo>⋅</mo><mi>𝛜</mi><mo>+</mo><msup><mrow><mo stretchy="true" form="prefix">|</mo><mi>𝛜</mi><mo stretchy="true" form="postfix">|</mo></mrow><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">u=2\mathbf D\cdot\boldsymbol\epsilon+|\boldsymbol\epsilon|^2</annotation></semantics></math>
 вычисляется отдельно. При
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≈</mo><mo stretchy="false" form="prefix">|</mo><mi>𝐝</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">a\approx|\mathbf d|</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≈</mo><mrow><mo stretchy="true" form="prefix">|</mo><mi>𝐝</mi><mo stretchy="true" form="postfix">|</mo></mrow></mrow><annotation encoding="application/x-tex">a\approx|\mathbf d|</annotation></semantics></math>
 поправка к корню равна
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mo stretchy="false" form="prefix">|</mo><mi>𝐃</mi><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup><mo>−</mo><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mo stretchy="false" form="prefix">|</mo><mi>𝐝</mi><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(|\mathbf D|^2-a^2+u)/(2|\mathbf d|)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><msup><mrow><mo stretchy="true" form="prefix">|</mo><mi>𝐃</mi><mo stretchy="true" form="postfix">|</mo></mrow><mn>2</mn></msup><mo>−</mo><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><mi>u</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mrow><mo stretchy="true" form="prefix">|</mo><mi>𝐝</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">(|\mathbf D|^2-a^2+u)/(2|\mathbf d|)</annotation></semantics></math>
 с точностью до членов второго порядка. Разность квадратов
 восстанавливается одной операцией FMA. Остаток фазы сохраняется при
 умножении на действительную часть показателя и при приведении по модулю
@@ -512,9 +587,9 @@ href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code><
 При
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>&gt;</mo><mn>1</mn><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">h&gt;1/2</annotation></semantics></math>,
 радиусе коррекции меньше
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>2</mn><mo>,</mo><mn>2</mn><mi>h</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\max(1/2,2h)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>2</mn><mo>,</mo><mn>2</mn><mi>h</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\max(1/2,2h)</annotation></semantics></math>
 или
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>m</mi><mo stretchy="false" form="prefix">|</mo><mo>&gt;</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">|m|&gt;3</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>&gt;</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">|m|&gt;3</annotation></semantics></math>
 используется вычисление фазы в FP64.</p>
 <p>При выборочной проверке RQMC на каждом луче
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>
@@ -527,34 +602,123 @@ href="../tests/test_gpu.py#L365"><code>test_streamed_matches_resident_lu</code><
 Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех
 столбцов использует другой режим хранения.</p>
 <ul>
-<li><a href="../facets/solve.cpp#L277"><code>add_codes</code></a> ·
-<code>facets/solve.cpp</code>, строка 277</li>
+<li><a href="../facets/solve.cpp#L281"><code>add_codes</code></a> ·
+<code>facets/solve.cpp</code>, строка 281</li>
 <li><a
-href="../surface/radiation.cu#L165"><code>device_radiation_ray</code></a>
-· <code>surface/radiation.cu</code>, строка 165</li>
-<li><a href="../scripts/krylov.py#L155"><code>host_memory</code></a> ·
-<code>scripts/krylov.py</code>, строка 155</li>
+href="../surface/radiation.cu#L210"><code>device_radiation_ray</code></a>
+· <code>surface/radiation.cu</code>, строка 210</li>
+<li><a href="../scripts/krylov.py#L214"><code>host_memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 214</li>
 <li><a href="../scripts/krylov.py#L6"><code>subdivide_patches</code></a>
 · <code>scripts/krylov.py</code>, строка 6</li>
-<li><a href="../scripts/krylov.py#L65"><code>memory</code></a> ·
-<code>scripts/krylov.py</code>, строка 65</li>
+<li><a href="../scripts/krylov.py#L79"><code>memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 79</li>
 <li><a href="../scripts/krylov.py#L40"><code>bands</code></a> ·
 <code>scripts/krylov.py</code>, строка 40</li>
 <li><a href="../facets/krylov.cuh#L63"><code>expand_currents</code></a>
 · <code>facets/krylov.cuh</code>, строка 63</li>
 <li><a href="../facets/krylov.cuh#L95"><code>distant_field</code></a> ·
 <code>facets/krylov.cuh</code>, строка 95</li>
-<li><a href="../facets/krylov.cuh#L195"><code>corrected_field</code></a>
-· <code>facets/krylov.cuh</code>, строка 195</li>
-<li><a href="../facets/krylov.cuh#L546"><code>krylov_solve</code></a> ·
-<code>facets/krylov.cuh</code>, строка 546</li>
+<li><a href="../facets/krylov.cuh#L210"><code>corrected_field</code></a>
+· <code>facets/krylov.cuh</code>, строка 210</li>
+<li><a href="../facets/krylov.cuh#L713"><code>krylov_solve</code></a> ·
+<code>facets/krylov.cuh</code>, строка 713</li>
 <li><a
-href="../tests/test_gpu.py#L416"><code>test_matrix_free_two_polarizations</code></a>
-· <code>tests/test_gpu.py</code>, строка 416</li>
+href="../tests/test_gpu.py#L447"><code>test_matrix_free_two_polarizations</code></a>
+· <code>tests/test_gpu.py</code>, строка 447</li>
 <li><a
-href="../tests/test_gpu.py#L579"><code>test_gmres_host_bands</code></a>
-· <code>tests/test_gpu.py</code>, строка 579</li>
+href="../tests/test_gpu.py#L610"><code>test_gmres_host_bands</code></a>
+· <code>tests/test_gpu.py</code>, строка 610</li>
 </ul>
+<section id="дальнее-поле-при-применении-матрицы-в-gmres"
+class="level3">
+<h3>Дальнее поле при применении матрицы в GMRES</h3>
+<p>Варианты <code>--mlfma</code> и <code>--mlfma-compact</code>
+используют одно и то же разбиение поверхности. Кубы листьев имеют ребро
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mn>0</mn></msub><mo>=</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">d_0=16</annotation></semantics></math>
+в координатах
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mn>0</mn></msub><mi>𝐫</mi></mrow><annotation encoding="application/x-tex">k_0\mathbf r</annotation></semantics></math>.
+На уровне
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math>
+ребро
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mi>h</mi></msub><mo>=</mo><msup><mn>2</mn><mi>h</mi></msup><msub><mi>d</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">d_h=2^h d_0</annotation></semantics></math>.
+Индекс ячейки для координаты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math>
+равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⌊</mo><mi>x</mi><mi>/</mi><msub><mi>d</mi><mn>0</mn></msub><mo stretchy="false" form="postfix">⌋</mo></mrow><annotation encoding="application/x-tex">\lfloor x/d_0\rfloor</annotation></semantics></math>.
+При расстоянии
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mi>/</mi><msub><mi>d</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">x/d_0</annotation></semantics></math>
+до целого не больше
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mo>−</mo><mn>11</mn></mrow></msup><annotation encoding="application/x-tex">10^{-11}</annotation></semantics></math>
+берём это целое. Этот выбор влияет только на индекс. В ядре сохраняется
+исходная координата. Пары кубов с квадратом расстояния между центрами
+меньше
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><msubsup><mi>d</mi><mi>h</mi><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">b d_h^2</annotation></semantics></math>
+остаются соседними. Любые источники из списка специальных квадратур
+также обрабатываем напрямую, включая случаи, когда треугольник
+пересекает границу куба.</p>
+<p>Для среды с относительным волновым числом
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>κ</mi><annotation encoding="application/x-tex">\kappa</annotation></semantics></math>
+(снаружи
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>1</mn><annotation encoding="application/x-tex">1</annotation></semantics></math>,
+внутри
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>)
+угловой порядок
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>p</mi><mi>h</mi></msub><annotation encoding="application/x-tex">p_h</annotation></semantics></math>
+и число полярных узлов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>N</mi><mi>h</mi></msub><annotation encoding="application/x-tex">N_h</annotation></semantics></math>
+выбираются эмпирически.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>h</mi></msub><mo>=</mo><msqrt><mn>3</mn></msqrt><mspace width="0.167em"></mspace><msub><mi>d</mi><mi>h</mi></msub><mo>Re</mo><mi>κ</mi><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>p</mi><mi>h</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">⌈</mo><msub><mi>x</mi><mi>h</mi></msub><mo>+</mo><mi>c</mi><mroot><msub><mi>x</mi><mi>h</mi></msub><mn>3</mn></mroot><mo>+</mo><mn>2</mn><mo stretchy="false" form="postfix">⌉</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>N</mi><mi>h</mi></msub><mo>=</mo><msub><mi>p</mi><mi>h</mi></msub><mo>+</mo><mi>e</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
+x_h=\sqrt 3\,d_h\operatorname{Re}\kappa,\qquad
+p_h=\lceil x_h+c\sqrt[3]{x_h}+2\rceil,\qquad
+N_h=p_h+e.
+</annotation></semantics></math></p>
+<p>На каждом уровне строятся
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>N</mi><mi>h</mi></msub><annotation encoding="application/x-tex">N_h</annotation></semantics></math>
+широт и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>N</mi><mi>h</mi></msub></mrow><annotation encoding="application/x-tex">2N_h</annotation></semantics></math>
+долгот. В обычном режиме
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>b</mi><mo>,</mo><mi>c</mi><mo>,</mo><mi>e</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>8</mn><mo>,</mo><mn>3.4</mn><mo>,</mo><mn>3</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">(b,c,e)=(8,3.4,3)</annotation></semantics></math>,
+в компактном
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mn>5</mn><mo>,</mo><mn>2.6</mn><mo>,</mo><mn>0</mn><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(5,2.6,0)</annotation></semantics></math>.
+При переходах между уровнями число точек интерполяции на ось равно 16 и
+10 соответственно. Для каждого направления переноса сохраняются две
+поперечные компоненты поля на каждую поляризацию. Сумма вкладов дальних
+кубов добавляется к прямой сумме ближних пар перед общей поправкой
+сингулярной квадратуры.</p>
+<p>На первом векторе токов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+сравниваем произведения
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mi>v</mi></mrow><annotation encoding="application/x-tex">Bv</annotation></semantics></math>
+ускоренного оператора и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>v</mi></mrow><annotation encoding="application/x-tex">Av</annotation></semantics></math>
+прямого оператора, оба до общей поправки. В компактном режиме при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">‖</mo><mi>B</mi><mi>v</mi><mo>−</mo><mi>A</mi><mi>v</mi><msub><mo stretchy="false" form="postfix">‖</mo><mn>2</mn></msub><mi>/</mi><mo stretchy="false" form="postfix">‖</mo><mi>A</mi><mi>v</mi><msub><mo stretchy="false" form="postfix">‖</mo><mn>2</mn></msub><mo>&gt;</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\Vert Bv-Av\Vert_2/\Vert Av\Vert_2&gt;10^{-4}</annotation></semantics></math>
+сохраняем прямое произведение и переходим на него для последующих
+итераций. То же решение принимается, если выигрыш при измерении времени
+одного произведения меньше заданного запаса. Эта проба характеризует
+один вектор. Истинная невязка на перезапусках GMRES по-прежнему
+вычисляется с прямым оператором и полной ближней поправкой.</p>
+<ul>
+<li><a href="../scripts/mlfma.py#L9"><code>Tree</code></a> ·
+<code>scripts/mlfma.py</code>, строка 9</li>
+<li><a href="../experiments/mlfma/tree.hpp#L26"><code>Tree</code></a> ·
+<code>experiments/mlfma/tree.hpp</code>, строка 26</li>
+<li><a href="../experiments/mlfma/waves.cuh#L246"><code>Level</code></a>
+· <code>experiments/mlfma/waves.cuh</code>, строка 246</li>
+<li><a href="../experiments/mlfma/waves.cuh#L30"><code>emit</code></a> ·
+<code>experiments/mlfma/waves.cuh</code>, строка 30</li>
+<li><a
+href="../experiments/mlfma/waves.cuh#L124"><code>translate</code></a> ·
+<code>experiments/mlfma/waves.cuh</code>, строка 124</li>
+<li><a
+href="../experiments/mlfma/waves.cuh#L74"><code>receive</code></a> ·
+<code>experiments/mlfma/waves.cuh</code>, строка 74</li>
+<li><a
+href="../facets/krylov.cuh#L516"><code>check_wave_field</code></a> ·
+<code>facets/krylov.cuh</code>, строка 516</li>
+</ul>
+</section>
 </section>
 <section id="от-токов-к-наблюдаемым-величинам" class="level2">
 <h2>От токов к наблюдаемым величинам</h2>
@@ -569,7 +733,7 @@ href="../tests/test_gpu.py#L579"><code>test_gmres_host_bands</code></a>
 затем получается
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mi>P</mi><mi>X</mi></mrow><annotation encoding="application/x-tex">T=PX</annotation></semantics></math>.
 Для полной нормированной T-матрицы</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi></mrow></msub><mo>=</mo><mfrac><msup><mi>λ</mi><mn>2</mn></msup><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mo stretchy="false" form="postfix">∥</mo><mi>T</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mi>F</mi><mn>2</mn></msubsup><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>C</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>=</mo><mi>−</mi><mfrac><msup><mi>λ</mi><mn>2</mn></msup><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mrow><mi mathvariant="normal">Re</mi><mo>&#8289;</mo></mrow><mrow><mi mathvariant="normal">tr</mi><mo>&#8289;</mo></mrow><mi>T</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi></mrow></msub><mo>=</mo><mfrac><msup><mi>λ</mi><mn>2</mn></msup><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mo stretchy="false" form="postfix">∥</mo><mi>T</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mi>F</mi><mn>2</mn></msubsup><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>C</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>=</mo><mo>−</mo><mfrac><msup><mi>λ</mi><mn>2</mn></msup><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mo>Re</mo><mo>tr</mo><mi>T</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
 C_{\mathrm{sca}}=\frac{\lambda^2}{2\pi}\|T\|_F^2,\qquad
 C_{\mathrm{ext}}=-\frac{\lambda^2}{2\pi}\operatorname{Re}\operatorname{tr} T .
 </annotation></semantics></math></p>
@@ -581,28 +745,150 @@ C_{\mathrm{ext}}=-\frac{\lambda^2}{2\pi}\operatorname{Re}\operatorname{tr} T .
 и единицы мкм. Порядок компонент Стокса —
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>,</mo><mi>Q</mi><mo>,</mo><mi>U</mi><mo>,</mo><mi>V</mi></mrow><annotation encoding="application/x-tex">I,Q,U,V</annotation></semantics></math>.
 При
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mi>−</mi><mn>2</mn><mrow><mi mathvariant="normal">Im</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>E</mi><mo>∥</mo></msub><msub><mover><mi>E</mi><mo accent="true">¯</mo></mover><mo>⟂</mo></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">V=-2\operatorname{Im}(E_\parallel\overline E_\perp)</annotation></semantics></math></p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mstyle displaystyle="false"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><mrow><mi mathvariant="normal">tr</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>σ</mi><mi>i</mi></msub><mi>F</mi><msub><mi>σ</mi><mi>j</mi></msub><msup><mi>F</mi><mo>†</mo></msup><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mo stretchy="false" form="prefix">(</mo><msub><mi>σ</mi><mn>0</mn></msub><mo>,</mo><msub><mi>σ</mi><mn>1</mn></msub><mo>,</mo><msub><mi>σ</mi><mn>2</mn></msub><mo>,</mo><msub><mi>σ</mi><mn>3</mn></msub><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>I</mi><mo>,</mo><msub><mi>σ</mi><mi>z</mi></msub><mo>,</mo><msub><mi>σ</mi><mi>x</mi></msub><mo>,</mo><msub><mi>σ</mi><mi>y</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mo>−</mo><mn>2</mn><mo>Im</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>E</mi><mo>∥</mo></msub><msub><mover><mi>E</mi><mo accent="true">¯</mo></mover><mo>⊥</mo></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">V=-2\operatorname{Im}(E_\parallel\overline E_\perp)</annotation></semantics></math></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mfrac displaystyle="false"><mn>1</mn><mn>2</mn></mfrac><mo>tr</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>σ</mi><mi>i</mi></msub><mi>F</mi><msub><mi>σ</mi><mi>j</mi></msub><msup><mi>F</mi><mo>†</mo></msup><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>σ</mi><mn>0</mn></msub><mo>,</mo><msub><mi>σ</mi><mn>1</mn></msub><mo>,</mo><msub><mi>σ</mi><mn>2</mn></msub><mo>,</mo><msub><mi>σ</mi><mn>3</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>I</mi><mo>,</mo><msub><mi>σ</mi><mi>z</mi></msub><mo>,</mo><msub><mi>σ</mi><mi>x</mi></msub><mo>,</mo><msub><mi>σ</mi><mi>y</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 \qquad (\sigma_0,\sigma_1,\sigma_2,\sigma_3)=(I,\sigma_z,\sigma_x,\sigma_y).
 </annotation></semantics></math></p>
 <ul>
-<li><a href="../facets/directions.hpp#L76"><code>accumulate</code></a> ·
-<code>facets/directions.hpp</code>, строка 76</li>
-<li><a href="../facets/directions.hpp#L103"><code>radiation</code></a> ·
-<code>facets/directions.hpp</code>, строка 103</li>
-<li><a href="../surface/radiation.cu#L26"><code>detect</code></a> ·
-<code>surface/radiation.cu</code>, строка 26</li>
-<li><a href="../scripts/project.py#L92"><code>response</code></a> ·
-<code>scripts/project.py</code>, строка 92</li>
-<li><a href="../scripts/project.py#L181"><code>evaluate_many</code></a>
-· <code>scripts/project.py</code>, строка 181</li>
-<li><a href="../scripts/project.py#L134"><code>fourier</code></a> ·
-<code>scripts/project.py</code>, строка 134</li>
+<li><a href="../facets/directions.hpp#L88"><code>accumulate</code></a> ·
+<code>facets/directions.hpp</code>, строка 88</li>
+<li><a href="../facets/directions.hpp#L115"><code>radiation</code></a> ·
+<code>facets/directions.hpp</code>, строка 115</li>
+<li><a href="../surface/radiation.cu#L27"><code>detect</code></a> ·
+<code>surface/radiation.cu</code>, строка 27 При осевом падении
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>,</mo><mi>σ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\widehat{\mathbf d}=(0,0,\sigma)</annotation></semantics></math>
+с
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi><mo>=</mo><mo>±</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\sigma=\pm1</annotation></semantics></math>
+градиент сферической гармоники имеет ненулевые касательные компоненты
+только при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">|m|=1</annotation></semantics></math>.
+На нулевом меридиане для степени
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>ℓ</mo><annotation encoding="application/x-tex">\ell</annotation></semantics></math>
+нормированные полярная и азимутальная компоненты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>,</mo><mi>f</mi></mrow><annotation encoding="application/x-tex">g,f</annotation></semantics></math>
+равны</li>
+</ul>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mo>−</mo><mfrac><mi>m</mi><mn>2</mn></mfrac><msup><mrow><mo stretchy="true" form="prefix">(</mo><mo>−</mo><mi>i</mi><mi>σ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>ℓ</mo></msup><msqrt><mrow><mn>2</mn><mo>ℓ</mo><mo>+</mo><mn>1</mn></mrow></msqrt><mo>,</mo><mspace width="2.0em"></mspace><mi>f</mi><mo>=</mo><mi>i</mi><mi>σ</mi><mi>m</mi><mi>g</mi><mo>,</mo><mspace width="2.0em"></mspace><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>=</mo><mn>1</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
+g=-\frac{m}{2}(-i\sigma)^\ell\sqrt{2\ell+1},\qquad
+f=i\sigma m g,\qquad |m|=1.
+</annotation></semantics></math></p>
+<p>Результат следует из
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><msub><mi>′</mi><mo>ℓ</mo></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>σ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msup><mi>σ</mi><mrow><mo>ℓ</mo><mo>+</mo><mn>1</mn></mrow></msup><mo>ℓ</mo><mrow><mo stretchy="true" form="prefix">(</mo><mo>ℓ</mo><mo>+</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">P&#39;_{\ell}(\sigma)=\sigma^{\ell+1}\ell(\ell+1)/2</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mo>ℓ</mo></msub><annotation encoding="application/x-tex">P_\ell</annotation></semantics></math>
+— полином Лежандра. Для проекции из сохранённой T-матрицы берём только
+столбцы с ненулевой правой частью. У призмы симметричные сектора
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">-s</annotation></semantics></math>
+умножаются на общий блок за одно чтение. Наклонные падения используют
+все нужные моды, включая сколь угодно малые коэффициенты.</p>
+<p>У плоской волны при осевом падении фаза одинакова на всех шести
+поворотах каждого узла. Поперечные векторы поляризации дают гармоники
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">s=1</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">s=-1</annotation></semantics></math>
+по модулю шести. При прямом расчёте для набора только осевых падений
+решаем один парный сектор с обеими вертикальными чётностями. Для набора
+с хотя бы одним наклонным падением сохраняются все секторы.</p>
+<ul>
+<li><a href="../surface/fixed.cpp#L19"><code>fixed</code></a> ·
+<code>surface/fixed.cpp</code>, строка 19</li>
+<li><a href="../scripts/project.py#L41"><code>incident</code></a> ·
+<code>scripts/project.py</code>, строка 41</li>
+<li><a href="../scripts/project.py#L107"><code>_dense_product</code></a>
+· <code>scripts/project.py</code>, строка 107</li>
+<li><a href="../scripts/project.py#L147"><code>apply_columns</code></a>
+· <code>scripts/project.py</code>, строка 147</li>
+<li><a href="../scripts/project.py#L180"><code>response</code></a> ·
+<code>scripts/project.py</code>, строка 180</li>
+<li><a href="../scripts/project.py#L281"><code>evaluate_many</code></a>
+· <code>scripts/project.py</code>, строка 281</li>
+<li><a href="../scripts/project.py#L232"><code>fourier</code></a> ·
+<code>scripts/project.py</code>, строка 232</li>
 <li><a href="../surface/far.cpp#L12"><code>evaluate</code></a> ·
 <code>surface/far.cpp</code>, строка 12</li>
 <li><a href="../scripts/direct_so3.py#L65"><code>mueller</code></a> ·
 <code>scripts/direct_so3.py</code>, строка 65</li>
+</ul>
+<section id="взаимность-для-прямого-расчёта-вдоль-оси" class="level3">
+<h3>Взаимность для прямого расчёта вдоль оси</h3>
+<p>Пусть падающая волна распространяется вдоль единичного вектора
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover><annotation encoding="application/x-tex">\widehat{\mathbf d}</annotation></semantics></math>,
+а
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐚</mi><mo>,</mo><mi>𝐛</mi></mrow><annotation encoding="application/x-tex">\mathbf a,\mathbf b</annotation></semantics></math>
+задают её поляризации,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐚</mi><mo>×</mo><mi>𝐛</mi><mo>=</mo><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover></mrow><annotation encoding="application/x-tex">\mathbf a\times\mathbf b=\widehat{\mathbf d}</annotation></semantics></math>.
+Для угла рассеяния
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi><annotation encoding="application/x-tex">\theta</annotation></semantics></math>
+выбираем направление наблюдения
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐲</mi><annotation encoding="application/x-tex">\mathbf y</annotation></semantics></math>
+и вектор
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐩</mi><annotation encoding="application/x-tex">\mathbf p</annotation></semantics></math>,
+параллельный плоскости рассеяния,</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐲</mi><mo>=</mo><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover><mo>cos</mo><mi>θ</mi><mo>+</mo><mi>𝐚</mi><mo>sin</mo><mi>θ</mi><mo>,</mo><mspace width="2.0em"></mspace><mi>𝐩</mi><mo>=</mo><mi>𝐚</mi><mo>cos</mo><mi>θ</mi><mo>−</mo><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover><mo>sin</mo><mi>θ</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\mathbf y=\widehat{\mathbf d}\cos\theta+\mathbf a\sin\theta,\qquad
+\mathbf p=\mathbf a\cos\theta-\widehat{\mathbf d}\sin\theta .
+</annotation></semantics></math></p>
+<p>Прямая амплитуда
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mo>+</mo></msub><annotation encoding="application/x-tex">F_+</annotation></semantics></math>
+переводит базис
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐚</mi><mo>,</mo><mi>𝐛</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(\mathbf a,\mathbf b)</annotation></semantics></math>
+в
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐩</mi><mo>,</mo><mi>𝐛</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(\mathbf p,\mathbf b)</annotation></semantics></math>.
+Для обратного пути
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mi>𝐲</mi><mo>→</mo><mo>−</mo><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover></mrow><annotation encoding="application/x-tex">-\mathbf y\to-\widehat{\mathbf d}</annotation></semantics></math>
+амплитуда
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mo>−</mo></msub><annotation encoding="application/x-tex">F_-</annotation></semantics></math>
+переводит
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐩</mi><mo>,</mo><mo>−</mo><mi>𝐛</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(\mathbf p,-\mathbf b)</annotation></semantics></math>
+в
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>𝐚</mi><mo>,</mo><mo>−</mo><mi>𝐛</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(\mathbf a,-\mathbf b)</annotation></semantics></math>.
+У обеих троек сохраняется правая ориентация. Взаимность Лоренца для
+изотропной взаимной среды даёт
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mo>+</mo></msub><mo>=</mo><mi>D</mi><msubsup><mi>F</mi><mo>−</mo><mi>𝖳</mi></msubsup><mi>D</mi></mrow><annotation encoding="application/x-tex">F_+=D F_-^{\mathsf{T}} D</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">D=\operatorname{diag}(1,-1)</annotation></semantics></math>.
+Обычное транспонирование в этой формуле не содержит комплексного
+сопряжения. В дискретной задаче с ключом
+<code>--axial-reciprocity</code> берём проекцию</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">m</mi></mrow></msub><mo>=</mo><mfrac displaystyle="false"><mn>1</mn><mn>2</mn></mfrac><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>F</mi><mo>+</mo></msub><mo>+</mo><mi>D</mi><msubsup><mi>F</mi><mo>−</mo><mi>𝖳</mi></msubsup><mi>D</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>ϵ</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mfrac><msqrt><mrow><munder><mo>∑</mo><mi>θ</mi></munder><mo stretchy="false" form="postfix">∥</mo><msub><mi>F</mi><mo>+</mo></msub><mo>−</mo><mi>D</mi><msubsup><mi>F</mi><mo>−</mo><mi>𝖳</mi></msubsup><mi>D</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mi>F</mi><mn>2</mn></msubsup></mrow></msqrt><msqrt><mrow><munder><mo>∑</mo><mi>θ</mi></munder><mo stretchy="false" form="postfix">∥</mo><msub><mi>F</mi><mo>+</mo></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mi>F</mi><mn>2</mn></msubsup></mrow></msqrt></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+F_{\mathrm{sym}}=\tfrac12\left(F_++D F_-^{\mathsf{T}} D\right),\qquad
+\epsilon_{\mathrm{rec}}=
+\frac{\sqrt{\sum_\theta\|F_+-D F_-^{\mathsf{T}}D\|_F^2}}
+     {\sqrt{\sum_\theta\|F_+\|_F^2}} .
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mo>⋅</mo><msub><mo stretchy="false" form="postfix">∥</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\|\cdot\|_F</annotation></semantics></math>
+— норма Фробениуса,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ϵ</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><annotation encoding="application/x-tex">\epsilon_{\mathrm{rec}}</annotation></semantics></math>
+— исходная относительная невязка взаимности для набора углов. Только
+после этой операции получаем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>M</mi><annotation encoding="application/x-tex">M</annotation></semantics></math>
+из
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">m</mi></mrow></msub><annotation encoding="application/x-tex">F_{\mathrm{sym}}</annotation></semantics></math>.
+При обратном ходе вдоль оси смотрит детектор. Его поперечная проекция
+отбирает те же секторы
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mo>±</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">s=\pm1</annotation></semantics></math>
+по модулю шести, даже если обратное падение наклонное. Множитель
+излучения узла с безразмерной координатой
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐫</mi><annotation encoding="application/x-tex">\mathbf r</annotation></semantics></math>
+пропорционален
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><mo>+</mo><mi>i</mi><mover><mi>𝐝</mi><mo accent="true">̂</mo></mover><mo>⋅</mo><mi>𝐫</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">i\exp(+i\widehat{\mathbf d}\cdot\mathbf r)</annotation></semantics></math>.
+Для каждого сектора сворачиваем детектор с симметричными копиями узлов
+один раз. Вторую полную сетку токов для каждого угла хранить не
+требуется. Сопоставление с симметризованной T-матрицей на той же сетке
+проверяет фазы и проекцию. Сходимость по поверхности проверяют
+отдельно.</p>
+<ul>
+<li><a href="../surface/axial.hpp#L10"><code>AxialReverse</code></a> ·
+<code>surface/axial.hpp</code>, строка 10</li>
+<li><a href="../scripts/direct.py#L41"><code>reciprocal_jones</code></a>
+· <code>scripts/direct.py</code>, строка 41</li>
+<li><a
+href="../tests/test_hollow.py#L77"><code>test_axial_reciprocity</code></a>
+· <code>tests/test_hollow.py</code>, строка 77</li>
 </ul>
 <p>При одновременном повороте тела, пучка и плоскости рассеяния
 компоненты
@@ -616,7 +902,7 @@ M_{ij}=\tfrac12\operatorname{tr}(\sigma_i F\sigma_j F^\dagger),
 и
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>,
 то</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>F</mi><mo>′</mo></msup><mo>=</mo><mi>s</mi><mi>D</mi><mi>F</mi><mi>D</mi><mo>,</mo><mspace width="2.0em"></mspace><mo stretchy="false" form="prefix">⟨</mo><msup><mi>M</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">⟩</mo><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><mi>S</mi><mo stretchy="false" form="prefix">⟨</mo><mi>M</mi><mo stretchy="false" form="postfix">⟩</mo><mi>S</mi><mo>,</mo><mspace width="2.0em"></mspace><mi>D</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="1.0em"></mspace><mi>S</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mi>′</mi><mo>=</mo><mi>s</mi><mi>D</mi><mi>F</mi><mi>D</mi><mo>,</mo><mspace width="2.0em"></mspace><mo stretchy="false" form="prefix">⟨</mo><mi>M</mi><mi>′</mi><mo stretchy="false" form="postfix">⟩</mo><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><mi>S</mi><mo stretchy="false" form="prefix">⟨</mo><mi>M</mi><mo stretchy="false" form="postfix">⟩</mo><mi>S</mi><mo>,</mo><mspace width="2.0em"></mspace><mi>D</mi><mo>=</mo><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="1.0em"></mspace><mi>S</mi><mo>=</mo><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
 F&#39;=s D F D,\qquad
 \langle M&#39;\rangle=s^2 S \langle M\rangle S,\qquad
 D=\operatorname{diag}(1,-1),\quad S=\operatorname{diag}(1,1,-1,-1).
@@ -635,11 +921,11 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 </ul>
 <p>Для фиксированного падения направление наблюдения и две касательные
 оси вращаются как единая тройка. В представлении степени
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ℓ</mi><annotation encoding="application/x-tex">\ell</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>ℓ</mo><annotation encoding="application/x-tex">\ell</annotation></semantics></math>
 поворот вокруг фиксированной оси имеет собственные множители
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>e</mi><mrow><mi>i</mi><mi>m</mi><mi>θ</mi></mrow></msup><annotation encoding="application/x-tex">e^{i m\theta}</annotation></semantics></math>
 с
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>m</mi><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><mi>ℓ</mi></mrow><annotation encoding="application/x-tex">|m|\le\ell</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>≤</mo><mo>ℓ</mo></mrow><annotation encoding="application/x-tex">|m|\le\ell</annotation></semantics></math>.
 Поэтому для T до порядка
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
 достаточно
@@ -653,12 +939,13 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 относится к уже усечённой T. Прямая проверка реализована в режиме
 <code>project --direct-angles</code>.</p>
 </section>
+</section>
 <section id="ориентации" class="level2">
 <h2>Ориентации</h2>
 <p>Среднее на группе вращений берётся с мерой
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>α</mi><mspace width="0.167em"></mspace><mi>d</mi><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>β</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>d</mi><mi>γ</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>8</mn><msup><mi>π</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>α</mi><mspace width="0.167em"></mspace><mi>d</mi><mrow><mo stretchy="true" form="prefix">(</mo><mo>cos</mo><mi>β</mi><mo stretchy="true" form="postfix">)</mo></mrow><mspace width="0.167em"></mspace><mi>d</mi><mi>γ</mi><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>8</mn><msup><mi>π</mi><mn>2</mn></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)</annotation></semantics></math>
 при
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mn>1</mn><mo>≤</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>β</mi><mo>≤</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1\le\cos\beta\le1</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn><mo>≤</mo><mo>cos</mo><mi>β</mi><mo>≤</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1\le\cos\beta\le1</annotation></semantics></math>.
 При прямой квадратуре две поляризации решаются один раз на направление.
 Для поворота плоскости рассеяния переиспользуются линейные комбинации
 токов. В
@@ -673,9 +960,9 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>
 не меняет вектор наблюдения. В Jones-матрице поворачиваются два линейных
 базиса. Поэтому амплитуды содержат частоты
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>,</mo><mi>±</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">0,\pm2</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>,</mo><mo>±</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">0,\pm2</annotation></semantics></math>,
 а их попарные произведения в матрице Мюллера содержат только
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>,</mo><mi>±</mi><mn>2</mn><mo>,</mo><mi>±</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">0,\pm2,\pm4</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>,</mo><mo>±</mo><mn>2</mn><mo>,</mo><mo>±</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">0,\pm2,\pm4</annotation></semantics></math>.
 Ни одна из ненулевых частот не делится на три. Равновесная сумма при
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ψ</mi><mo>=</mo><mn>0</mn><mo>,</mo><msup><mn>120</mn><mo>∘</mo></msup><mo>,</mo><msup><mn>240</mn><mo>∘</mo></msup></mrow><annotation encoding="application/x-tex">\psi=0,120^\circ,240^\circ</annotation></semantics></math>
 оставляет ровно нулевую частоту. Для
@@ -685,17 +972,17 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
 Остальные два угла падения требуют уточнения.</p>
 <ul>
-<li><a href="../scripts/bem_cli.py#L623"><code>default_euler</code></a>
-· <code>scripts/bem_cli.py</code>, строка 623</li>
-<li><a href="../facets/directions.hpp#L76"><code>accumulate</code></a> ·
-<code>facets/directions.hpp</code>, строка 76</li>
+<li><a href="../scripts/bem_cli.py#L706"><code>default_euler</code></a>
+· <code>scripts/bem_cli.py</code>, строка 706</li>
+<li><a href="../facets/directions.hpp#L88"><code>accumulate</code></a> ·
+<code>facets/directions.hpp</code>, строка 88</li>
 </ul>
 <p>При рандомизации <code>--rqmc R N K</code> каждой точке
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>∈</mo><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mn>1</mn><msup><mo stretchy="false" form="postfix">)</mo><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">u\in[0,1)^3</annotation></semantics></math>
 сетки Соболя соответствуют
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>β</mi><mo>=</mo><mn>1</mn><mo>−</mo><mn>2</mn><msub><mi>u</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">\cos\beta=1-2u_1</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>cos</mo><mi>β</mi><mo>=</mo><mn>1</mn><mo>−</mo><mn>2</mn><msub><mi>u</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">\cos\beta=1-2u_1</annotation></semantics></math>,
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mo>=</mo><mn>2</mn><mi>π</mi><msub><mi>u</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\phi=2\pi u_2</annotation></semantics></math>,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ψ</mi><mi>j</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><mo stretchy="false" form="prefix">(</mo><mi>j</mi><mo>+</mo><msub><mi>u</mi><mn>3</mn></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>K</mi></mrow><annotation encoding="application/x-tex">\psi_j=2\pi(j+u_3)/K</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ψ</mi><mi>j</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>j</mi><mo>+</mo><msub><mi>u</mi><mn>3</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mi>K</mi></mrow><annotation encoding="application/x-tex">\psi_j=2\pi(j+u_3)/K</annotation></semantics></math>
 для
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>j</mi><mo>&lt;</mo><mi>K</mi></mrow><annotation encoding="application/x-tex">0\le j&lt;K</annotation></semantics></math>.
 Среднее
@@ -705,7 +992,7 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 ориентаций. Для каждого угла и элемента стандартная ошибка среднего по
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>
 независимым сеткам равна</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>s</mi><mover><mi>F</mi><mo accent="true">‾</mo></mover></msub><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mrow><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>R</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>r</mi><mo>=</mo><mn>1</mn></mrow><mi>R</mi></munderover><mo stretchy="false" form="prefix">(</mo><msub><mi>F</mi><mi>r</mi></msub><mo>−</mo><mover><mi>F</mi><mo accent="true">‾</mo></mover><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>s</mi><mover><mi>F</mi><mo accent="true">‾</mo></mover></msub><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mrow><mi>R</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>R</mi><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow></mfrac><munderover><mo>∑</mo><mrow><mi>r</mi><mo>=</mo><mn>1</mn></mrow><mi>R</mi></munderover><msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>F</mi><mi>r</mi></msub><mo>−</mo><mover><mi>F</mi><mo accent="true">‾</mo></mover><mo stretchy="true" form="postfix">)</mo></mrow><mn>2</mn></msup></mrow></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">
 s_{\bar F}=\sqrt{\frac{1}{R(R-1)}\sum_{r=1}^R(F_r-\bar F)^2}.
 </annotation></semantics></math></p>
 <p>Программа приводит приближённую точечную полуширину
@@ -715,37 +1002,37 @@ s_{\bar F}=\sqrt{\frac{1}{R(R-1)}\sum_{r=1}^R(F_r-\bar F)^2}.
 <p>В ансамбле из
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math>
 тел сначала вычисляем
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>r</mi></msub><mo>=</mo><msup><mi>P</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msubsup><mo>∑</mo><mrow><mi>p</mi><mo>=</mo><mn>1</mn></mrow><mi>P</mi></msubsup><msub><mi>F</mi><mrow><mi>p</mi><mi>r</mi></mrow></msub></mrow><annotation encoding="application/x-tex">F_r=P^{-1}\sum_{p=1}^P F_{pr}</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>r</mi></msub><mo>=</mo><msup><mi>P</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msubsup><mo>∑</mo><mrow><mi>p</mi><mo>=</mo><mn>1</mn></mrow><mi>P</mi></msubsup><msub><mi>F</mi><mrow><mi>p</mi><mi>r</mi></mrow></msub></mrow><annotation encoding="application/x-tex">F_r=P^{-1}\sum_{p=1}^P F_{pr}</annotation></semantics></math>.
 При сравнении двух сеток с общими направлениями подставляем
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>F</mi><mi>r</mi><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mo>−</mo><msubsup><mi>F</mi><mi>r</mi><mrow><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow></msubsup></mrow><annotation encoding="application/x-tex">F_r^{(1)}-F_r^{(2)}</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>F</mi><mi>r</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow></msubsup><mo>−</mo><msubsup><mi>F</mi><mi>r</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow></msubsup></mrow><annotation encoding="application/x-tex">F_r^{(1)}-F_r^{(2)}</annotation></semantics></math>
 вместо
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mi>r</mi></msub><annotation encoding="application/x-tex">F_r</annotation></semantics></math>.
 Интервал разности относится к разности средних со знаком. Для контроля
 поверхности отдельно вычисляем средний модуль изменения по телам.</p>
 <p>При
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">u=\cos\theta</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mo>cos</mo><mi>θ</mi></mrow><annotation encoding="application/x-tex">u=\cos\theta</annotation></semantics></math>
 положим
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>r</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><msubsup><mo>∫</mo><mrow><mi>−</mi><mn>1</mn></mrow><mn>1</mn></msubsup><msub><mi>F</mi><mrow><mn>11</mn><mo>,</mo><mi>r</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>d</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">A_r=2\pi\int_{-1}^1 F_{11,r}(u)\,du</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>r</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><msubsup><mo>∫</mo><mrow><mo>−</mo><mn>1</mn></mrow><mn>1</mn></msubsup><msub><mi>F</mi><mrow><mn>11</mn><mo>,</mo><mi>r</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>u</mi><mo stretchy="true" form="postfix">)</mo></mrow><mspace width="0.167em"></mspace><mi>d</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">A_r=2\pi\int_{-1}^1 F_{11,r}(u)\,du</annotation></semantics></math>
 и
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mi>r</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><msubsup><mo>∫</mo><mrow><mi>−</mi><mn>1</mn></mrow><mn>1</mn></msubsup><mi>u</mi><msub><mi>F</mi><mrow><mn>11</mn><mo>,</mo><mi>r</mi></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mi>d</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">B_r=2\pi\int_{-1}^1u F_{11,r}(u)\,du</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mi>r</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><msubsup><mo>∫</mo><mrow><mo>−</mo><mn>1</mn></mrow><mn>1</mn></msubsup><mi>u</mi><msub><mi>F</mi><mrow><mn>11</mn><mo>,</mo><mi>r</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>u</mi><mo stretchy="true" form="postfix">)</mo></mrow><mspace width="0.167em"></mspace><mi>d</mi><mi>u</mi></mrow><annotation encoding="application/x-tex">B_r=2\pi\int_{-1}^1u F_{11,r}(u)\,du</annotation></semantics></math>.
 Тогда
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi></mrow></msub><mo>=</mo><mover><mi>A</mi><mo accent="true">‾</mo></mover></mrow><annotation encoding="application/x-tex">C_{\mathrm{sca}}=\bar A</annotation></semantics></math>
 и
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mover><mi>B</mi><mo accent="true">‾</mo></mover><mi>/</mi><mover><mi>A</mi><mo accent="true">‾</mo></mover></mrow><annotation encoding="application/x-tex">g=\bar B/\bar A</annotation></semantics></math>.
 При интегрировании по Кленшоу — Кёртису вклад
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">T_j(u)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>j</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>u</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">T_j(u)</annotation></semantics></math>
 в интеграл по
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>
 равен
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msup><mi>j</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2/(1-j^2)</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>−</mo><msup><mi>j</mi><mn>2</mn></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">2/(1-j^2)</annotation></semantics></math>
 для чётных
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
 и нулю для нечётных. Для
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>g</mi><annotation encoding="application/x-tex">g</annotation></semantics></math>
 вычисляем
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mrow><mi>−</mi><mi>r</mi></mrow></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>B</mi><mi>i</mi></msub><mo>−</mo><msub><mi>B</mi><mi>r</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>A</mi><mi>i</mi></msub><mo>−</mo><msub><mi>A</mi><mi>r</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">g_{-r}=(\sum_i B_i-B_r)/(\sum_i A_i-A_r)</annotation></semantics></math>.
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mrow><mo>−</mo><mi>r</mi></mrow></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>B</mi><mi>i</mi></msub><mo>−</mo><msub><mi>B</mi><mi>r</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>A</mi><mi>i</mi></msub><mo>−</mo><msub><mi>A</mi><mi>r</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">g_{-r}=(\sum_i B_i-B_r)/(\sum_i A_i-A_r)</annotation></semantics></math>.
 Оценка дисперсии равна
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>R</mi><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><msup><mi>R</mi><mrow><mi>−</mi><mn>1</mn></mrow></msup><msub><mo>∑</mo><mi>r</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>g</mi><mrow><mi>−</mi><mi>r</mi></mrow></msub><mo>−</mo><msub><mover><mi>g</mi><mo accent="true">‾</mo></mover><mo>−</mo></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">(R-1)R^{-1}\sum_r(g_{-r}-\bar g_{-})^2</annotation></semantics></math>.</p>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>R</mi><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><msup><mi>R</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msub><mo>∑</mo><mi>r</mi></msub><msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>g</mi><mrow><mo>−</mo><mi>r</mi></mrow></msub><mo>−</mo><msub><mover><mi>g</mi><mo accent="true">‾</mo></mover><mo>−</mo></msub><mo stretchy="true" form="postfix">)</mo></mrow><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">(R-1)R^{-1}\sum_r(g_{-r}-\bar g_{-})^2</annotation></semantics></math>.</p>
 <ul>
 <li><a
 href="../scripts/orientation.py#L48"><code>angular_integrals</code></a>
@@ -755,8 +1042,8 @@ href="../scripts/orientation.py#L48"><code>angular_integrals</code></a>
 <li><a href="../scripts/orientation.py#L188"><code>paired</code></a> ·
 <code>scripts/orientation.py</code>, строка 188</li>
 <li><a
-href="../scripts/bem_cli.py#L780"><code>ensemble_average</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 780</li>
+href="../scripts/bem_cli.py#L865"><code>ensemble_average</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 865</li>
 <li><a
 href="../tests/test_checkpoint.py#L119"><code>test_resume_scrambled_ensemble</code></a>
 · <code>tests/test_checkpoint.py</code>, строка 119</li>
@@ -768,36 +1055,529 @@ href="../tests/test_checkpoint.py#L119"><code>test_resume_scrambled_ensemble</co
 <p>Для разложения до
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
 степени полиномов усреднённой матрицы в
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">\cos\theta</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>cos</mo><mi>θ</mi></mrow><annotation encoding="application/x-tex">\cos\theta</annotation></semantics></math>
 не превосходят
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>L</mi></mrow><annotation encoding="application/x-tex">2L</annotation></semantics></math>.
 Сохранённые в <code>angular.bin</code> значения на узлах Чебышёва дают
 эти полиномы при любом угле. Вариант Гаусса использует конечную
 спектральную свёртку. Для общего тела амплитуды усредняются через
 коэффициенты связи в модифицированной реализации MSTM.</p>
+<p>Для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
+ненулевые коэффициенты связывают входной азимутальный порядок
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>
+с выходным порядком
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>m</mi><mo>+</mo><mn>6</mn><mi>v</mi></mrow><annotation encoding="application/x-tex">t=m+6v</annotation></semantics></math>.
+Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+целое. После интегрирования по азимуту
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>α</mi><annotation encoding="application/x-tex">\alpha</annotation></semantics></math>
+произведения разных гармоник исчезают, поскольку</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1</mn><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><msubsup><mo>∫</mo><mn>0</mn><mrow><mn>2</mn><mi>π</mi></mrow></msubsup><msup><mi>e</mi><mrow><mn>6</mn><mi>i</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>v</mi><mo>−</mo><mi>v</mi><mi>′</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>α</mi></mrow></msup><mspace width="0.167em"></mspace><mi>d</mi><mi>α</mi><mo>=</mo><msub><mi>δ</mi><mrow><mi>v</mi><mi>v</mi><mi>′</mi></mrow></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\frac{1}{2\pi}\int_0^{2\pi} e^{6i(v-v&#39;)\alpha}\,d\alpha=\delta_{vv&#39;}.
+</annotation></semantics></math></p>
+<p>Символ Кронекера
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>δ</mi><mrow><mi>v</mi><mi>v</mi><mi>′</mi></mrow></msub><annotation encoding="application/x-tex">\delta_{vv&#39;}</annotation></semantics></math>
+равен единице при совпадении индексов и нулю иначе. Поэтому вклады можно
+складывать по частям. Для каждого
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi><mo>≥</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">v\ge 0</annotation></semantics></math>
+остаётся
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>M</mi><mo>+</mo><mn>1</mn><mo>−</mo><mn>6</mn><mi>v</mi></mrow><annotation encoding="application/x-tex">2M+1-6v</annotation></semantics></math>
+пар
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>t</mi><mo>,</mo><mi>m</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(t,m)</annotation></semantics></math>
+при ограничении
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">|</mo><mi>t</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>,</mo><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>≤</mo><mi>M</mi></mrow><annotation encoding="application/x-tex">|t|,|m|\le M</annotation></semantics></math>.
+Пары
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mi>v</mi></mrow><annotation encoding="application/x-tex">-v</annotation></semantics></math>
+связаны отражением, поэтому вклад положительной гармоники удвоен. Число
+гармоник в очередной части определяется свободной памятью GPU. Верхняя
+граница на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+и степень разложения
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
+при этом сохраняются.</p>
+<p>Для вращения на полярный угол
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>β</mi><annotation encoding="application/x-tex">\beta</annotation></semantics></math>
+используется симметрия вещественной малой матрицы Вигнера степени
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo>ℓ</mo><annotation encoding="application/x-tex">\ell</annotation></semantics></math>
+с индексами
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><annotation encoding="application/x-tex">t,k</annotation></semantics></math>,</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>d</mi><mrow><mo>−</mo><mi>t</mi><mo>,</mo><mo>−</mo><mi>k</mi></mrow><mo>ℓ</mo></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><mi>β</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>t</mi><mo>−</mo><mi>k</mi></mrow></msup><msubsup><mi>d</mi><mrow><mi>t</mi><mo>,</mo><mi>k</mi></mrow><mo>ℓ</mo></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><mi>β</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+d^\ell_{-t,-k}(\beta)=(-1)^{t-k}d^\ell_{t,k}(\beta).
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>
+обозначает азимутальный порядок в повёрнутой системе. Два
+противоположных индекса получаются из одной рекурсии. В центральной
+строке
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">t=0</annotation></semantics></math>
+достаточно
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>≥</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">k\ge 0</annotation></semantics></math>.
+В сжатой таблице для пары
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>t</mi><mo>,</mo><mi>m</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(t,m)</annotation></semantics></math>
+остаются выходные степени
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>≥</mo><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mrow><mo stretchy="true" form="prefix">|</mo><mi>t</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">n\ge\max(1,|t|)</annotation></semantics></math>
+и входные степени
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>ℓ</mo><mo>≥</mo><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mrow><mo stretchy="true" form="prefix">|</mo><mi>m</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\ell\ge\max(1,|m|)</annotation></semantics></math>
+до
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
+включительно. Перед матричным умножением нули восстанавливаются только в
+текущей части таблицы.</p>
 <ul>
 <li><a href="../scripts/direct.py#L24"><code>fold_d6h</code></a> ·
 <code>scripts/direct.py</code>, строка 24</li>
-<li><a href="../surface/angular.cpp#L307"><code>integrate</code></a> ·
-<code>surface/angular.cpp</code>, строка 307</li>
+<li><a
+href="../surface/angular.hpp#L45"><code>compact_offsets</code></a> ·
+<code>surface/angular.hpp</code>, строка 45</li>
+<li><a href="../surface/angular.hpp#L154"><code>add_columns</code></a> ·
+<code>surface/angular.hpp</code>, строка 154</li>
+<li><a href="../surface/post.cpp#L23"><code>SectorReader</code></a> ·
+<code>surface/post.cpp</code>, строка 23</li>
+<li><a href="../surface/angular.cpp#L212"><code>evaluate</code></a> ·
+<code>surface/angular.cpp</code>, строка 212</li>
+<li><a href="../surface/angular.cpp#L313"><code>integrate</code></a> ·
+<code>surface/angular.cpp</code>, строка 313</li>
 <li><a
 href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 · <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</li>
 <li><a href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
 <code>scripts/quadrature.py</code>, строка 9</li>
-<li><a href="../scripts/bem_cli.py#L1272"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1272</li>
+<li><a href="../scripts/bem_cli.py#L1382"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1382</li>
 </ul>
+</section>
+<section id="независимое-усреднение-по-направлениям-у-призмы"
+class="level2">
+<h2>Независимое усреднение по направлениям у призмы</h2>
+<p>Для входной плоской волны с поляризациями
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>1</mn><mo>,</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">p=1,2</annotation></semantics></math>
+определяем правые части
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mi>p</mi></msub><annotation encoding="application/x-tex">B_p</annotation></semantics></math>
+граничного уравнения. После решения для обоих токов вычисляем
+комплексные амплитуды для всех поворотов плоскости рассеяния.
+Коэффициенты сферического разложения в этом способе не требуются.
+Множитель
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>8</mn><msup><mi>π</mi><mn>2</mn></msup><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">1/(8\pi^2)</annotation></semantics></math>
+в мере Хаара и кратность орбиты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
+дают для зеркально чётных элементов</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">⟨</mo><msub><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>θ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="false" form="postfix">⟩</mo><mo>=</mo><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><mi>d</mi><mi>z</mi><mspace width="0.167em"></mspace><mfrac><mn>6</mn><mi>π</mi></mfrac><msubsup><mo>∫</mo><mn>0</mn><mrow><mi>π</mi><mi>/</mi><mn>6</mn></mrow></msubsup><mi>d</mi><mi>ϕ</mi><mspace width="0.167em"></mspace><mfrac><mn>1</mn><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><msubsup><mo>∫</mo><mn>0</mn><mrow><mn>2</mn><mi>π</mi></mrow></msubsup><mi>d</mi><mi>ψ</mi><mspace width="0.222em"></mspace><msub><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>θ</mi><mo>;</mo><mo>arccos</mo><mi>z</mi><mo>,</mo><mi>ϕ</mi><mo>,</mo><mi>ψ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\langle M_{ij}(\theta)\rangle =
+\int_0^1 dz\,\frac{6}{\pi}\int_0^{\pi/6} d\phi\,
+\frac{1}{2\pi}\int_0^{2\pi} d\psi\ M_{ij}(\theta;\arccos z,\phi,\psi).
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><mo>cos</mo><mi>β</mi></mrow><annotation encoding="application/x-tex">z=\cos\beta</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>β</mi><annotation encoding="application/x-tex">\beta</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϕ</mi><annotation encoding="application/x-tex">\phi</annotation></semantics></math>
+— полярный угол и азимут падающего луча в системе частицы,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>
+— поворот плоскости рассеяния,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi><annotation encoding="application/x-tex">\theta</annotation></semantics></math>
+— угол наблюдения. Зеркальному образу соответствует
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mi>M</mi><mi>D</mi></mrow><annotation encoding="application/x-tex">D M D</annotation></semantics></math>
+при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">D=\operatorname{diag}(1,1,-1,-1)</annotation></semantics></math>.
+Поэтому элементы, меняющие знак при таком преобразовании, в среднем
+обращаются в нуль. Взаимность оставшихся элементов при прямом усреднении
+можно проверить независимо.</p>
+<p>В модуле <code>direct_orientations</code> используем полусетку
+Кленшоу — Кёртиса
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>i</mi></msub><mo>=</mo><mo>cos</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>π</mi><mi>i</mi><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mi>n</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">z_i=\cos(\pi i/(2n))</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>i</mi><mo>≤</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">0\le i\le n</annotation></semantics></math>,
+и трапеции на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ϕ</mi><mi>j</mi></msub><mo>=</mo><mi>π</mi><mi>j</mi><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>6</mn><mi>a</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\phi_j=\pi j/(6a)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>j</mi><mo>≤</mo><mi>a</mi></mrow><annotation encoding="application/x-tex">0\le j\le a</annotation></semantics></math>.
+У концов азимутального интервала веса
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mi>a</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">1/(2a)</annotation></semantics></math>,
+у внутренних точек
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mi>a</mi></mrow><annotation encoding="application/x-tex">1/a</annotation></semantics></math>.
+Повороты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ψ</mi><mi>k</mi></msub><mo>=</mo><mn>2</mn><mi>π</mi><mi>k</mi><mi>/</mi><mi>g</mi></mrow><annotation encoding="application/x-tex">\psi_k=2\pi k/g</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>k</mi><mo>&lt;</mo><mi>g</mi></mrow><annotation encoding="application/x-tex">0\le k&lt;g</annotation></semantics></math>,
+имеют вес
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mi>g</mi></mrow><annotation encoding="application/x-tex">1/g</annotation></semantics></math>.
+Удвоение
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+или
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math>
+сохраняет все старые узлы. Для каждого контрольного среднего
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math>
+сравниваем с полной сеткой
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math>
+величину
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>max</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>,</mo><mi>θ</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">|</mo><msub><mi>C</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>−</mo><msub><mi>F</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo stretchy="true" form="postfix">|</mo></mrow><mi>/</mi><msub><mi>F</mi><mn>11</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>θ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\max_{i,j,\theta}|C_{ij}-F_{ij}|/F_{11}(\theta)</annotation></semantics></math>.
+Проверяем отдельно половинное число интервалов по каждой координате, их
+совместное уменьшение и предыдущий полный уровень. Это оценка
+чувствительности к ориентационной квадратуре.</p>
+<ul>
+<li><a href="../surface/probes.hpp#L51"><code>excite</code></a> ·
+<code>surface/probes.hpp</code>, строка 51</li>
+<li><a href="../surface/stream_traces.cu#L8"><code>plane_rhs</code></a>
+· <code>surface/stream_traces.cu</code>, строка 8</li>
+<li><a
+href="../surface/stream_traces.cu#L43"><code>unfold_rhs</code></a> ·
+<code>surface/stream_traces.cu</code>, строка 43</li>
+<li><a
+href="../scripts/direct_orientations.py#L26"><code>ring_weights</code></a>
+· <code>scripts/direct_orientations.py</code>, строка 26</li>
+<li><a
+href="../scripts/direct_orientations.py#L352"><code>double_rolls</code></a>
+· <code>scripts/direct_orientations.py</code>, строка 352</li>
+<li><a
+href="../scripts/direct_orientations.py#L557"><code>reduce_level</code></a>
+· <code>scripts/direct_orientations.py</code>, строка 557</li>
+</ul>
+<section id="восстановление-комплексных-токов-по-азимуту"
+class="level3">
+<h3>Восстановление комплексных токов по азимуту</h3>
+<p>Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math>
+— матрица граничной задачи в системе координат частицы,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>β</mi><mo>,</mo><mi>ϕ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">X(\beta,\phi)</annotation></semantics></math>
+— два столбца токов для двух линейных поляризаций,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>β</mi><mo>,</mo><mi>ϕ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">B(\beta,\phi)</annotation></semantics></math>
+— соответствующие падающие поля. При фиксированной геометрии
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>X</mi><mo>=</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">AX=B</annotation></semantics></math>
+с одним и тем же
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math>
+для всех углов. Зависимость фазы от
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϕ</mi><annotation encoding="application/x-tex">\phi</annotation></semantics></math>
+даёт разложение Якоби — Ангера</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>e</mi><mrow><mi>i</mi><mi>t</mi><mo>cos</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>ϕ</mi><mo>−</mo><mi>α</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></msup><mo>=</mo><munderover><mo>∑</mo><mrow><mi>m</mi><mo>=</mo><mo>−</mo><mi>∞</mi></mrow><mo accent="false">∞</mo></munderover><msup><mi>i</mi><mi>m</mi></msup><msub><mi>J</mi><mi>m</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>t</mi><mo stretchy="true" form="postfix">)</mo></mrow><msup><mi>e</mi><mrow><mi>i</mi><mi>m</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>ϕ</mi><mo>−</mo><mi>α</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></msup><mo>,</mo><mspace width="2.0em"></mspace><mi>t</mi><mo>=</mo><msub><mi>k</mi><mn>0</mn></msub><mi>ρ</mi><mo>sin</mo><mi>β</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
+e^{it\cos(\phi-\alpha)}
+=\sum_{m=-\infty}^{\infty}i^m J_m(t)e^{im(\phi-\alpha)},
+\qquad t=k_0\rho\sin\beta.
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>i</mi><mn>2</mn></msup><mo>=</mo><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">i^2=-1</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>J</mi><mi>m</mi></msub><annotation encoding="application/x-tex">J_m</annotation></semantics></math>
+— функция Бесселя первого рода порядка
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ρ</mi><mo>,</mo><mi>α</mi></mrow><annotation encoding="application/x-tex">\rho,\alpha</annotation></semantics></math>
+— расстояние от оси столбика и азимут узла. Постоянный по
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϕ</mi><annotation encoding="application/x-tex">\phi</annotation></semantics></math>
+множитель
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>e</mi><mrow><mi>i</mi><msub><mi>k</mi><mn>0</mn></msub><mi>z</mi><mo>cos</mo><mi>β</mi></mrow></msup><annotation encoding="application/x-tex">e^{ik_0 z\cos\beta}</annotation></semantics></math>
+опущен,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math>
+здесь высота узла. Компоненты векторов поляризации сдвигают порядок не
+более чем на единицу. Используем максимальный аргумент
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mo>*</mo></msub><mo>=</mo><msub><mi>k</mi><mn>0</mn></msub><mi>R</mi><mo>sin</mo><mi>β</mi></mrow><annotation encoding="application/x-tex">t_*=k_0 R\sin\beta</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>
+— радиус основания по вершинам. Для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mo>*</mo></msub><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">t_*&gt;0</annotation></semantics></math>
+выбираем минимальное целое число
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
+проб на сектор
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>30</mn><mo>∘</mo></msup><annotation encoding="application/x-tex">30^\circ</annotation></semantics></math>,
+при котором</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>m</mi><mn>0</mn></msub><mo>=</mo><mn>6</mn><mi>q</mi><mo>−</mo><mn>1</mn><mo>&gt;</mo><msub><mi>t</mi><mo>*</mo></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>u</mi><mo>=</mo><mo>arcosh</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>m</mi><mn>0</mn></msub><mi>/</mi><msub><mi>t</mi><mo>*</mo></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mfrac><mrow><mn>8</mn><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><msqrt><mrow><msubsup><mi>m</mi><mn>0</mn><mn>2</mn></msubsup><mo>−</mo><msubsup><mi>t</mi><mo>*</mo><mn>2</mn></msubsup></mrow></msqrt><mo>−</mo><msub><mi>m</mi><mn>0</mn></msub><mi>u</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><mrow><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>u</mi></mrow></msup></mrow></mfrac><mo>≤</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>8</mn></mrow></msup><mi>.</mi></mrow><annotation encoding="application/x-tex">
+m_0=6q-1&gt;t_*,\qquad u=\operatorname{arcosh}(m_0/t_*),\qquad
+\frac{8\exp(\sqrt{m_0^2-t_*^2}-m_0 u)}{1-e^{-u}}\le10^{-8}.
+</annotation></semantics></math></p>
+<p>Сдвиг контура в интеграле для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>J</mi><mi>m</mi></msub><annotation encoding="application/x-tex">J_m</annotation></semantics></math>
+даёт верхнюю оценку
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>t</mi><mo>*</mo></msub><mo>sinh</mo><mi>u</mi><mo>−</mo><mi>m</mi><mi>u</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\exp(t_*\sinh u-m u)</annotation></semantics></math>
+для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">m&gt;0</annotation></semantics></math>.
+Суммирование геометрического хвоста с учётом обоих знаков и наложения
+гармоник даёт указанный запас. При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mo>*</mo></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">t_*=0</annotation></semantics></math>
+хватает одной пробы. Оценка относится к падающему полю. Плохо
+обусловленная граничная система может усилить ошибку.</p>
+<p>Середины
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ϕ</mi><mi>j</mi></msub><mo>=</mo><mi>π</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>j</mi><mo>+</mo><mn>1</mn><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>6</mn><mi>q</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\phi_j=\pi(j+1/2)/(6q)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>j</mi><mo>&lt;</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">0\le j&lt;q</annotation></semantics></math>,
+дают
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mn>12</mn><mi>q</mi></mrow><annotation encoding="application/x-tex">N=12q</annotation></semantics></math>
+равноотстоящих направлений после шести поворотов и отражения. Для
+проектора симметрии с номером
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
+поворот на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mi>π</mi><mi>/</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">g\pi/3</annotation></semantics></math>
+вносит фазу
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mi>s</mi><mi>g</mi><mi>π</mi><mi>/</mi><mn>3</mn></mrow></msup><annotation encoding="application/x-tex">e^{-isg\pi/3}</annotation></semantics></math>,
+у парного проектора фаза сопряжена. Отражение
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mo>↦</mo><mi>π</mi><mo>−</mo><mi>ϕ</mi></mrow><annotation encoding="application/x-tex">\phi\mapsto\pi-\phi</annotation></semantics></math>
+меняет местами парные проекторы и меняет знак второй поляризации. В
+одномерных подпространствах используем собственный знак отражения.</p>
+<p>Коэффициент переноса из азимута
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>α</mi><mi>j</mi></msub><annotation encoding="application/x-tex">\alpha_j</annotation></semantics></math>
+полного круга в заданный
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϕ</mi><annotation encoding="application/x-tex">\phi</annotation></semantics></math>
+для чётного числа узлов равен</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>N</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>δ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mfrac><mrow><mo>sin</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>N</mi><mi>δ</mi><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><mrow><mi>N</mi><mo>tan</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>δ</mi><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><mi>δ</mi><mo>=</mo><mi>ϕ</mi><mo>−</mo><msub><mi>α</mi><mi>j</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>D</mi><mi>N</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mn>0</mn><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mn>1</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
+D_N(\delta)=\frac{\sin(N\delta/2)}{N\tan(\delta/2)},\qquad
+\delta=\phi-\alpha_j,\qquad D_N(0)=1.
+</annotation></semantics></math></p>
+<p>Поскольку решение линейно по правой части, применяем веса
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>N</mi></msub><annotation encoding="application/x-tex">D_N</annotation></semantics></math>
+к токам до вычисления поля и квадратичных произведений Джонса. Если
+сжимаем только азимут и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">q+1</annotation></semantics></math>
+не меньше числа запрошенных направлений, решаем их все. Иначе решаем
+также контрольный азимут, максимально удалённый от проб. Вес его токов
+при восстановлении равен нулю. После развёртки обеих поляризаций требуем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">‖</mo><msub><mi>X</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>−</mo><msub><mi>X</mi><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">r</mi></mrow></msub><msub><mo stretchy="false" form="postfix">‖</mo><mi>F</mi></msub><mi>/</mi><mo stretchy="false" form="postfix">‖</mo><msub><mi>X</mi><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">r</mi></mrow></msub><msub><mo stretchy="false" form="postfix">‖</mo><mi>F</mi></msub><mo>≤</mo><mn>2</mn><mo>⋅</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\Vert X_{\mathrm{rec}}-X_{\mathrm{dir}}\Vert_F/\Vert X_{\mathrm{dir}}\Vert_F\le2\cdot10^{-4}</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">‖</mo><mo>⋅</mo><msub><mo stretchy="false" form="postfix">‖</mo><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">\Vert\cdot\Vert_F</annotation></semantics></math>
+— корень из суммы квадратов модулей всех компонент.</p>
+<p>Отдельный режим <code>reduced_rings</code> меняет саму квадратуру. На
+широте
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>β</mi><mi>i</mi></msub><annotation encoding="application/x-tex">\beta_i</annotation></semantics></math>
+начинаем с
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>i</mi></msub><mo>=</mo><mi>a</mi></mrow><annotation encoding="application/x-tex">a_i=a</annotation></semantics></math>
+и делим
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>i</mi></msub><annotation encoding="application/x-tex">a_i</annotation></semantics></math>
+пополам, пока результат чётный и не меньше
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>6</mn><mo>,</mo><mi>a</mi><msup><mo>sin</mo><mn>2</mn></msup><msub><mi>β</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\max(6,a\sin^2\beta_i)</annotation></semantics></math>.
+Веса вычисляются с местным числом интервалов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>i</mi></msub><annotation encoding="application/x-tex">a_i</annotation></semantics></math>.
+Контроль по азимуту берёт каждый второй узел каждой широты, включая
+широты с минимальным числом интервалов. Это эмпирическое правило
+распределения узлов с отдельной проверкой сходимости.</p>
+<ul>
+<li><a href="../surface/azimuth.hpp#L26"><code>samples</code></a> ·
+<code>surface/azimuth.hpp</code>, строка 26</li>
+<li><a href="../surface/azimuth.hpp#L101"><code>kernel</code></a> ·
+<code>surface/azimuth.hpp</code>, строка 101</li>
+<li><a href="../surface/azimuth.hpp#L108"><code>weights</code></a> ·
+<code>surface/azimuth.hpp</code>, строка 108</li>
+<li><a href="../surface/stream_traces.hpp#L274"><code>load</code></a> ·
+<code>surface/stream_traces.hpp</code>, строка 274</li>
+<li><a
+href="../scripts/direct_orientations.py#L48"><code>ring_intervals</code></a>
+· <code>scripts/direct_orientations.py</code>, строка 48</li>
+</ul>
+</section>
+<section id="восстановление-токов-по-полярному-углу" class="level3">
+<h3>Восстановление токов по полярному углу</h3>
+<p>Для режима <code>spectral_polar</code> нужны все широты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>β</mi><mi>i</mi></msub><mo>=</mo><mi>i</mi><mi>π</mi><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mi>n</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\beta_i=i\pi/(2n)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>i</mi><mo>≤</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">0\le i\le n</annotation></semantics></math>,
+в одном пакете, включая полюс и экватор. Число интервалов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+чётно. На чётных широтах восстанавливаем полный круг по пробам в
+азимуте. На нечётных широтах ищем токи в серединах интервалов. На каждой
+широте сохраняем отдельное прямое решение для контроля. Оно имеет
+нулевой вес в интерполянте.</p>
+<p>При фиксированном азимуте радиус проекции любой точки частицы на
+плоскость меридиана в единицах
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><msub><mi>k</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">1/k_0</annotation></semantics></math>
+ограничен числом
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><msub><mi>k</mi><mn>0</mn></msub><msqrt><mrow><msup><mi>R</mi><mn>2</mn></msup><mo>+</mo><msup><mi>H</mi><mn>2</mn></msup><mi>/</mi><mn>4</mn></mrow></msqrt></mrow><annotation encoding="application/x-tex">D=k_0\sqrt{R^2+H^2/4}</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>
+— радиус основания,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math>
+— высота. Расстояние между чётными широтами равно
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Δ</mi><mo>=</mo><mi>π</mi><mi>/</mi><mi>n</mi></mrow><annotation encoding="application/x-tex">\Delta=\pi/n</annotation></semantics></math>.
+Для каждого нечётного
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>
+используем пары равноудалённых чётных широт</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>X</mi><mo accent="true">̃</mo></mover><mi>i</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>ϕ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>p</mi><mo>−</mo><mn>1</mn></mrow></munderover><msub><mi>w</mi><mi>j</mi></msub><mspace width="0.167em"></mspace><mrow><mo stretchy="true" form="prefix">[</mo><msub><mi>X</mi><mrow><mi>i</mi><mo>−</mo><mn>2</mn><mi>j</mi><mo>−</mo><mn>1</mn></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>ϕ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><msub><mi>X</mi><mrow><mi>i</mi><mo>+</mo><mn>2</mn><mi>j</mi><mo>+</mo><mn>1</mn></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>ϕ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\widetilde X_i(\phi)=\sum_{j=0}^{p-1} w_j\,
+ \left[X_{i-2j-1}(\phi)+X_{i+2j+1}(\phi)\right].
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>
+— число пар,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mi>j</mi></msub><annotation encoding="application/x-tex">w_j</annotation></semantics></math>
+— вещественный вес одного соседа. Если индекс отрицателен, переходим к
+положительному через поворот на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>π</mi><annotation encoding="application/x-tex">\pi</annotation></semantics></math>
+и меняем знак обеих поляризаций. В секторе
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>
+общий множитель равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>s</mi></msup></mrow><annotation encoding="application/x-tex">-(-1)^s</annotation></semantics></math>.
+При индексе
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>&gt;</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">k&gt;n</annotation></semantics></math>
+отражаем его в
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>n</mi><mo>−</mo><mi>k</mi></mrow><annotation encoding="application/x-tex">2n-k</annotation></semantics></math>.
+В подпространстве с номером вертикальной чётности
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>0</mn><mo>,</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">h=0,1</annotation></semantics></math>
+поляризация
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>𝐞</mi><mi>β</mi></msub><annotation encoding="application/x-tex">\mathbf e_\beta</annotation></semantics></math>
+получает множитель
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mrow><mo stretchy="true" form="prefix">(</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>h</mi></msup><annotation encoding="application/x-tex">(-1)^h</annotation></semantics></math>,
+а
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>𝐞</mi><mi>ϕ</mi></msub><annotation encoding="application/x-tex">\mathbf e_\phi</annotation></semantics></math>
+получает противоположный знак. Эти операции следуют из преобразования
+касательной пары базисных векторов при отражении
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>↦</mo><mo>−</mo><mi>z</mi></mrow><annotation encoding="application/x-tex">z\mapsto-z</annotation></semantics></math>.</p>
+<p>Для гармоники с целым индексом
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>
+положим
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ω</mi><mo>=</mo><mi>m</mi><mi>Δ</mi></mrow><annotation encoding="application/x-tex">\omega=m\Delta</annotation></semantics></math>.
+Множитель интерполяции и его отклонение от единицы задаются формулой</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mi>p</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>ω</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mn>2</mn><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>p</mi><mo>−</mo><mn>1</mn></mrow></munderover><msub><mi>w</mi><mi>j</mi></msub><mo>cos</mo><mrow><mo stretchy="true" form="prefix">(</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>j</mi><mo>+</mo><mn>1</mn><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>ω</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>δ</mi><mi>m</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">|</mo><mn>1</mn><mo>−</mo><msub><mi>G</mi><mi>p</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>m</mi><mi>Δ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">|</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+G_p(\omega)=2\sum_{j=0}^{p-1} w_j\cos((j+1/2)\omega),
+\qquad \delta_m=|1-G_p(m\Delta)|.
+</annotation></semantics></math></p>
+<p>Для выбора весов берём пробную границу спектра
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mo stretchy="false" form="prefix">⌈</mo><mi>D</mi><mo>+</mo><mn>2</mn><mo>,</mo><mn>35</mn><mroot><mi>D</mi><mn>3</mn></mroot><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">⌉</mo><mo>&lt;</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">M=\lceil D+2{,}35\sqrt[3]{D}+1\rceil&lt;n</annotation></semantics></math>.
+На отрезке
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">[</mo><mo>cos</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>M</mi><mi>Δ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mn>1</mn><mo stretchy="true" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[\cos(M\Delta),1]</annotation></semantics></math>
+по
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>
+узлам Чебышёва интерполируем функцию
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><mrow><mn>2</mn><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><mi>x</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></msqrt><annotation encoding="application/x-tex">\sqrt{2/(1+x)}</annotation></semantics></math>
+полиномом
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>p</mi><mo>−</mo><mn>1</mn></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>x</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">P_{p-1}(x)</annotation></semantics></math>
+степени до
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">p-1</annotation></semantics></math>.
+Тогда
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>cos</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>ω</mi><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>P</mi><mrow><mi>p</mi><mo>−</mo><mn>1</mn></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><mo>cos</mo><mi>ω</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\cos(\omega/2)P_{p-1}(\cos\omega)</annotation></semantics></math>
+приближает единицу. Его коэффициенты в базисе косинусов полуцелого
+порядка получаем дискретным косинусным преобразованием четвёртого типа.
+Число
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>,</mo><mn>35</mn></mrow><annotation encoding="application/x-tex">2{,}35</annotation></semantics></math>
+задаёт начальный выбор диапазона. Итоговый контроль использует
+фактически полученные веса на всех частотах.</p>
+<p>Для скалярной компоненты падающего поля единичной амплитуды
+используем неравенство Коши — Буняковского и тождество Парсеваля в
+низкой части спектра. На высоких частотах применяем оценку коэффициентов
+Бесселя с запасом на сдвиг порядка поляризацией. Обозначим
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi>m</mi></msub><mo>=</mo><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>D</mi><mo>,</mo><mi>m</mi><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">k_m=\max(D,m-1)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>m</mi></msub><mo>=</mo><mo>arcosh</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>k</mi><mi>m</mi></msub><mi>/</mi><mi>D</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">u_m=\operatorname{arcosh}(k_m/D)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mi>m</mi></msub><mo>=</mo><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>D</mi><mo>sinh</mo><msub><mi>u</mi><mi>m</mi></msub><mo>−</mo><msub><mi>k</mi><mi>m</mi></msub><msub><mi>u</mi><mi>m</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">b_m=\exp(D\sinh u_m-k_m u_m)</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><mn>2</mn><msub><mo>∑</mo><mi>j</mi></msub><mrow><mo stretchy="true" form="prefix">|</mo><msub><mi>w</mi><mi>j</mi></msub><mo stretchy="true" form="postfix">|</mo></mrow></mrow><annotation encoding="application/x-tex">A=2\sum_j|w_j|</annotation></semantics></math>.
+Величина</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mi>p</mi></msub><mo>=</mo><munder><mo>min</mo><mrow><mn>0</mn><mo>≤</mo><mi>a</mi><mo>≤</mo><mi>n</mi></mrow></munder><mrow><mo stretchy="true" form="prefix">[</mo><msqrt><mrow><msubsup><mi>δ</mi><mn>0</mn><mn>2</mn></msubsup><mo>+</mo><mn>2</mn><munderover><mo>∑</mo><mrow><mi>m</mi><mo>=</mo><mn>1</mn></mrow><mi>a</mi></munderover><msubsup><mi>δ</mi><mi>m</mi><mn>2</mn></msubsup></mrow></msqrt><mo>+</mo><mn>2</mn><munderover><mo>∑</mo><mrow><mi>m</mi><mo>=</mo><mi>a</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></munderover><msub><mi>b</mi><mi>m</mi></msub><msub><mi>δ</mi><mi>m</mi></msub><mo>+</mo><mfrac><mrow><mn>2</mn><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><mi>A</mi><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>b</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow><mrow><mn>1</mn><mo>−</mo><mo>exp</mo><mrow><mo stretchy="true" form="prefix">(</mo><mo>−</mo><msub><mi>u</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow></mfrac><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">
+E_p=\min_{0\le a\le n}
+\left[
+\sqrt{\delta_0^2+2\sum_{m=1}^a\delta_m^2}
++2\sum_{m=a+1}^{n} b_m\delta_m
++\frac{2(1+A)b_{n+1}}{1-\exp(-u_{n+1})}
+\right]
+</annotation></semantics></math></p>
+<p>ограничивает вклад полярного интерполятора в ошибку падающего поля в
+точной арифметике. Индекс
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math>
+выбирает границу между двумя оценками. Берём первое
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>
+от 3 до
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>min</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>20</mn><mo>,</mo><mi>n</mi><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\min(20,n/2)</annotation></semantics></math>
+с
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mi>p</mi></msub><mo>≤</mo><mn>2</mn><mo>⋅</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">E_p\le2\cdot10^{-6}</annotation></semantics></math>.
+Если такого
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>
+нет, план требует увеличить
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+или отключить режим. Оценка не учитывает округления, интерполяцию по
+азимуту и усиление ошибки при обращении граничного оператора. Поэтому
+токи после восстановления обеих поляризаций по-прежнему проверяются по
+прямому решению на каждой широте.</p>
+<p>На GPU храним последние
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>p</mi></mrow><annotation encoding="application/x-tex">2p</annotation></semantics></math>
+наборов токов для чётных широт. Для одинаковых чисел азимутальных проб
+сначала суммируем по полярному углу в FP64, затем применяем общую
+матрицу азимутальных весов. Результаты групп складываются до вычисления
+поля.</p>
+<ul>
+<li><a href="../surface/polar.hpp#L19"><code>design</code></a> ·
+<code>surface/polar.hpp</code>, строка 19</li>
+<li><a href="../surface/polar.hpp#L46"><code>error</code></a> ·
+<code>surface/polar.hpp</code>, строка 46</li>
+<li><a href="../surface/polar.hpp#L85"><code>neighbors</code></a> ·
+<code>surface/polar.hpp</code>, строка 85</li>
+<li><a
+href="../surface/stream_traces.hpp#L122"><code>ring_window</code></a> ·
+<code>surface/stream_traces.hpp</code>, строка 122</li>
+<li><a href="../surface/stream_traces.cu#L63"><code>polar_sum</code></a>
+· <code>surface/stream_traces.cu</code>, строка 63</li>
+</ul>
+</section>
+<section id="поле-на-плоских-гранях-через-бпф" class="level3">
+<h3>Поле на плоских гранях через БПФ</h3>
+<p>Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>𝐨</mi><mi>f</mi></msub><annotation encoding="application/x-tex">\mathbf o_f</annotation></semantics></math>
+— центр прямоугольника, содержащего участок грани
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>f</mi><annotation encoding="application/x-tex">f</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>𝐚</mi><mi>f</mi></msub><mo>,</mo><msub><mi>𝐛</mi><mi>f</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf a_f,\mathbf b_f</annotation></semantics></math>
+— ортонормированные касательные,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>j</mi></msub><mo>,</mo><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">u_j,v_j</annotation></semantics></math>
+— координаты узла
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+в этой системе. Длины здесь выражены в единицах
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><msub><mi>k</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">1/k_0</annotation></semantics></math>.
+Для каждой из четырёх касательных компонент тока и обеих поляризаций
+нужно вычислить</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>f</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mover><mi>𝐬</mi><mo accent="true">̂</mo></mover><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mover><mi>𝐬</mi><mo accent="true">̂</mo></mover><mo>⋅</mo><msub><mi>𝐨</mi><mi>f</mi></msub></mrow></msup><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><mi>f</mi></mrow></munder><msub><mi>w</mi><mi>j</mi></msub><msub><mi>J</mi><mi>j</mi></msub><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>u</mi><mi>j</mi></msub><mi>ξ</mi><mo>+</mo><msub><mi>v</mi><mi>j</mi></msub><mi>η</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></msup><mo>,</mo><mspace width="2.0em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mi>ξ</mi><mo>,</mo><mi>η</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mover><mi>𝐬</mi><mo accent="true">̂</mo></mover><mo>⋅</mo><msub><mi>𝐚</mi><mi>f</mi></msub><mo>,</mo><mover><mi>𝐬</mi><mo accent="true">̂</mo></mover><mo>⋅</mo><msub><mi>𝐛</mi><mi>f</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+F_f(\widehat{\mathbf s})=
+e^{-i\widehat{\mathbf s}\cdot\mathbf o_f}
+\sum_{j\in f}w_j J_j
+ e^{-i(u_j\xi+v_j\eta)},\qquad
+(\xi,\eta)=(\widehat{\mathbf s}\cdot\mathbf a_f,\widehat{\mathbf s}\cdot\mathbf b_f).
+</annotation></semantics></math></p>
+<p>Вектор
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mover><mi>𝐬</mi><mo accent="true">̂</mo></mover><annotation encoding="application/x-tex">\widehat{\mathbf s}</annotation></semantics></math>
+задаёт направление наблюдения,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mi>j</mi></msub><annotation encoding="application/x-tex">w_j</annotation></semantics></math>
+— вес поверхностной квадратуры,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>J</mi><mi>j</mi></msub><annotation encoding="application/x-tex">J_j</annotation></semantics></math>
+— соответствующая компонента тока. Узлы и частоты произвольны. При
+<code>--panel-fft</code> неравномерное двумерное БПФ использует
+компактное окно Кайзера — Бесселя
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>x</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msub><mi>I</mi><mn>0</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>α</mi><msqrt><mrow><mn>1</mn><mo>−</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mn>2</mn><mi>x</mi><mi>/</mi><mi>J</mi><mo stretchy="true" form="postfix">)</mo></mrow><mn>2</mn></msup></mrow></msqrt><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><msub><mi>I</mi><mn>0</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>α</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">K(x)=I_0(\alpha\sqrt{1-(2x/J)^2})/I_0(\alpha)</annotation></semantics></math>
+при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">|</mo><mi>x</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo>≤</mo><mi>J</mi><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">|x|\le J/2</annotation></semantics></math>
+и ноль вне интервала. Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>I</mi><mn>0</mn></msub><annotation encoding="application/x-tex">I_0</annotation></semantics></math>
+— модифицированная функция Бесселя нулевого порядка,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>=</mo><mn>10</mn></mrow><annotation encoding="application/x-tex">J=10</annotation></semantics></math>
+(с <code>--fast-panel</code>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">J=8</annotation></semantics></math>)
+— ширина окна в шагах,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mi>π</mi><msqrt><mrow><msup><mrow><mo stretchy="true" form="prefix">(</mo><mn>3</mn><mi>J</mi><mi>/</mi><mn>4</mn><mo stretchy="true" form="postfix">)</mo></mrow><mn>2</mn></msup><mo>−</mo><mn>0.8</mn></mrow></msqrt></mrow><annotation encoding="application/x-tex">\alpha=\pi\sqrt{(3J/4)^2-0.8}</annotation></semantics></math>.
+Компенсация в частотной области использует
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mover><mi>K</mi><mo accent="true">̂</mo></mover><mrow><mo stretchy="true" form="prefix">(</mo><mi>ω</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><msub><mi>I</mi><mn>0</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>α</mi><mo stretchy="true" form="postfix">)</mo></mrow><mspace width="0.167em"></mspace><mi>q</mi><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>J</mi><mo>sinh</mo><mi>q</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">1/\widehat K(\omega)=I_0(\alpha)\,q/(J\sinh q)</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><msqrt><mrow><msup><mi>α</mi><mn>2</mn></msup><mo>−</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mi>J</mi><mi>ω</mi><mi>/</mi><mn>2</mn><mo stretchy="true" form="postfix">)</mo></mrow><mn>2</mn></msup></mrow></msqrt></mrow><annotation encoding="application/x-tex">q=\sqrt{\alpha^2-(J\omega/2)^2}</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ω</mi><annotation encoding="application/x-tex">\omega</annotation></semantics></math>
+— частота в единицах шага решётки. Компенсируем оба окна, на входе и на
+выходе. Складываем комплексные поля 24 участков до перехода к матрице
+Мюллера. Один луч каждого вложенного пакета дополнительно вычисляется
+прямой суммой по тем же токам. При <code>--fast-panel</code> БПФ и
+интерполяция выполняются в FP32. Фазы центров граней, суммирование
+полей, переход к параметрам Стокса и накопление средних по поворотам
+выполняются в FP64. На GPU один блок из 32 потоков обрабатывает один
+угол. Суммы по индексам поворота, кратным четырём и двум, дают
+контрольные квадратуры с четвертью и половиной поворотов
+соответственно.</p>
+<ul>
+<li><a href="../surface/panel_radiation.cu#L54"><code>Map</code></a> ·
+<code>surface/panel_radiation.cu</code>, строка 54</li>
+<li><a href="../surface/panel_radiation.cu#L136"><code>spread</code></a>
+· <code>surface/panel_radiation.cu</code>, строка 136</li>
+<li><a
+href="../surface/panel_radiation.cu#L164"><code>interpolate</code></a> ·
+<code>surface/panel_radiation.cu</code>, строка 164</li>
+<li><a
+href="../surface/panel_radiation.cu#L221"><code>combine</code></a> ·
+<code>surface/panel_radiation.cu</code>, строка 221</li>
+<li><a
+href="../surface/panel_radiation.cu#L241"><code>integrate_rolls</code></a>
+· <code>surface/panel_radiation.cu</code>, строка 241</li>
+</ul>
+</section>
 </section>
 <section id="проверка-точности" class="level2">
 <h2>Проверка точности</h2>
 <p>Абсолютная разница каждого элемента нормируется на
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mn>11</mn></msub><annotation encoding="application/x-tex">M_{11}</annotation></semantics></math>
 второго расчёта при том же угле. Величина
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mo>=</mo><mn>100</mn><msub><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mrow><mi>i</mi><mi>j</mi><mo>,</mo><mi>θ</mi></mrow></msub><mo stretchy="false" form="prefix">|</mo><msub><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>−</mo><msubsup><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msubsup><mo stretchy="false" form="prefix">|</mo><mi>/</mi><msubsup><mi>M</mi><mn>11</mn><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msubsup></mrow><annotation encoding="application/x-tex">\delta=100\max_{ij,\theta}|M_{ij}-M^{\mathrm{ref}}_{ij}|/M^{\mathrm{ref}}_{11}</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mo>=</mo><mn>100</mn><msub><mo>max</mo><mrow><mi>i</mi><mi>j</mi><mo>,</mo><mi>θ</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">|</mo><msub><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>−</mo><msubsup><mi>M</mi><mrow><mi>i</mi><mi>j</mi></mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msubsup><mo stretchy="true" form="postfix">|</mo></mrow><mi>/</mi><msubsup><mi>M</mi><mn>11</mn><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msubsup></mrow><annotation encoding="application/x-tex">\delta=100\max_{ij,\theta}|M_{ij}-M^{\mathrm{ref}}_{ij}|/M^{\mathrm{ref}}_{11}</annotation></semantics></math>
 дана в процентах. Линейная деполяризация назад определяется из средних
 значений
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>M</mi><mn>11</mn></msub><mo>−</mo><msub><mi>M</mi><mn>22</mn></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>M</mi><mn>11</mn></msub><mo>+</mo><msub><mi>M</mi><mn>22</mn></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{LDR}=(M_{11}-M_{22})/(M_{11}+M_{22})</annotation></semantics></math>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>M</mi><mn>11</mn></msub><mo>−</mo><msub><mi>M</mi><mn>22</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>M</mi><mn>11</mn></msub><mo>+</mo><msub><mi>M</mi><mn>22</mn></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\mathrm{LDR}=(M_{11}-M_{22})/(M_{11}+M_{22})</annotation></semantics></math>
 при
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>180</mn><mo>∘</mo></msup><annotation encoding="application/x-tex">180^\circ</annotation></semantics></math>.</p>
 <p>Для ансамбля частиц с одинаковыми весами обозначим через
@@ -806,7 +1586,7 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>F</mi><mi>p</mi></msup><annotation encoding="application/x-tex">F^p</annotation></semantics></math>
 матрицы одной формы на первой и второй сетке, уже усреднённые по
 ориентациям. Тогда в режиме <code>compare --per-shape</code></p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>δ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">s</mi></mrow></msub><mo>=</mo><mn>100</mn><munder><mi mathvariant="normal">max</mi><mrow><mi>i</mi><mi>j</mi><mo>,</mo><mi>θ</mi></mrow></munder><mfrac><mrow><munder><mo>∑</mo><mi>p</mi></munder><mo stretchy="false" form="prefix">|</mo><msubsup><mi>C</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>p</mi></msubsup><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msubsup><mi>F</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>p</mi></msubsup><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">|</mo></mrow><mrow><munder><mo>∑</mo><mi>p</mi></munder><msubsup><mi>F</mi><mn>11</mn><mi>p</mi></msubsup><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>δ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">s</mi></mrow></msub><mo>=</mo><mn>100</mn><munder><mo>max</mo><mrow><mi>i</mi><mi>j</mi><mo>,</mo><mi>θ</mi></mrow></munder><mfrac><mrow><munder><mo>∑</mo><mi>p</mi></munder><mrow><mo stretchy="true" form="prefix">|</mo><msubsup><mi>C</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>p</mi></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><mi>θ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><msubsup><mi>F</mi><mrow><mi>i</mi><mi>j</mi></mrow><mi>p</mi></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><mi>θ</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">|</mo></mrow></mrow><mrow><munder><mo>∑</mo><mi>p</mi></munder><msubsup><mi>F</mi><mn>11</mn><mi>p</mi></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><mi>θ</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
 \delta_{\mathrm{shapes}}=100\max_{ij,\theta}
 \frac{\sum_p |C^p_{ij}(\theta)-F^p_{ij}(\theta)|}
 {\sum_p F^p_{11}(\theta)}.
@@ -827,19 +1607,19 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <ul>
 <li><a href="../surface/residual.hpp#L73"><code>Residual</code></a> ·
 <code>surface/residual.hpp</code>, строка 73</li>
-<li><a href="../facets/solve.cpp#L300"><code>residual</code></a> ·
-<code>facets/solve.cpp</code>, строка 300</li>
-<li><a href="../facets/solve.cpp#L190"><code>incoming_device</code></a>
-· <code>facets/solve.cpp</code>, строка 190</li>
-<li><a href="../facets/device.cu#L592"><code>regular_columns</code></a>
-· <code>facets/device.cu</code>, строка 592</li>
+<li><a href="../facets/solve.cpp#L304"><code>residual</code></a> ·
+<code>facets/solve.cpp</code>, строка 304</li>
+<li><a href="../facets/solve.cpp#L194"><code>incoming_device</code></a>
+· <code>facets/solve.cpp</code>, строка 194</li>
+<li><a href="../facets/device.cu#L598"><code>regular_columns</code></a>
+· <code>facets/device.cu</code>, строка 598</li>
 <li><a href="../scripts/ensemble.py#L120"><code>iter_results</code></a>
 · <code>scripts/ensemble.py</code>, строка 120</li>
 <li><a
-href="../scripts/bem_cli.py#L1341"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1341</li>
-<li><a href="../scripts/bem_cli.py#L1421"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1421</li>
+href="../scripts/bem_cli.py#L1471"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1471</li>
+<li><a href="../scripts/bem_cli.py#L1551"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1551</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

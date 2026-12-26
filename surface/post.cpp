@@ -1,16 +1,54 @@
 // Independent Gauss contraction of an existing prism or IITMHEX calculation.
 // Read a leading degree prefix in situ. A source folder is always read-only.
 #include "angular.hpp"
+#include "column_tag.hpp"
 #include <iostream>
 #include <filesystem>
 #include <iomanip>
 #include <omp.h>
 #include <sstream>
+#ifdef __linux__
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #ifdef PRISM_CUDA
 #include "cuda.hpp"
 #endif
 
 namespace prism {
+#ifdef __linux__
+// Parallel reads of disjoint stripes in one contiguous T panel. Neither
+// the variable-length sector header nor a column needs to be page-aligned.
+struct SectorReader {
+    int fd=-1;
+    explicit SectorReader(const std::string& path,bool enable) {
+        if(enable)fd=::open(path.c_str(),O_RDONLY|O_CLOEXEC);
+    }
+    SectorReader(const SectorReader&)=delete;
+    SectorReader& operator=(const SectorReader&)=delete;
+    ~SectorReader() {if(fd>=0)::close(fd);}
+    void read(size_t start,Z* out,size_t bytes) const {
+        const size_t span=2ULL<<20;
+        const int parts=int((bytes+span-1)/span);
+        auto* raw=reinterpret_cast<unsigned char*>(out);
+        int failed=0;
+        #pragma omp parallel for schedule(static) reduction(|:failed) if(parts>1)
+        for(int p=0;p<parts;++p){
+            size_t i=p*span;
+            const size_t end=std::min(bytes,i+span);
+            while(i<end) {
+                const ssize_t len=::pread(fd,raw+i,end-i,off_t(start+i));
+                if(len<0 && errno==EINTR)continue;
+                if(len<=0){failed=1;break;}
+                i+=size_t(len);
+            }
+        }
+        if(failed)throw std::runtime_error("short parallel read of a T sector");
+    }
+};
+#endif
+
 struct Moments {
     double power=0,extinction=0,defect=0;
     void add(const Basis& b,const Z* t,int first,int columns) {
@@ -49,7 +87,7 @@ void post(int argc,char** argv) {
     omp_set_num_threads(threads);
     const double start=omp_get_wtime();
     float* dest=nullptr;
-    size_t input_bytes=0;
+    size_t input_bytes=0,parallel_bytes=0;
 #ifdef PRISM_CUDA
     HostWindow<Z> pinned;
     DeviceBuffer<float> packed_table;
@@ -91,9 +129,9 @@ void post(int argc,char** argv) {
         std::istringstream parser(line);
         int l,nr,nt,sector,parity_z,n;
         if(!(parser>>magic>>x>>m>>aspect>>l>>nr>>nt>>sector>>parity_z>>n) ||
-           (magic!="IITMPLN1" && magic.compare(0,7,"IITMHEX")!=0) ||
            l<L || l>440 || sector!=s || parity_z!=h || n!=int(Basis(l,s,h).waves.size()))
             throw std::invalid_argument("unexpected native T block "+path);
+        column_cavity(magic);
         std::string tag=magic+" "+x+" "+m+" "+aspect+" "+std::to_string(l)+" "+
                         std::to_string(nr)+" "+std::to_string(nt);
         if(!identity.empty() && identity!=tag) throw std::invalid_argument("inconsistent block headers");
@@ -107,9 +145,12 @@ void post(int argc,char** argv) {
         read_s+=omp_get_wtime()-before;
         int step=k;
         Z* buffer=nullptr;
+        // The compact host table is accumulated a few columns at a time.
+        // No resident full complex T block is needed during this pass.
+        if(table.indices())step=std::min<size_t>(k,(32ULL<<20)/(sizeof(Z)*k));
+        table.accept(b);
 #ifdef PRISM_CUDA
         if(dest) {
-            table.accept(b);
             gpu_modes.put(b.waves.data(),size_t(k));
             if(panels) {
                 step=int(std::min<size_t>(k,pinned.size()/k));
@@ -119,15 +160,26 @@ void post(int argc,char** argv) {
 #endif
         if(step<1) throw std::runtime_error("empty input panel");
         const double allocated=omp_get_wtime();
-        Matrix<Z> t(k,buffer?0:k);
+        Matrix<Z> t(k,buffer?0:step);
         if(!buffer) buffer=t.raw();
         input_bytes=std::max(input_bytes,sizeof(Z)*step*k);
+#ifdef __linux__
+        const auto data_start=size_t(in.tellg());
+        SectorReader reader(path,n==k && threads>1 && sizeof(Z)*step*k>=(4ULL<<20));
+#endif
         read_s+=omp_get_wtime()-allocated;
         for(int first=0;first<k;first+=step) {
             const int count=std::min(step,k-first);
             const double reading=omp_get_wtime();
             // Degrees grow monotonically in both indices. No repacked T on disk.
-            if(n==k) in.read(reinterpret_cast<char*>(buffer),size_t(k)*count*sizeof(Z));
+            const size_t bytes=size_t(k)*count*sizeof(Z);
+#ifdef __linux__
+            if(reader.fd>=0){
+                reader.read(data_start+size_t(first)*k*sizeof(Z),buffer,bytes);
+                parallel_bytes+=bytes;
+            } else
+#endif
+            if(n==k) in.read(reinterpret_cast<char*>(buffer),bytes);
             else for(int j=0;j<count;++j) {
                 in.read(reinterpret_cast<char*>(buffer+size_t(j)*k),k*sizeof(Z));
                 if(first+j+1<k) in.seekg((n-k)*sizeof(Z),std::ios::cur);
@@ -151,7 +203,7 @@ void post(int argc,char** argv) {
                 continue;
             }
 #endif
-            table.add(b,t);
+            table.add_columns(b,buffer,first,count);
         }
     }
 #ifdef PRISM_CUDA
@@ -159,22 +211,7 @@ void post(int argc,char** argv) {
 #endif
     const double packed=omp_get_wtime();
     auto& d=table.layout;
-    groups=groups?std::min(groups,d.V):d.V;
-#ifdef PRISM_CUDA
-    size_t free_bytes,total_bytes;
-    checked(cudaMemGetInfo(&free_bytes,&total_bytes),"available CUDA memory for orientation average");
-    auto estimate=[&] {
-        const auto part=d.slice(0,groups);
-        return part.bytes()-(dest?sizeof(float)*part.coefficients():0);
-    };
-    while(estimate()+(256ULL<<20)>free_bytes) {
-        if(d.batch>4) d=angular::Layout(L,M,d.batch-1);
-        else if(groups>1) groups=(groups+1)/2;
-        else if(d.batch>1) d=angular::Layout(L,M,d.batch-1);
-        else throw std::runtime_error("insufficient GPU memory for orientation average");
-    }
-#endif
-    angular::integrate(table,out,groups);
+    const auto integration=angular::integrate(table,out,groups);
     const double stop=omp_get_wtime();
     std::ofstream info(out+"/post.json");
     info.exceptions(std::ios::failbit|std::ios::badbit);
@@ -182,8 +219,13 @@ void post(int argc,char** argv) {
     auto field=[&](const char* key,auto value) {info<<"  \""<<key<<"\": "<<value<<",\n";};
     field("power",stats.power);field("extinction",stats.extinction);field("column_defect",stats.defect);
     field("gpu_pack",int(dest!=nullptr));field("read_s",read_s);
+    field("compact_angular",int(table.indices()!=nullptr));
+    field("parallel_read_bytes",parallel_bytes);
+    field("host_coefficient_bytes",sizeof(float)*table.entries.size());
     field("panel_pack",int(panels));field("input_buffer_bytes",input_bytes);
-    field("angular_batch",d.batch);field("azimuth_batch",groups);field("pack_s",packed-start);
+    field("angular_batch",d.batch);field("azimuth_batch",integration.width);
+    field("angular_passes",integration.passes);field("angular_bytes",integration.peak);
+    field("pack_s",packed-start);
     info<<"  \"angular_s\": "<<stop-packed<<"\n}\n";
     std::cout<<"pack "<<packed-start<<" angular "<<stop-packed<<std::endl;
 }

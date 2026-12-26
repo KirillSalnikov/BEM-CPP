@@ -19,7 +19,7 @@ extern "C" void openblas_set_num_threads(int) __attribute__((weak));
 namespace prism {
 struct Input {
     double x=2.,m=1.3116,aspect=1.6495721976846451,wave=.532;
-    double step=1.8,edge=7.,near=7.,cap=1.;
+    double step=1.8,edge=7.,near=7.,cap=1.,cavity_mu=0.;
     int base=6,margin=10,threads=1,L=0,max_m=0,one=-1,probe=0;
     int batch=0,tile=0,groups=0,checks=0;
     bool keep=true,mixed=false,paired=false,schur=false,stream=false,blocked=false,pinned=false;
@@ -65,6 +65,7 @@ struct Input {
             if(k=="--ka") x=std::stod(val);
             else if(k=="--index") m=std::stod(val);
             else if(k=="--aspect") aspect=std::stod(val);
+            else if(k=="--cavity-mu") cavity_mu=std::stod(val);
             else if(k=="--wavelength") wave=std::stod(val);
             else if(k=="--step") step=std::stod(val);
             else if(k=="--edge") edge=std::stod(val);
@@ -95,7 +96,7 @@ struct Input {
             if(!(v>0 && std::isfinite(v))) throw std::invalid_argument("positive input expected");
         if(!(near>=0 && std::isfinite(near))|| base<2 || margin<2 || threads<1||one>=8 ||one< -1||
            probe<0||probe>1000||(probe&&one!=-1)||L<0||L>440||edge>60||base>1000) throw std::invalid_argument("invalid integration or mode option");
-        const double w=x*std::cbrt(8*pi/(3*sqrt3*aspect));
+        const double w=column_width(x,aspect,cavity_mu);
         const double r=std::hypot(w/sqrt3,.5*w*aspect);
         if(!L && r<440.) L=int(std::ceil(r+2.6*std::cbrt(r)+2));
         if(!L || L>440 || max_m<0 || max_m>L || x>500.) throw std::invalid_argument("invalid spherical order or size");
@@ -131,7 +132,10 @@ inline void save(const Input& in, const Basis& b,Matrix<Z>& t) {
     std::string path=in.path+"/s"+std::to_string(b.s)+"p"+std::to_string(b.h)+".bin";
     std::ofstream out(path+".tmp",std::ios::binary);
     out.exceptions(std::ios::failbit|std::ios::badbit);
-    out << std::setprecision(17) << "IITMPLN1 " << in.x << " " << in.m << " " << in.aspect
+    out << std::setprecision(17);
+    if(in.cavity_mu>0) out << "IITMCAV2_" << in.cavity_mu;
+    else out << "IITMPLN1";
+    out << " " << in.x << " " << in.m << " " << in.aspect
         << " " << b.L << " 1 1 " << b.s << " " << b.h << " " << t.nr << "\n1\n";
     out.write(reinterpret_cast<const char*>(t.raw()),t.data.size()*sizeof(Z));
     out.close();
@@ -172,7 +176,7 @@ struct BlockWriter {
 template<class T>
 void run(Input in) {
     double start=seconds();
-    Mesh mesh(in.x,in.aspect,in.step,in.edge,in.base,in.cap);
+    Mesh mesh(in.x,in.aspect,in.step,in.edge,in.base,in.cap,in.cavity_mu);
     if(in.gpu_weights) for(const auto& panel:mesh.patches)
         if(panel.max_u>128 || panel.v.n>512)
             throw std::invalid_argument("GPU quadrature needs <=128 x 512 nodes per patch");
@@ -257,7 +261,7 @@ void run(Input in) {
         peak+=auxiliary;
         if(in.checks) peak+=12*(2*sizeof(Z)*(8*size_t(mesh.n)+qmax)+sizeof(Mode)*qmax)+
                             in.threads*8*size_t(in.L+1)*(in.L+1);
-        size_t angular_bytes=0,coefficients=0,compact=0;
+        size_t angular_bytes=0,angular_min=0,coefficients=0,compact=0;
         if(in.batch) {
             angular::Layout angular_plan(in.L,in.max_m,in.batch);
             const auto part=angular_plan.slice(0,in.groups?in.groups:angular_plan.V);
@@ -265,8 +269,11 @@ void run(Input in) {
             compact=sizeof(float)*angular_plan.compact_offsets(nullptr,in.reciprocal);
             coefficients=in.tile?compact:sizeof(float)*angular_plan.coefficients();
             peak+=coefficients;
-            if(!in.gpu_build()) {
-                angular_bytes+=coefficients-sizeof(float)*part.coefficients();
+            if(in.gpu_build()) {
+                angular_min=angular::Layout(in.L,in.max_m,1).slice(0,1).bytes();
+            } else {
+                if(!in.tile) angular_bytes-=sizeof(float)*part.coefficients();
+                angular_bytes+=coefficients;
                 peak=std::max(peak,angular_bytes+traces);
             }
             disk+=8*8*(2*in.L+1);
@@ -283,12 +290,15 @@ void run(Input in) {
                   << ",\"tiled_host_base_bytes\":"<<auxiliary+wave_input+std::min<size_t>(near,128ULL<<20)
                   << ",\"array_bytes\":"<<peak<<",\"file_bytes\":"<<disk+traces
                   << ",\"angular_bytes\":"<<angular_bytes
+                  << ",\"gpu_angular_bytes_min\":"<<angular_min
                   << ",\"gpu_solver_bytes_min\":"<<gpu_peak
                   << ",\"gpu_requested_bytes\":"<<gpu_peak
                   << ",\"reduced_weights\":"<<int(reduced_weights)
                   << ",\"coefficient_bytes\":"<<coefficients
                   << ",\"order\":"<<in.L<<",\"max_m\":"<<in.max_m
                   << ",\"width_k\":"<<mesh.width<<",\"height_k\":"<<mesh.h
+                  << ",\"cavity_mu\":"<<in.cavity_mu<<",\"pit_depth_k\":"<<mesh.patches[1].depth
+                  << ",\"area_k2\":"<<mesh.exact_area()
                   << ",\"area_error\":"<<mesh.area/mesh.exact_area()-1<<"}\n";
         return;
     }
@@ -565,34 +575,16 @@ void run(Input in) {
     block=Matrix<T>(0,0);
     probes.save(in.path);
     const double mean_start=seconds();
-    int groups=0;
-    size_t angular_bytes=0;
+    angular::Integration integration;
     if(angular_data) {
         tables.rows.clear();
-        auto& d=angular_data->layout;
-        groups=in.groups ? std::min(in.groups,d.V) : d.V;
 #ifdef PRISM_CUDA
         device.resident=false;
         device.groups.reset();
         device.release_arrays();
         device.host_waves.reset();
-        size_t free_bytes,total_bytes;
-        checked(cudaMemGetInfo(&free_bytes,&total_bytes),"available CUDA memory");
-        auto required=[&] {
-            const auto part=d.slice(0,groups);
-            return part.bytes()-(gpu_pack?part.coefficients()*sizeof(float):0);
-        };
-        while(required()+(256ULL<<20)>free_bytes) {
-            if(d.batch>4) d=angular::Layout(d.L,d.M,d.batch-1);
-            else if(groups>1) groups=(groups+1)/2;
-            else if(d.batch>1) d=angular::Layout(d.L,d.M,d.batch-1);
-            else throw std::runtime_error("insufficient GPU memory for orientation average");
-        }
 #endif
-        const auto part=d.slice(0,groups);
-        angular_bytes=part.bytes();
-        if(gpu_pack || in.host) angular_bytes+=(d.coefficients()-part.coefficients())*sizeof(float);
-        angular::integrate(*angular_data,in.path,groups);
+        integration=angular::integrate(*angular_data,in.path,in.groups);
     }
     const double mean_time=angular_data ? seconds()-mean_start : 0.;
     writer.finish();
@@ -612,6 +604,8 @@ void run(Input in) {
         log<<"  \""<<name<<"\": "<<x<<",\n";
     };
     field("ka",in.x);field("index",in.m);field("aspect",in.aspect);field("wavelength",in.wave);
+    field("cavity_mu",in.cavity_mu);field("pit_depth_k",mesh.patches[1].depth);
+    field("area_k2",mesh.exact_area());
     field("step",in.step);field("cap",in.cap);field("edge",in.edge);field("margin",in.margin);
     field("base",in.base);field("near",in.near);field("max_m",in.max_m);field("low_memory",int(in.low_memory));field("bits",in.fp64?64:32);field("threads",in.threads);
     field("probes",in.probe);field("block",in.one);field("order",in.L);field("reciprocity_projection",int(in.reciprocal));
@@ -669,7 +663,8 @@ void run(Input in) {
     field("reciprocal_storage",int(angular_data && angular_data->indices() && in.reciprocal));
     field("host_coefficient_bytes",angular_data?sizeof(float)*angular_data->entries.size():0);
     field("angular_batch",angular_data?angular_data->layout.batch:0);
-    field("azimuth_batch",groups);field("angular_bytes",angular_bytes);
+    field("azimuth_batch",integration.width);field("angular_bytes",integration.peak);
+    field("angular_passes",integration.passes);
     field("pack_s",packed);field("angular_s",mean_time);
     log<<"  \"total_s\": "<<wall<<"\n}\n";
 }

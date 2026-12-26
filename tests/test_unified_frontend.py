@@ -77,6 +77,9 @@ def test_cpu_build_can_plan_both_devices(task, tmp_path, capsys):
         r = x.get("resources", x)
         assert r["points"] == 23448 and r["largest_block"] == 7816
         assert (r["gpu_solver_bytes_min"] > 0) == (device == "cuda")
+        if task == "analytic-average" and x["engine"] == "gauss":
+            assert (x["gpu_angular_min_gib"] > 0) == (device == "cuda")
+            assert x["gpu_angular_min_gib"] <= x["angular_before_batch_reduction_gib"]
         assert x["device"] == device and x["task"] == task
         if task == "numeric-average":
             assert x["rays"] == 5504 and x["interpolated"]
@@ -175,6 +178,7 @@ def test_stored_t_and_direct_fields(shape, tmp_path, capsys):
     call("solve", *common, *order, *angles, "-o", p / "clean")
     assert not list((p / "clean").glob("s?p?.bin*"))
     assert not (p / "clean" / "tmatrix.bin").exists()
+    assert not read(p / "clean")["keep_t"]
     capsys.readouterr()
     call("compare", p / "mean", p / "clean")
     delta = json.loads(capsys.readouterr().out)
@@ -223,6 +227,9 @@ def test_polynomial_reuse_no_t(extra, tmp_path):
     a = bem_cli.load_angles(p / "new")[1]
     b = bem_cli.load_angles(p / "direct")[1]
     assert np.max(abs(a - b) / b[:, :1, :1]) < 2.0e-11
+    call("average", p / "base", "--reuse-mean", *angles, "-o", p / "reused")
+    np.testing.assert_array_equal(a, bem_cli.load_angles(p / "reused")[1])
+    fail("average", p / "base", "--reuse-mean", "--device", "cuda", "-o", p / "bad")
     fail("compare", p / "new", p / "base")
 
 
@@ -378,6 +385,33 @@ def test_compare_weak_angles_and_intensity_peak(tmp_path, capsys):
     assert result["reference_m11_at_max"] == check["m11"] == 0.01
     assert result["reference_m11_peak"] == check["m11_peak"] == 1000.0
     fail("compare", a, b, "--per-shape")
+
+
+def test_compare_nested_angles_without_interpolation(tmp_path, capsys):
+    a, b = tmp_path / "coarse.npz", tmp_path / "fine.npz"
+    t = np.linspace(0.0, 180.0, 1801)
+    ref = np.zeros((len(t), 4, 4))
+    ref[:, 0, 0] = 100 + t
+    ref[1, 0, 0] = 1e6  # Outside the matched subset, even for the peak metric.
+    trial = ref[::10].copy()
+    trial[90, 3, 2] = 1.9
+    np.savez(a, theta_deg=t[::10], mueller_um2_per_sr=trial)
+    t[900] += 1e-12
+    np.savez(b, theta_deg=t[::-1], mueller_um2_per_sr=ref[::-1])
+    fail("compare", a, b)
+    call("compare", a, b, "--match-angles")
+    result = json.loads(capsys.readouterr().out)
+    assert (result["compared_angles"], result["reference_angles"]) == (181, 1801)
+    assert not result["interpolated"] and result["reference_m11_peak"] == 280
+    assert result["max_percent"] == pytest.approx(1.0)
+    assert (result["element"], result["theta_deg"]) == ("M43", 90)
+    for invalid in (90.001, 91.0, np.nan):
+        t[900] = invalid
+        np.savez(b, theta_deg=t, mueller_um2_per_sr=ref)
+        fail("compare", a, b, "--match-angles")
+    t[900], t[901] = 90, 90
+    np.savez(b, theta_deg=t, mueller_um2_per_sr=ref)
+    fail("compare", a, b, "--match-angles")
 
 
 def test_ensemble_before_shape_cancellation(tmp_path, capsys):
@@ -646,3 +680,53 @@ def test_stream_and_krylov_cli(capsys):
     fail("plan", *opts, "--task", "fixed", "--krylov", "--gmres-window-mib", 0)
     fail("plan", *opts, "--task", "fixed", "--gmres-limit", 23)
     fail("plan", *opts, "--task", "fixed", "--krylov", "--fp64")
+
+
+@pytest.mark.parametrize("beta", [0., 180.])
+def test_incident_pole_exact_order_one(beta):
+    from scripts.project import Harmonics, frame
+
+    waves = Harmonics(37)
+    d, a, b = frame([beta, 115., 47.])
+    src = waves.incident(d, a, b)
+    live = np.repeat(abs(waves.m) == 1, 2)
+    assert np.all(src[~live] == 0) and np.count_nonzero(live) == 4 * waves.order
+    # Compare both polarization bases to the one-sided spherical-harmonic limit.
+    edge = 1.e-7 if beta == 0 else 180. - 1.e-7
+    nearby = waves.incident(*frame([edge, 115., 47.]))
+    assert np.linalg.norm(nearby[~live]) > 0
+    np.testing.assert_allclose(src[live], nearby[live], rtol=2.e-12, atol=3.e-12)
+
+
+@pytest.mark.parametrize("live", [[], [0, 3, 10], list(range(11))])
+def test_apply_mapped_columns_once(tmp_path, live):
+    from scripts.project import apply_columns
+
+    rng = np.random.default_rng(42)
+    a = rng.normal(size=(11, 11, 2)).view("complex128")[..., 0]
+    b = rng.normal(size=(11, 6, 2)).view("complex128")[..., 0]
+    b[np.setdiff1d(np.arange(11), live)] = 0
+    file = tmp_path / "sector"
+    file.write_bytes(b"abc" + a.tobytes(order="F"))
+    table = np.memmap(file, dtype="<c16", mode="r", offset=3, shape=a.shape, order="F")
+    for width in (1, 3, 64):
+        result = apply_columns(table, b, slab_bytes=width * 11 * 16)
+        np.testing.assert_allclose(result, a @ b, rtol=2e-14, atol=2e-14)
+
+
+def test_apply_columns_recycles_slabs_and_has_serial_fallback(tmp_path, monkeypatch):
+    import os
+    from scripts.project import apply_columns
+
+    rng = np.random.default_rng(128)
+    a = rng.normal(size=(177, 177, 2)).view("complex128")[..., 0]
+    b = rng.normal(size=(177, 4, 2)).view("complex128")[..., 0]
+    file = tmp_path / "fortran"
+    file.write_bytes(b"header" + a.tobytes(order="F"))
+    table = np.memmap(file, dtype="<c16", mode="r", offset=6, shape=a.shape, order="F")
+    slab = 177 * 2 * 16
+    parallel = apply_columns(table, b, slab_bytes=slab)
+    monkeypatch.delattr(os, "preadv", raising=False)
+    serial = apply_columns(table, b, slab_bytes=slab)
+    np.testing.assert_allclose(parallel, a @ b, rtol=2.e-13, atol=2.e-13)
+    np.testing.assert_array_equal(serial, parallel)

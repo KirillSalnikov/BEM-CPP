@@ -2,6 +2,7 @@
 // Each block shares one tile of current samples among detector directions.
 #include "../facets/directions.hpp"
 #include "cuda.hpp"
+#include <iostream>
 
 namespace prism::directions {
 namespace {
@@ -22,7 +23,7 @@ template<class T> struct Sample {
 struct Response {double x[8];};
 static_assert(sizeof(Response)==sizeof(Jones));
 
-template<class T,class Input>
+template<class T,bool antipodes=false,class Input>
 __global__ void detect(const Position* geometry,int np,const Value<Input>* current,
         const Incidence* rays,const double* theta,const double* roll,int nt,
         long long start,int count,int parts,Response* output) {
@@ -38,7 +39,7 @@ __global__ void detect(const Position* geometry,int np,const Value<Input>* curre
     const auto det=relative<double>(ray.d,ct,uvec,st);
     const auto polar=relative<T>(uvec,ct,ray.d,-st);
     __shared__ Sample<T> shared[tile];
-    Response total{};
+    Response total{},opposite{};
     for(int offset=blockIdx.z*tile;offset<np;offset+=tile*parts) {
         const int n=min(tile,np-offset);
         if(j<n) {
@@ -59,7 +60,7 @@ __global__ void detect(const Position* geometry,int np,const Value<Input>* curre
         }
         __syncthreads();
         if(idx<count) {
-            T sum[8]{};
+            T sum[8]{},reverse[8]{};
             #pragma unroll 2
             for(int i=0;i<n;++i) {
                 const auto& p=shared[i];
@@ -74,29 +75,56 @@ __global__ void detect(const Position* geometry,int np,const Value<Input>* curre
                 #pragma unroll
                 for(int k=0;k<2;++k) {
                     const auto* v=p.source+4*k;
-                    const T ar=pa*v[0].x+pb*v[1].x+qa*v[2].x+qb*v[3].x;
-                    const T ai=pa*v[0].y+pb*v[1].y+qa*v[2].y+qb*v[3].y;
-                    const T br=qa*v[0].x+qb*v[1].x-pa*v[2].x-pb*v[3].x;
-                    const T bi=qa*v[0].y+qb*v[1].y-pa*v[2].y-pb*v[3].y;
+                    const T jr=pa*v[0].x+pb*v[1].x,ji=pa*v[0].y+pb*v[1].y;
+                    const T hr=qa*v[0].x+qb*v[1].x,hi=qa*v[0].y+qb*v[1].y;
+                    T ar,ai,br,bi;
+                    if constexpr(antipodes) {
+                        // (theta,psi) -> (pi-theta,psi+pi) changes (s,p,b)
+                        // to (-s,p,-b). Only the phase is conjugated, never
+                        // the complex currents of this incident beam.
+                        const T mr=qa*v[2].x+qb*v[3].x,mi=qa*v[2].y+qb*v[3].y;
+                        const T nr=pa*v[2].x+pb*v[3].x,ni=pa*v[2].y+pb*v[3].y;
+                        ar=jr+mr;ai=ji+mi;br=hr-nr;bi=hi-ni;
+                        reverse[2*k]+=-sn*(jr-mr)-cs*(ji-mi);
+                        reverse[2*k+1]+=cs*(jr-mr)-sn*(ji-mi);
+                        reverse[4+2*k]+=sn*(hr+nr)+cs*(hi+ni);
+                        reverse[5+2*k]+=-cs*(hr+nr)+sn*(hi+ni);
+                    } else {
+                        ar=jr+qa*v[2].x+qb*v[3].x;ai=ji+qa*v[2].y+qb*v[3].y;
+                        br=hr-pa*v[2].x-pb*v[3].x;bi=hi-pa*v[2].y-pb*v[3].y;
+                    }
                     sum[2*k]+=sn*ar-cs*ai;sum[2*k+1]+=cs*ar+sn*ai;
                     sum[4+2*k]+=sn*br-cs*bi;sum[5+2*k]+=cs*br+sn*bi;
                 }
             }
             #pragma unroll
-            for(int l=0;l<8;++l)total.x[l]+=double(sum[l]);
+            for(int l=0;l<8;++l) {
+                total.x[l]+=double(sum[l]);
+                if constexpr(antipodes) opposite.x[l]+=double(reverse[l]);
+            }
         }
         __syncthreads();
     }
-    if(idx<count)output[(size_t(u)*parts+blockIdx.z)*count+idx]=total;
+    if(idx<count) {
+        const auto offset=(size_t(u)*parts+blockIdx.z)*count+idx;
+        output[offset]=total;
+        if constexpr(antipodes) output[offset+size_t(gridDim.y)*parts*count]=opposite;
+    }
 }
 
 template<class Input>
 size_t evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<Input>* data,
                 bool mixed,double wave,int offset,int nr,std::vector<Mueller>& table,
-                std::vector<Jones>& amplitude) {
+                std::vector<Jones>& amplitude,const std::string& dir={}) {
     const int np=int(pts.size()),nt=int(grid.angles.size());
     const int ng=int(grid.rolls.size());
-    const long long total=static_cast<long long>(nt)*ng;
+    bool paired=mixed && ng%2==0;
+    for(int i=0;paired && i<nt;++i)
+        paired=std::abs(grid.angles[i]+grid.angles[nt-1-i]-pi)<1e-14;
+    for(int i=0;paired && i<ng/2;++i)
+        paired=std::abs(grid.rolls[i+ng/2]-grid.rolls[i]-pi)<1e-14;
+    const int sides=paired?2:1;
+    const long long total=static_cast<long long>(nt)*(ng/sides);
     DeviceBuffer<Position> geometry;
     DeviceBuffer<Incidence> rays;
     DeviceBuffer<double> theta,roll;
@@ -104,6 +132,7 @@ size_t evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<In
     DeviceBuffer<Response> output;
     geometry.put(pts.data(),pts.size());
     theta.put(grid.angles.data(),nt);roll.put(grid.rolls.data(),ng);
+    std::vector<Mueller> half(grid.nested_rolls?grid.bins():0),quarter(half.size());
     const double scale=wave/(8*pi*pi);
     int obs_limit=int(std::min(262144LL,total));
     const auto words=size_t(8)*np;
@@ -121,26 +150,31 @@ size_t evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<In
             const int blocks=(n+threads-1)/threads;
             const int parts=std::max(1,std::min({32,512/(count*blocks),np/512}));
             const size_t size=size_t(parts)*n*count;
-            output.reserve(size);
+            output.reserve(size*sides);
             const dim3 shape(blocks,count,parts);
-            if(mixed)
+            if(paired)
+                detect<float,true><<<shape,threads>>>(geometry.ptr,np,input.ptr,rays.ptr,theta.ptr,roll.ptr,
+                                                       nt,base,n,parts,output.ptr);
+            else if(mixed)
                 detect<float><<<shape,threads>>>(geometry.ptr,np,input.ptr,rays.ptr,theta.ptr,roll.ptr,
                                                   nt,base,n,parts,output.ptr);
             else
                 detect<double><<<shape,threads>>>(geometry.ptr,np,input.ptr,rays.ptr,theta.ptr,roll.ptr,
                                                    nt,base,n,parts,output.ptr);
             checked(cudaGetLastError(),"plane wave radiation");
-            std::vector<Response> partial(size);
-            output.get(partial.data(),size);
+            std::vector<Response> partial(size*sides);
+            output.get(partial.data(),partial.size());
             #pragma omp parallel for schedule(static)
-            for(int h=0;h<nt;++h) {
-                const int begin=int((h+nt-base%nt)%nt);
+            for(int h=0;h<nt;++h) for(int side=0;side<sides;++side) {
+                const int sample=side?nt-1-h:h;
+                const int begin=int((sample+nt-base%nt)%nt);
                 for(int i=begin;i<n;i+=nt) {
-                    const double psi=grid.rolls[(base+i)/nt],c=std::cos(psi),s=std::sin(psi);
+                    const int roll_index=int((base+i)/nt)+side*(ng/2);
+                    const double psi=grid.rolls[roll_index],c=std::cos(psi),s=std::sin(psi);
                     for(int u=0;u<count;++u) {
                         Jones z{},rotated;
                         for(int part=0;part<parts;++part) {
-                            const auto& p=partial[(size_t(u)*parts+part)*n+i];
+                            const auto& p=partial[side*size+(size_t(u)*parts+part)*n+i];
                             for(int j=0;j<4;++j)z[j]+=Z(p.x[2*j],p.x[2*j+1]);
                         }
                         for(int j=0;j<4;j+=2) {
@@ -148,13 +182,24 @@ size_t evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<In
                             rotated[j+1]=scale*(c*z[j+1]-s*z[j]);
                         }
                         const int ray=offset+first+u;
-                        accumulate(table[grid.bin(ray,h)],rotated,
-                                   grid.rays[ray].weight*grid.replicas/ng);
+                        const auto bin=grid.bin(ray,h);
+                        const double weight=grid.rays[ray].weight*grid.replicas/ng;
+                        accumulate(table[bin],rotated,weight);
+                        if(grid.nested_rolls) {
+                            if(roll_index%2==0) accumulate(half[bin],rotated,2*weight);
+                            if(roll_index%4==0) accumulate(quarter[bin],rotated,4*weight);
+                        }
                         if(!amplitude.empty())amplitude[size_t(ray)*nt+h]=rotated;
                     }
                 }
             }
         }
+        if(grid.nested_rolls && (first==0 || first+count==nr || (first+count)%64<count))
+            std::cout<<"radiation "<<first+count<<"/"<<nr<<std::endl;
+    }
+    if(grid.nested_rolls) {
+        dump(dir+"/half.bin",half.data(),half.size());
+        dump(dir+"/quarter.bin",quarter.data(),quarter.size());
     }
     return geometry.capacity*sizeof(Position)+rays.capacity*sizeof(Incidence)+
            (theta.capacity+roll.capacity)*sizeof(double)+input.capacity*sizeof(Value<Input>)+
@@ -175,8 +220,8 @@ void device_radiation(const Grid& grid,const std::vector<Position>& pts,const vo
     std::vector<Mueller> table(grid.bins());
     std::vector<Jones> amplitude(grid.amplitudes());
     const int nr=int(grid.rays.size());
-    if(input32)evaluate(grid,pts,static_cast<const Value<float>*>(input),mixed,wave,0,nr,table,amplitude);
-    else evaluate(grid,pts,static_cast<const Value<double>*>(input),mixed,wave,0,nr,table,amplitude);
+    if(input32)evaluate(grid,pts,static_cast<const Value<float>*>(input),mixed,wave,0,nr,table,amplitude,dir);
+    else evaluate(grid,pts,static_cast<const Value<double>*>(input),mixed,wave,0,nr,table,amplitude,dir);
     dump(dir+"/mean.bin",table.data(),table.size());
     if(!amplitude.empty())dump(dir+"/jones.bin",amplitude.data(),amplitude.size());
 }

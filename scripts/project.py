@@ -5,6 +5,7 @@ Use incoming and outgoing transverse bases independently of the surface solve.
 """
 
 import json
+import mmap
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,7 +39,21 @@ class Harmonics:
         return g, f, e, h
 
     def incident(self, d, a, b):
-        g, f, e, h = self.angles(d[None])
+        if abs(d[2]) == 1.0 and np.hypot(*d[:2]) <= np.finfo(float).eps:
+            # At either pole only |m|=1 has a nonzero transverse gradient.
+            # Take the exact limit before choosing the polarization basis.
+            # sin(pi) is nonzero in floating point. The meridian with phi=0
+            # is convenient since a and b already contain the chosen roll.
+            z = d[2]
+            e, h = np.array([[z, 0., 0.]]), np.array([[0., 1., 0.]])
+            live = abs(self.m) == 1
+            g = np.zeros((1, len(self.l)), complex)
+            ell, m = self.l[live], self.m[live]
+            phase = np.array([1., -1j * z, -1., 1j * z])[ell % 4]
+            g[0, live] = -.5 * m * phase * np.sqrt(2 * ell + 1)
+            f = 1j * z * self.m * g
+        else:
+            g, f, e, h = self.angles(d[None])
         src = np.empty((2 * len(self.l), 2), complex)
         for j, t in enumerate((a, b)):
             u, v = e[0] @ t, h[0] @ t
@@ -89,6 +104,79 @@ class Harmonics:
         return result
 
 
+def _dense_product(table, rhs, width, out):
+    """Read each large Fortran slab once, overlapping NVMe requests with BLAS."""
+    import os
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    rows, cols = table.shape
+    count = (cols + width - 1) // width
+    workers = min(16, count - 1) if hasattr(os, "preadv") else 1
+    # Keep one buffer for the product plus one per read. The variable-length
+    # sector header need not align complex128. Aligned slabs also avoid a
+    # hidden full-sector copy before BLAS. Each worker writes its own buffer.
+    buffers = [np.empty((rows, width), dtype=table.dtype, order="F") for _ in range(workers + 1)]
+    with open(table.filename, "rb", buffering=0) as stream, ThreadPoolExecutor(workers) as reader:
+        def fetch(i):
+            block = buffers[i % len(buffers)][:, : min(width, cols - i * width)]
+            data = memoryview(block.T).cast("B")
+            offset = table.offset + i * width * rows * table.itemsize
+            while data:
+                if hasattr(os, "preadv"):
+                    n = os.preadv(stream.fileno(), [data], offset)
+                else:
+                    stream.seek(offset)
+                    n = stream.readinto(data)
+                if not n:
+                    raise ValueError("short read in stored T matrix")
+                data = data[n:]
+                offset += n
+            return block
+
+        queue = deque(reader.submit(fetch, i) for i in range(workers))
+        for i, first in enumerate(range(0, cols, width)):
+            # i + workers uses the slot of the PREVIOUS, completed product.
+            # Consume in column order even when reads finish out of order.
+            if i + workers < count:
+                queue.append(reader.submit(fetch, i + workers))
+            block = queue.popleft().result()
+            out += block @ rhs[first : first + width]
+
+
+def apply_columns(table, rhs, *, slab_bytes=4 << 20):
+    """Apply a column-major mapped T once, skipping exactly zero input rows.
+
+    The packed disk header need not align complex128. Bound any alignment
+    copy and the active file pages, even if a sector is larger than RAM.
+    """
+    rows, cols = table.shape
+    if len(rhs) != cols or rhs.ndim != 2 or slab_bytes <= 0:
+        raise ValueError("invalid T product")
+    width = max(1, slab_bytes // (rows * table.dtype.itemsize))
+    nonzero = np.flatnonzero(np.any(rhs, axis=1))
+    out = np.zeros((rows, rhs.shape[1]), dtype=np.complex128)
+    if 2 * len(nonzero) < cols:
+        # In particular, axial illumination reads only O(L) columns.
+        for first in range(0, len(nonzero), width):
+            ids = nonzero[first : first + width]
+            out += table[:, ids] @ rhs[ids]
+    elif (
+        cols > width
+        and isinstance(table, np.memmap)
+        and table.mode == "r"
+        and table.filename is not None
+        and table.flags.f_contiguous
+        and isinstance(table.base, mmap.mmap)
+    ):
+        _dense_product(table, rhs, width, out)
+    else:
+        for first in range(0, cols, width):
+            part = slice(first, first + width)
+            out += table[:, part] @ rhs[part]
+    return out
+
+
 def response(source, meta, src):
     order = meta["order"]
     if meta.get("t_file") == "tmatrix.bin":
@@ -96,21 +184,31 @@ def response(source, meta, src):
         if file.stat().st_size != src.shape[0] ** 2 * 16:
             raise ValueError("invalid dense T size")
         t = np.memmap(file, dtype="<c16", mode="r", shape=(len(src), len(src)), order="F")
-        return t @ src
+        return apply_columns(t, src)
     out = np.zeros_like(src)
     key = None
     for s in range(4):
         for h in range(2):
-            spec, l, m, t = blocks.load(source / f"s{s}p{h}.bin")
+            spec, l, m, t = blocks.load(
+                source / f"s{s}p{h}.bin", expected_mu=meta.get("cavity_mu", 0.0)
+            )
             if key is None:
                 key = spec[:3]
             if spec[:3] != key or spec[3:] != (s, h) or l[-1] != order:
                 raise ValueError(f"inconsistent sector s{s}p{h}")
             p = (l + m + h) % 2
-            for sign in (1, -1) if s in (1, 2) else (1,):
-                ids = 2 * (l * (l + 1) + sign * m - 1) + 1 - p
-                phase = np.where((sign < 0) & (p == 1), -1.0, 1.0)[:, None]
-                out[ids] = phase * (t @ (phase * src[ids]))
+            # The +s and -s partners share the same disk block. Form
+            # a single wider product so both use each page on the first pass.
+            plus = 2 * (l * (l + 1) + m - 1) + 1 - p
+            if s in (1, 2):
+                minus = 2 * (l * (l + 1) - m - 1) + 1 - p
+                phase = (1 - 2 * p)[:, None]
+                rhs = np.column_stack((src[plus], phase * src[minus]))
+                pair = apply_columns(t, rhs)
+                out[plus] = pair[:, : src.shape[1]]
+                out[minus] = phase * pair[:, src.shape[1] :]
+            else:
+                out[plus] = apply_columns(t, src[plus])
             del t
     return out
 
@@ -170,6 +268,8 @@ def metadata(source):
             method="d6h",
             ka=cfg["ka"],
             index=cfg["index"],
+            aspect=cfg["aspect"],
+            cavity_mu=cfg.get("cavity_mu", 0.0),
         )
     elif meta.get("t_file") != "tmatrix.bin":
         raise ValueError("нет T-матрицы, добавьте --save-t или --task tmatrix")
@@ -197,7 +297,18 @@ def evaluate_many(source, incidences, theta, threads=1, *, direct=False, members
     result = np.zeros((ns if aggregate else len(theta), 4, 4))
     common = {
         k: meta[k]
-        for k in ("wavelength_um", "order", "method", "ka", "index", "loss", "shape", "radius_um")
+        for k in (
+            "wavelength_um",
+            "order",
+            "method",
+            "ka",
+            "index",
+            "loss",
+            "shape",
+            "radius_um",
+            "aspect",
+            "cavity_mu",
+        )
         if k in meta
     }
     common.update(device="cpu", threads=threads, source=str(source))

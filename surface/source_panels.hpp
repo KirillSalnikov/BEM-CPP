@@ -25,7 +25,7 @@ struct SourcePanel {
             const auto& p=mesh.points[i];
             auto& indices=source_id[p.cap];
             const int id=int(indices[0].size()),next=id+int(!p.cap);
-            points[i]={p.r,p.weight,{id,next,id,next},int(p.cap)};
+            points[i]={p.r,p.weight,{id,next,id,next},int(p.cap),p.v};
             for(int f:{0,1}) {
                 indices[f].push_back(mesh.source_id(i,f?-1:1,1));
                 if(!p.cap) indices[f].push_back(mesh.source_id(i,f?-1:1,-1));

@@ -27,11 +27,18 @@ struct Tree {
     std::vector<TreeLevel> levels;
     std::vector<int> local,offset;
     size_t direct=0;
-    template<class Near> Tree(const Products& g,const Near& near){
+    bool compact;
+    template<class Near> Tree(const Products& g,const Near& near,bool compact=false):compact(compact){
         std::vector<Key> cell;
+        // Match scripts/mlfma.py on box faces, including symmetry planes.
+        // Never snap the physical coordinates used to evaluate a kernel.
+        auto index=[](double x){
+            const double t=x/16, face=std::round(t);
+            return int(std::floor(std::abs(t-face)<=1.e-11?face:t));
+        };
         for(auto& p:g.points){
             auto r=p.r;
-            cell.push_back({int(floor(r.x/16)),int(floor(r.y/16)),int(floor(r.z/16))});
+            cell.push_back({index(r.x),index(r.y),index(r.z)});
         }
         levels.emplace_back();
         levels[0].group(cell);
@@ -89,7 +96,7 @@ struct Tree {
                             if(x<0)flip|=1<<a;
                             diff[a]=abs(x);d2+=x*x;
                         }
-                        if(d2<8 || l.forced.count({i,j}))next[i].push_back(j);
+                        if(d2<(compact?5:8) || l.forced.count({i,j}))next[i].push_back(j);
                         else {
                             auto id=cache.emplace(diff,int(cache.size()));
                             if(id.second)l.shift.push_back(diff);
@@ -116,16 +123,15 @@ struct Tree {
     }
 };
 
-inline int order(double edge,double k){
+inline int order(double edge,double k,bool compact){
     double x=sqrt(3.)*edge*k;
-    return int(ceil(x+3.4*cbrt(x)+2));
+    return int(ceil(x+(compact?2.6:3.4)*cbrt(x)+2));
 }
 struct Tap {int id;float w;};
 using Rows=std::vector<std::vector<Tap>>;
 // Local polynomial interpolation on the sphere. A negative encoded index
 // denotes a reflected polar sample with longitude shifted by pi.
-inline Rows interpolation(int low,int high,bool polar){
-    const int d=16;
+inline Rows interpolation(int low,int high,bool polar,int d){
     auto angle=[](int j,int n,bool polar){
         if(!polar)return pi*j/n;
         if(j<0)return -acos(-gauss(n).x[-1-j]);

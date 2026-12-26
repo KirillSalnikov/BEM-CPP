@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from . import average_t, backscatter, direct, facets, prism
+from . import average_t, backscatter, direct, direct_orientations, facets, prism
 from .cases import ASPECT, THETA, WAVE
 from .mesh import load_mesh
 
@@ -158,6 +158,15 @@ def common(p, ensemble=False):
     p.add_argument(
         "--aspect", type=positive, help="высота призмы / расстояние между параллельными гранями"
     )
+    if not ensemble:
+        p.add_argument(
+            "--cavity-mu",
+            type=float,
+            default=0.0,
+            help="для prism и sciice-column две пирамидальные полости глубиной μH/2, 0 ≤ μ < 1",
+        )
+    else:
+        p.set_defaults(cavity_mu=0.0)
     p.add_argument("--preset", choices=tuple(prism.PRESETS), default="fast")
     equipment(p)
     if ensemble:
@@ -291,6 +300,10 @@ def common(p, ensemble=False):
         "--mlfma", action="store_true", help="многоуровневый перенос плоских волн для --krylov"
     )
     fft.add_argument(
+        "--mlfma-compact", dest="mlfma", action="store_const", const="compact",
+        help="MLFMA для --krylov с выбором по времени и контролем по прямому произведению",
+    )
+    fft.add_argument(
         "--pfft", action="store_true", help="экспериментальная FFT дальнего поля для --krylov"
     )
     fft.add_argument(
@@ -316,7 +329,26 @@ def common(p, ensemble=False):
     )
     js = p.add_argument_group("Призма D6h")
     js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
+    js.add_argument(
+        "--panel-fft",
+        action="store_true",
+        help="БПФ по плоским граням при численном усреднении D6h в CUDA FP32",
+    )
+    js.add_argument(
+        "--spectral-azimuth",
+        action="store_true",
+        help="восстановить токи D6h по азимуту с независимой проверкой, включает блочное LU и --panel-fft",
+    )
+    js.add_argument(
+        "--fast-panel",
+        action="store_true",
+        help="ускоренная БПФ FP32 по граням и усреднение на GPU в FP64 с прямой проверкой",
+    )
     js.add_argument("--mmax", type=int, help="ограничение азимутального порядка")
+    js.add_argument(
+        "--axial-reciprocity", action="store_true",
+        help="усреднить прямую и взаимную амплитуды для одного осевого падения D6h",
+    )
     js.add_argument("--raw", action="store_true", help="пропустить симметризацию T по взаимности")
     js.add_argument("--low-memory", action="store_true", help="раздельная сборка чётностей")
     js.add_argument(
@@ -361,6 +393,10 @@ def common(p, ensemble=False):
             "batch",
             "low_memory",
             "mixed_assembly",
+            "panel_fft",
+            "fast_panel",
+            "spectral_azimuth",
+            "axial_reciprocity",
             "block_lu",
             "schur_stream",
             "lu_scratch",
@@ -388,10 +424,16 @@ def parser():
     common(
         sub.add_parser("ensemble", help="равновесовое среднее по формам и ориентациям"), ensemble=True
     )
+    direct_orientations.add_arguments(
+        sub.add_parser("orientations", help="усреднение D6h на вложенных сетках с контролем допуска")
+    )
     mesh = sub.add_parser("mesh", help="проверить геометрию, ориентацию и размер")
     mesh.add_argument("shape")
     mesh.add_argument("--ka", type=positive, default=1.0)
     mesh.add_argument("--aspect", type=positive)
+    mesh.add_argument(
+        "--cavity-mu", type=float, default=0.0, help="глубина каждой полости в долях полувысоты"
+    )
     mesh.add_argument("--ref", type=int, default=0)
     mesh.add_argument("--strict-mesh", action="store_true")
     mesh.add_argument("--write-obj", type=Path, help="записать нормализованную границу в единицах 1/k₀")
@@ -399,6 +441,11 @@ def parser():
         "average", help="повторить усреднение по T или вычислить среднее на новых углах"
     )
     avg.add_argument("source", type=Path)
+    avg.add_argument(
+        "--reuse-mean",
+        action="store_true",
+        help="взять готовое аналитическое среднее без чтения T (на CPU)",
+    )
     angle_args(avg)
     equipment(avg)
     orient = sub.add_parser("project", help="получить амплитуды для новой ориентации из сохранённой T")
@@ -420,7 +467,13 @@ def parser():
     comp = sub.add_parser("compare", help="сравнить два результата по всем 16 элементам")
     comp.add_argument("calculation", type=Path)
     comp.add_argument("reference", type=Path)
-    comp.add_argument(
+    comparison = comp.add_mutually_exclusive_group()
+    comparison.add_argument(
+        "--match-angles",
+        action="store_true",
+        help="выбрать все углы первого расчёта из второго без интерполяции",
+    )
+    comparison.add_argument(
         "--per-shape",
         action="store_true",
         help="для ensemble --keep-members взять модуль разности до усреднения по формам",
@@ -455,6 +508,20 @@ def validate(a):
         a.task = "numeric-average"
     a.harmonic = a.task in ("tmatrix", "analytic-average")
     a.generic = a.method == "facets" or a.shape not in COLUMNS or a.loss > 0.0
+    if not 0 <= a.cavity_mu < 1:
+        raise ValueError("--cavity-mu требует 0 ≤ μ < 1")
+    if a.cavity_mu and a.shape not in COLUMNS:
+        raise ValueError("--cavity-mu требует sciice-column или prism")
+    if a.axial_reciprocity and (
+        a.action == "ensemble" or a.task != "fixed" or a.generic or a.incident_file or a.keep_members
+    ):
+        raise ValueError("--axial-reciprocity требует одно осевое падение D6h и задачу fixed")
+    if a.spectral_azimuth:
+        a.block_lu = a.pinned_transfer = True
+    if a.fast_panel or a.spectral_azimuth:
+        a.panel_fft = True
+    if a.panel_fft and (a.task != "numeric-average" or a.device != "cuda" or a.fp64 or a.generic):
+        raise ValueError("--panel-fft требует numeric-average, D6h и CUDA FP32")
     if a.generic and a.method == "d6h":
         raise ValueError("D6h требует правильной призмы и вещественного показателя")
     if a.order is not None and (a.order < (1 if a.generic else 3) or not a.harmonic):
@@ -532,7 +599,7 @@ def validate(a):
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
     if a.mlfma and not a.krylov:
-        raise ValueError("--mlfma требует --krylov")
+        raise ValueError("--mlfma и --mlfma-compact требуют --krylov")
     if a.pfft and not a.krylov:
         raise ValueError("--pfft требует --krylov")
     if a.krylov and (
@@ -567,16 +634,17 @@ def validate(a):
         or a.pinned_transfer
     ):
         raise ValueError("параметры CUDA требуют --device cuda")
+    direct_blocks = a.block_lu and not a.generic and a.task in ("fixed", "numeric-average")
     if not a.harmonic and (
-        a.mixed_assembly
+        (a.mixed_assembly and not direct_blocks)
         or a.gpu_tile is not None
         or (a.gpu_arrays_gib is not None and not a.krylov)
-        or a.block_lu
+        or (a.block_lu and not direct_blocks)
         or a.schur_stream
-        or a.lu_scratch
-        or a.lu_cache_gib is not None
+        or (a.lu_scratch and not direct_blocks)
+        or (a.lu_cache_gib is not None and not direct_blocks)
         or a.weight_storage
-        or a.pinned_transfer
+        or (a.pinned_transfer and not direct_blocks)
         or a.mmax is not None
         or a.raw
         or (a.check is not None and not a.generic)
@@ -699,7 +767,7 @@ def restore_angles(a, result):
 
 def general_inputs(a):
     ref = (1 if a.shape == "sphere" else 0) if a.ref is None else a.ref
-    m = load_mesh(a.shape, a.ka, aspect=a.aspect, ref=ref, strict=a.strict_mesh)
+    m = load_mesh(a.shape, a.ka, aspect=a.aspect, ref=ref, strict=a.strict_mesh, cavity_mu=a.cavity_mu)
     removed = len(m.report["removed_triangles"])
     changed = m.report["reoriented_triangles"]
     if removed or changed:
@@ -751,7 +819,7 @@ def general_inputs(a):
         **({"tensor_lu": True} if a.tensor_lu else {}),
         **({"stream_lu": True} if a.stream_lu else {}),
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
-        **({"mlfma": True} if a.mlfma else {}),
+        **({"mlfma": a.mlfma} if a.mlfma else {}),
         **({"pfft": a.pfft} if a.pfft else {}),
         **({"krylov": True} if a.krylov else {}),
         **({"max_patch_edge": a.max_patch_edge} if a.max_patch_edge is not None else {}),
@@ -893,6 +961,12 @@ def ensemble_average(a):
                     "gmres_iterations",
                     "gmres_residual",
                     "gmres_host_bytes",
+                    "mlfma_mode",
+                    "mlfma_first_gap",
+                    "mlfma_audit_rejected",
+                    "mlfma_timing_rejected",
+                    "mlfma_probe_s",
+                    "direct_probe_s",
                     "factor_s",
                     "triangular_s",
                     "csca",
@@ -963,6 +1037,7 @@ def harmonic_options(a):
     if not a.save_t and a.task != "tmatrix":
         argv.append("--discard-t")
     for key in (
+        "cavity_mu",
         "mmax",
         "batch",
         "gpu_tile",
@@ -1000,6 +1075,7 @@ def sector(a):
             bits=a.bits,
             native_command=cmd + ["--out", str(a.out)],
             gpu_solve_gib=plan["gpu_solver_bytes_min"] / facets.GIB,
+            gpu_angular_min_gib=plan.get("gpu_angular_bytes_min", 0) / facets.GIB,
             angular_before_batch_reduction_gib=plan["angular_bytes"] / facets.GIB,
             output_arrays_gib=plan["file_bytes"] / facets.GIB,
             t_disk_gib=plan["t_payload_bytes"] / facets.GIB
@@ -1019,7 +1095,9 @@ def sector(a):
         max_m=meta["max_m"],
         residual_mode="phase_coded" if a.check else "off",
         points=meta["points"],
-        keep_t=bool(meta["keep_t"]),
+        # MSTM reads sector files even for an average-only run. The native
+        # report describes their creation, prism.run owns their retention.
+        t_blocks_written=bool(meta["keep_t"]),
         bits=a.bits,
         threads=a.threads,
         reciprocity=meta["raw_reciprocity"],
@@ -1040,10 +1118,11 @@ def sector(a):
 
 def incident(a):
     grid = {k: getattr(a, k) for k in ("step", "edge", "near", "margin") if getattr(a, k) is not None}
-    width = a.ka * (8 * np.pi / (3 * np.sqrt(3) * a.aspect)) ** (1 / 3)
+    width = prism.column_width(a.ka, a.aspect, a.cavity_mu)
     outer = width * np.hypot(1 / np.sqrt(3), 0.5 * a.aspect)
     return direct.column(
         a.ka,
+        cavity_mu=a.cavity_mu,
         aspect=a.aspect,
         index=a.index,
         wavelength=a.wavelength,
@@ -1057,6 +1136,15 @@ def incident(a):
         preset=a.preset,
         settings=grid,
         paired=a.paired_assembly,
+        block_lu=a.block_lu,
+        panel_fft=a.panel_fft,
+        fast_panel=a.fast_panel,
+        spectral_azimuth=a.spectral_azimuth,
+        axial_reciprocity=a.axial_reciprocity,
+        mixed_assembly=a.mixed_assembly,
+        pinned_transfer=a.pinned_transfer,
+        scratch=a.lu_scratch,
+        lu_cache_gib=a.lu_cache_gib,
         gpu_weights=a.gpu_weights,
         fold=not a.full_orbit,
         low_memory=a.low_memory,
@@ -1066,7 +1154,7 @@ def incident(a):
 
 
 def backward(a):
-    grid = prism.parameters(a.ka, a.aspect, a.index, a.preset)
+    grid = prism.parameters(a.ka, a.aspect, a.index, a.preset, a.cavity_mu)
     for k in ("step", "edge", "near", "margin"):
         if getattr(a, k) is not None:
             grid[k] = getattr(a, k)
@@ -1087,6 +1175,8 @@ def backward(a):
         a.wavelength,
         "--threads",
         a.threads,
+        "--cavity-mu",
+        a.cavity_mu,
         "--out",
         a.out / "backscatter.json",
         "--device",
@@ -1206,6 +1296,7 @@ def run_prepared(a, argv, start):
     )
     if a.shape in COLUMNS:
         result.report["aspect"] = a.aspect
+        result.report["cavity_mu"] = a.cavity_mu
     if a.orientation:
         result.report["orientation_zyz_deg"] = a.orientation
     if a.plan:
@@ -1221,9 +1312,11 @@ def average(a):
     theta = angles(a)
     out = a.out or a.source.with_name(a.source.name + "_average")
     empty(out)
-    dev = device(a.device)
-    if not (a.source / "s0p0.bin").is_file() and not (a.source / "tmatrix.bin").is_file():
+    if a.reuse_mean or not (
+        (a.source / "s0p0.bin").is_file() or (a.source / "tmatrix.bin").is_file()
+    ):
         return resample(a, theta, out, start)
+    dev = device(a.device)
     if (a.source / "s0p0.bin").is_file():
         if out.exists():
             raise FileExistsError("для усреднения блоков укажите новый каталог")
@@ -1237,7 +1330,7 @@ def average(a):
             r.update(
                 {
                     k: previous[k]
-                    for k in ("shape", "index", "loss", "aspect", "radius_um")
+                    for k in ("shape", "index", "loss", "aspect", "cavity_mu", "radius_um")
                     if k in previous
                 }
             )
@@ -1290,20 +1383,38 @@ def resample(a, theta, out, start):
     """Analytic means have degree <= 2L in cos(theta) for all 16 entries."""
     from . import quadrature
 
+    if not (a.source / "summary.json").is_file():
+        raise ValueError("нет описания аналитического среднего в summary.json")
     r = read(a.source / "summary.json")
     if r.get("task") != "analytic-average" or not r.get("order"):
         raise ValueError("нет усреднённого результата или T-матрицы")
     if a.device == "cuda":
         raise ValueError("повторная оценка полинома выполняется на CPU")
-    if (a.source / "angular.bin").is_file() and (a.source / "surface.json").is_file():
+    engine = "polynomial"
+    table = None
+    indices = None
+    if a.reuse_mean and (a.source / "mueller.npz").is_file():
+        # An exact subset is lossless even for a sparse, nonuniform saved grid.
+        table = load_angles(a.source)
+        try:
+            indices = facets.angle_indices(table[0], theta)
+        except ValueError:
+            indices = None
+    if indices is not None and np.array_equal(table[0][indices], theta):
+        engine = "saved-angles"
+        m = table[1][indices]
+    elif (a.source / "angular.bin").is_file() and (a.source / "surface.json").is_file():
         m = np.concatenate(
             [quadrature.read(a.source, theta[i : i + 1024]) for i in range(0, len(theta), 1024)]
         )
     else:
-        u, values = load_angles(a.source)
+        if table is None and not (a.source / "mueller.npz").is_file():
+            raise ValueError("нет файла аналитического среднего mueller.npz")
+        u, values = table if table is not None else load_angles(a.source)
         if len(u) < 2 * r["order"] + 1 or not np.array_equal(u, np.linspace(0.0, 180.0, len(u))):
             raise ValueError(
-                "для новых углов сохраните T или рассчитайте равномерную сетку не менее 2L+1 углов"
+                "для новых углов повторите average по T без --reuse-mean "
+                "или рассчитайте равномерную сетку не менее 2L+1 углов"
             )
         # Cosine coefficients on the original Lobatto grid, truncated at the known band limit.
         from scipy.fft import dct
@@ -1322,6 +1433,8 @@ def resample(a, theta, out, start):
             "loss",
             "wavelength_um",
             "radius_um",
+            "aspect",
+            "cavity_mu",
             "method",
             "order",
             "csca",
@@ -1331,7 +1444,7 @@ def resample(a, theta, out, start):
     }
     info.update(
         device="cpu",
-        engine="polynomial",
+        engine=engine,
         task="analytic-average",
         keep_t=False,
         source=str(a.source),
@@ -1438,13 +1551,16 @@ def per_shape_change(folders, theta, means):
 def compare(a):
     t, m = load_angles(a.calculation)
     h, r = load_angles(a.reference)
-    if not np.array_equal(t, h):
-        raise ValueError("нужны совпадающие углы рассеяния")
+    extra = {}
+    if a.match_angles:
+        r = r[facets.angle_indices(h, t)]
+        extra.update(compared_angles=len(t), reference_angles=len(h), interpolated=False)
+    elif not np.array_equal(t, h):
+        raise ValueError("нужны совпадающие углы рассеяния, для выбора из эталона есть --match-angles")
     if np.min(r[:, 0, 0]) <= 0:
         raise ValueError("нужен положительный M11 эталона")
     delta = abs(m - r)
     d = 100 * delta / r[:, :1, :1]
-    extra = {}
     if a.per_shape:
         try:
             delta, n, paired = per_shape_change([a.calculation, a.reference], t, [m, r])
@@ -1503,17 +1619,26 @@ def main(argv=None):
         return
     a = p.parse_args(argv)
     try:
-        if hasattr(a, "threads") and not 1 <= a.threads <= 1024:
+        if getattr(a, "threads", None) is not None and not 1 <= a.threads <= 1024:
             raise ValueError("допустимо от 1 до 1024 потоков")
         if a.action == "methods":
             print(METHODS)
         elif a.action in ("solve", "plan", "ensemble"):
             solve(a, argv)
         elif a.action == "mesh":
-            m = load_mesh(a.shape, a.ka, aspect=column_aspect(a), ref=a.ref, strict=a.strict_mesh)
+            m = load_mesh(
+                a.shape,
+                a.ka,
+                aspect=column_aspect(a),
+                ref=a.ref,
+                strict=a.strict_mesh,
+                cavity_mu=a.cavity_mu,
+            )
             if a.write_obj:
                 m.write(a.write_obj)
             show(m.report)
+        elif a.action == "orientations":
+            direct_orientations.run(a)
         elif a.action == "average":
             average(a)
         elif a.action == "project":

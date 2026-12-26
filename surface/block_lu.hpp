@@ -1,8 +1,17 @@
 #pragma once
 #include "schur.hpp"
 #include "staging.hpp"
+#include <functional>
 
 namespace prism {
+// Optional plane-wave I/O for large direct quadratures. Only slab-sized
+// panels are exchanged. The T-matrix path never references these callbacks.
+struct PlaneIO {
+    int columns;
+    std::function<void(int,int,int,void*)> emit;
+    std::function<void(int,int,int,const void*)> save;
+};
+
 // Four block rows in complex sectors, two in mirror sectors. A left-looking
 // block elimination generates A_ij from the surface only when it is needed.
 // V_ij = A_ij - sum_{k<min(i,j)} V_ik X_kj, D_i = V_ii
@@ -13,18 +22,25 @@ namespace prism {
 template<class T>
 SchurCost block_project(CudaSolver<T>& g,const Near& near,const Basis& basis,
                         const std::vector<int>& ids,int mirror,Matrix<T>& extra,
-                        Matrix<T>& result,bool mixed,int cap,Staging& pool) {
+                        Matrix<T>& result,bool mixed,int cap,Staging& pool,PlaneIO* stream=nullptr) {
     using Element=ComplexPair<typename T::value_type>;
     using G=typename CudaSolver<T>::G;
     const auto parts=slabs(near.mesh.n,mirror);
     const int count=parts.size(),d=parts[0].rows();
-    const int q=int(ids.size()),cols=q+extra.nc;
-    if(!g.host_waves || result.nr!=0 || result.nc!=0 || extra.nr!=near.mesh.n*(mirror?4:8) ||
-       pool.used || pool.disk || q<1 || cap<1)
+    const int q=int(ids.size()),cols=stream?stream->columns:q+extra.nc;
+    if(stream && (q || !std::is_same_v<T,C> || extra.nc))
+        throw std::invalid_argument("streamed probes need a separate FP32 solve");
+    // q == 0 is the plane-wave-only path. All RHS are then provided
+    // in extra or by the stream. No spherical basis or T is constructed.
+    if((q && !g.host_waves) || result.nr!=0 || result.nc!=0 || extra.nr!=near.mesh.n*(mirror?4:8) ||
+       pool.used || pool.disk || cols<1 || cap<1)
         throw std::invalid_argument("invalid block LU inputs");
     g.release_arrays();
-    const auto shape=g.host_waves->shape;
-    const size_t base=shape.bytes()-shape.pairs()*shape.n*sizeof(double);
+    size_t base=0;
+    if(q) {
+        const auto shape=g.host_waves->shape;
+        base=shape.bytes()-shape.pairs()*shape.n*sizeof(double);
+    }
     const size_t square=size_t(d)*d;
     const size_t free=g.available_bytes(),reserve=384ULL<<20;
     const size_t need=3*square*sizeof(T)+base+reserve;
@@ -123,10 +139,12 @@ SchurCost block_project(CudaSolver<T>& g,const Near& near,const Basis& basis,
         sync();
     };
     auto start=seconds();
-    std::vector<Mode> modes;
-    for(int id:ids) modes.push_back(basis.waves[id]);
-    g.modes.put(modes.data(),modes.size());
-    g.upload_waves(*g.host_waves,false);
+    if(q) {
+        std::vector<Mode> modes;
+        for(int id:ids) modes.push_back(basis.waves[id]);
+        g.modes.put(modes.data(),modes.size());
+        g.upload_waves(*g.host_waves,false);
+    }
     cost.waves+=seconds()-start;
     for(int i=0;i<count;++i) {
         const Slab part=parts[i];
@@ -167,7 +185,8 @@ SchurCost block_project(CudaSolver<T>& g,const Near& near,const Basis& basis,
                                 reinterpret_cast<Element*>(g.b.ptr),true);
                 checked(cudaGetLastError(),"LU incident waves");
             }
-            if(z>physical) {
+            if(stream) stream->emit(i,j,z,g.b.ptr);
+            else if(z>physical) {
                 const int probe=j+physical-q;
                 checked(cudaMemcpy2D(g.b.ptr+size_t(n)*physical,n*sizeof(T),extra.col(probe)+row,
                         extra.nr*sizeof(T),n*sizeof(T),z-physical,cudaMemcpyHostToDevice),"LU probes");
@@ -190,13 +209,14 @@ SchurCost block_project(CudaSolver<T>& g,const Near& near,const Basis& basis,
     for(int i=count-1;i>=0;--i) {
         previous=nullptr;
         const int n=parts[i].rows(),row=4*parts[i].offset(near.mesh.n);
-        if(i==count-1 && !extra.nc) continue;
+        if(i==count-1 && !extra.nc && !stream) continue;
         for(int j=0;j<cols;j+=span_rhs) {
             const int z=std::min(span_rhs,cols-j);
             load(*y[i],size_t(n)*j,size_t(n)*z,g.b);
             for(int k=i+1;k<count;++k)
                 subtract(*x[i][k],*y[k],n,parts[k].rows(),j,z);
-            if(j+z>q) {
+            if(stream) stream->save(i,j,z,g.b.ptr);
+            else if(j+z>q) {
                 const int start_col=std::max(j,q);
                 checked(cudaMemcpy2D(extra.col(start_col-q)+row,extra.nr*sizeof(T),
                       g.b.ptr+size_t(n)*(start_col-j),n*sizeof(T),n*sizeof(T),
@@ -213,6 +233,10 @@ SchurCost block_project(CudaSolver<T>& g,const Near& near,const Basis& basis,
     sync();
     cost.solve+=seconds()-start;
 
+    if(!q) {
+        g.release_arrays();
+        return cost;
+    }
     // Project successive current columns, summing all subdomains on GPU.
     start=seconds();
     result=Matrix<T>(q,q);

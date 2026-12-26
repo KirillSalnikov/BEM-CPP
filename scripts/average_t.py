@@ -13,9 +13,64 @@ import time
 
 import numpy as np
 
+from .blocks import column_cavity
 from .cases import THETA, WAVE
 from .mean_surface import gauss_mean, error
 from .prism import ROOT, available, build_if_needed, polar_batch, write_json
+
+
+def storage_plan(order, mmax, batch, groups, device, packing, free):
+    """Peak host arrays for native sectors, including compact CPU slice expansion."""
+    v = mmax // 3 + 1
+    n = 8 * ((order + 8) // 8)
+    k = 8 * ((2 * order + 8) // 8)
+    e = 8 * ((2 * mmax + 8) // 8)
+    batch = min(batch, order + 1)
+    block = 16 * ((order * (order + 2) + 5) // 6) ** 2
+    panel = min(block, 32 << 20)
+    budget = int(.90 * free) if free else None
+    groups = min(groups, v)
+
+    def pairs(g):
+        return g * (2 * mmax + 1 - 3 * (g - 1))
+
+    def work(g):
+        p = pairs(g)
+        tmp = max(2 * p * n, 8 * g * k * n, 8 * g * e * n)
+        response = max(8 * p * n, 8 * g * k * n, 8 * g * k * k)
+        return 4 * (batch * (n * k * e + tmp + response) + 2 * k * k * n) + (
+            8 * (batch * g * k * 8 + 8 * k + 4 * (k + n) + 2 * n * k) + 4 * p
+        )
+
+    if packing in ("device", "panels"):
+        host = block if packing == "device" else panel
+    else:
+        dense = 16 * n * n * pairs(v)
+        cuda = device == "cuda"
+        host = dense + max(block, 0 if cuda else work(v))
+        # A nonzero upper bound also enables compact storage on a host
+        # fallback. CUDA may choose a narrower slice from the live VRAM.
+        if groups or (budget is not None and host > budget) or dense > (2 << 30):
+            groups = groups or v
+            degree = [order + 1 - max(1, m) for m in range(mmax + 1)]
+            packed = 16 * sum(
+                degree[abs(t)] * degree[abs(t - 6 * j)]
+                for j in range(v)
+                for t in range(6 * j - mmax, mmax + 1)
+            ) + 8 * (pairs(v) + 1)
+            if cuda:
+                # The automatic resident path can still stage a full
+                # sector when the GPU is larger than host RAM.
+                host = max(block if packing == "auto" else 0, packed + (32 << 20))
+            else:
+                while True:
+                    host = packed + max(panel, 16 * n * n * pairs(groups) + work(groups))
+                    if groups == 1 or budget is None or host <= budget:
+                        break
+                    groups -= 1
+    if budget is not None and host > budget:
+        raise MemoryError(f"angular average needs approximately {host / 2**30:.2f} GiB host RAM")
+    return groups, host
 
 
 def process(
@@ -41,11 +96,12 @@ def process(
         raise ValueError("device packing requires CUDA")
     with (source / "s0p0.bin").open("rb") as f:
         magic, x, index, aspect, full, *_ = f.readline(512).decode().split()
-    if magic != "IITMPLN1" and not magic.startswith("IITMHEX"):
-        raise ValueError("expected IITMHEX or prism sector files")
+    mu = column_cavity(magic)
     source_info = {}
-    if magic == "IITMPLN1" and (source / "surface.json").is_file():
+    if (magic == "IITMPLN1" or mu) and (source / "surface.json").is_file():
         source_info = json.loads((source / "surface.json").read_text())
+        if not np.isclose(source_info.get("cavity_mu", mu), mu, atol=0, rtol=2e-15):
+            raise ValueError("inconsistent cavity parameter in surface.json")
     if wavelength is None:
         wavelength = source_info.get("wavelength", WAVE)
     full = int(full)
@@ -60,16 +116,7 @@ def process(
         raise ValueError("invalid batch or thread count")
     if not (wavelength > 0 and np.isfinite(wavelength)):
         raise ValueError("expected a positive wavelength")
-    # Auto may fall back to a host table. Explicit GPU paths keep the
-    # coefficients on the card. The pinned panel holds at most 32 MiB.
-    v = mmax // 3 + 1
-    n = ((order + 8) // 8) * 8
-    coeff = 16 * v * (2 * mmax + 1 - 3 * (v - 1)) * n * n
-    block = 16 * ((order * (order + 2) + 5) // 6) ** 2
-    free = available()
-    host = {"panels": min(block, 32 << 20), "device": block}.get(packing, coeff + block)
-    if free and host > 0.9 * free:
-        raise MemoryError("not enough host memory for these angular coefficients")
+    groups, host = storage_plan(order, mmax, batch, groups, device, packing, available())
     binary = ROOT / "build" / ("post_cuda" if device == "cuda" else "post")
     build_if_needed(binary, "gauss")
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS=str(threads))
@@ -95,6 +142,7 @@ def process(
         ka=float(x),
         index=index,
         aspect=float(aspect),
+        cavity_mu=mu,
         wavelength=wavelength,
         threads=threads,
         csca=scale * raw["power"],
@@ -107,11 +155,20 @@ def process(
         source_format=magic,
         source_order=full,
         contract=order,
+        cavity_mu=mu,
         max_m=mmax,
         pack_s=raw["pack_s"],
         read_s=raw["read_s"],
         gpu_pack=bool(raw["gpu_pack"]),
         panel_pack=bool(raw.get("panel_pack")),
+        compact_angular=bool(raw.get("compact_angular")),
+        host_coefficient_bytes=raw.get("host_coefficient_bytes"),
+        host_array_estimate_bytes=host,
+        azimuth_batch=raw["azimuth_batch"],
+        angular_batch=raw["angular_batch"],
+        angular_passes=raw.get("angular_passes"),
+        angular_bytes=raw.get("angular_bytes"),
+        parallel_read_bytes=raw.get("parallel_read_bytes", 0),
         input_buffer_bytes=raw.get("input_buffer_bytes"),
         angular_s=raw["angular_s"],
     )

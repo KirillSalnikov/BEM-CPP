@@ -19,8 +19,8 @@ struct Probes {
         return rotate(u,g%6);
     }
     static int flip(int t) { return t==0||t==3 ? -1 : 1; }
-    Probes(const Mesh& mesh,int number,bool reduce=false):
-        currents(mesh.n*96,reduce?0:2*number),compact(mesh.n*96,reduce?2*number:0),
+    Probes(const Mesh& mesh,int number,bool reduce=false,bool deferred=false):
+        currents(mesh.n*96,reduce||deferred?0:2*number),compact(mesh.n*96,reduce&&!deferred?2*number:0),
         count(2*number),n(mesh.n) {
         if(!number) return;
         for(int i=0;i<number;++i) {
@@ -36,7 +36,7 @@ struct Probes {
         for(int g=0;g<12;++g)
             for(int j=0;j<2*n;++j) {
                 const auto &p=mesh.points[j%n];
-                const auto f=frame(p.cap);
+                const auto f=p.axes;
                 V r=p.r;
                 if(j>=n) r.x=-r.x;
                 cloud.push_back({image(r,g),image(f.a,g),image(f.b,g),image(f.n,g),p.weight});
@@ -87,8 +87,10 @@ struct Probes {
     }
     template<class Output,class T>
     void accumulate(Matrix<Output>& dest,const Matrix<T>& rhs,int offset,int mirror,const Basis& b) {
+        // Extra reverse probes may be contracted inside the sector instead.
+        if(dest.nc>count) throw std::logic_error("inconsistent unfolded probe count");
         #pragma omp parallel for schedule(static)
-        for(int k=0;k<count;++k)
+        for(int k=0;k<dest.nc;++k)
             for(int g=0;g<12;++g) {
                 const Z w=phase(g,b);
                 for(int j=0;j<2*n;++j) for(int t=0;t<4;++t) {

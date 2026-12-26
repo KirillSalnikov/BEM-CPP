@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from .blocks import load
+from .blocks import block_cavity, load
 from .cases import THETA, WAVE
 from .prism import ROOT, available, write_json
 
@@ -62,11 +62,12 @@ def measure(left, right, out, order, angles, threads=8, batch=8, wavelength=WAVE
     peak = work_bytes(order, len(angles), threads, batch)
     if free and peak > free * 0.8:
         raise MemoryError(f"angular gradient requires roughly {peak / 2**30:.1f} GiB")
+    mu = block_cavity(left / "s0p0.bin")
     physical = None
     for s in range(4):
         for p in (0, 1):
             for folder in (left, right):
-                key, ell, _, mat = load(folder / f"s{s}p{p}.bin")
+                key, ell, _, mat = load(folder / f"s{s}p{p}.bin", expected_mu=mu)
                 if physical is None:
                     physical = key[:3]
                 if key != (*physical, s, p) or ell[-1] < order:
@@ -77,6 +78,7 @@ def measure(left, right, out, order, angles, threads=8, batch=8, wavelength=WAVE
         subprocess.run(["make", "build/attribution"], cwd=ROOT, check=True)
     stats = dict(
         ka=physical[0],
+        cavity_mu=mu,
         order=order,
         angles=list(angles),
         wavelength=wavelength,

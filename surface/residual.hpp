@@ -90,7 +90,7 @@ struct Residual {
             for(int test=0;test<count;++test) {
                 const int i=int((2LL*test+1)*n/(2*count));
                 const auto& target=mesh.points[i];
-                reg.prepare(target.r,frame(target.cap));
+                reg.prepare(target.r,target.axes);
                 images.clear();
                 for(int g=0;g<6;++g) {
                     images.emplace_back(target,mesh.patches[0],g,1);

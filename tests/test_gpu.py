@@ -56,6 +56,37 @@ def test_column_average(tmp_path, cuda):
     pair(tmp_path, ["--ka", 3.5, "--angles", 0, 46, 89, 145, 180, "--check", "all"], cuda)
 
 
+def test_column_reaverage_compact_host(tmp_path):
+    from scripts.average_t import process
+
+    source = tmp_path / "source"
+    bem_cli.main(list(map(str, [
+        "solve", "--ka", 4, "--cavity-mu", 0.8, "--task", "tmatrix", "--device", "cpu",
+        "--fp64", "--L", 29, "--mmax", 25, "-j", 2, "-o", source,
+    ])))
+    args = dict(device="cuda", mmax=23, threads=2, batch=4)
+    a = process(source, tmp_path / "compact", packing="host", groups=3, **args)
+    b = process(source, tmp_path / "resident", packing="panels", **args)
+    assert a["compact_angular"] and not a["gpu_pack"]
+    assert a["azimuth_batch"] == 3 and a["input_buffer_bytes"] <= 32 << 20
+    assert a["angular_passes"] == 3 and b["angular_passes"] == 1
+    assert 0 < a["angular_bytes"] < b["angular_bytes"]
+    assert a["host_coefficient_bytes"] < a["host_array_estimate_bytes"]
+    assert b["gpu_pack"] and b["panel_pack"] and not b["compact_angular"]
+    with np.load(tmp_path / "compact/mueller.npz") as x, np.load(tmp_path / "resident/mueller.npz") as y:
+        assert np.max(abs(x["matrix"] - y["matrix"]) / y["matrix"][:, :1, :1]) < 2e-5
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_reciprocal_axis(tmp_path, blocked):
+    opts = [
+        "--ka", 4.5, "--task", "fixed", "--incident", 180, 4, "--roll", 37, "--ntheta", 41,
+        "--cavity-mu", 0.8, "--axial-reciprocity",
+    ]
+    extra = ["--block-lu", "--mixed-assembly"] if blocked else []
+    pair(tmp_path, opts, ["--gpu-weights", *extra], tol=2.0e-4)
+
+
 @pytest.mark.parametrize("fp64", [False, True])
 def test_direct_oblique(tmp_path, fp64):
     options = ["--ka", 3.3, "--task", "fixed", "--incident", 62, 17, "--roll", 29, "--ntheta", 131]
@@ -664,3 +695,230 @@ def test_gmres_streamed_rays_against_full_audit(tmp_path, rolls):
         )
     np.testing.assert_allclose(pipe.matrix, audit.matrix, rtol=2e-10, atol=1e-14)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("task", ["fixed", "numeric-average", "backscatter", "analytic-average"])
+def test_cavity_cuda_plane_wave_and_t_paths(tmp_path, task):
+    opts = ["--shape", "prism", "--ka", 3.2, "--cavity-mu", 0.8, "--task", task]
+    cuda = ["--gpu-weights"]
+    if task != "backscatter":
+        opts += ["--ntheta", 19]
+        cuda += ["--block-lu", "--mixed-assembly", "--pinned-transfer"]
+    if task == "fixed":
+        opts += ["--incident", 49, 14, "--roll", 27]
+    if task == "numeric-average":
+        opts += ["--euler", 6, 8, 12]
+        cuda += ["--lu-scratch", tmp_path / "scratch", "--lu-cache-gib", 0]
+    pair(tmp_path, opts, cuda, tol=2.0e-4)
+
+
+@pytest.mark.parametrize("mu", [0.0, 0.8])
+def test_panel_fft_on_column(tmp_path, mu):
+    options = [
+        "--ka",
+        4,
+        "--cavity-mu",
+        mu,
+        "--task",
+        "numeric-average",
+        "--euler",
+        6,
+        8,
+        12,
+        "--ntheta",
+        19,
+        "--direct-angles",
+    ]
+    cuda = ["--block-lu", "--mixed-assembly", "--panel-fft", "--gpu-weights"]
+    pair(tmp_path, options, cuda, tol=1.0e-4)
+    assert bem_cli.read(tmp_path / "cuda" / "summary.json")["panel_fft"]
+
+
+@pytest.mark.parametrize("cache", [0.0, 0.000753, 1.0])
+def test_streamed_beams_match_in_memory_at_all_rotations(tmp_path, cache):
+    """Stored sector coefficients and a running sum must yield the same result."""
+    import json
+    from scripts import direct_orientations as orient
+
+    # More directions than the detector transfer group. Last group is partial.
+    spec = dict(
+        ka=5,
+        index=1.3116,
+        wavelength_um=0.532,
+        aspect=1.65,
+        cavity_mu=0.8,
+        ntheta=19,
+        rolls=16,
+        preset="fast",
+        threads=2,
+        panel_fft=True,
+        levels=[[16, 8]],
+    )
+    ids = orient.grid_ids(16, 8, (16, 8))
+    for mode in (False, True):
+        orient.batch(dict(spec, stream_currents=mode), tmp_path, ids, str(mode), cache=cache)
+    with np.load(tmp_path / "False.npz") as ram, np.load(tmp_path / "True.npz") as stream:
+        m = json.loads(str(stream["metadata"]))
+        assert m["trace_scratch_bytes"] + m["trace_cached_bytes"] == 8 * m["points"] * 8 * len(ids)
+        assert (m["trace_cached_bytes"] > 0) == bool(cache)
+        assert m["panel_audit"]["max_percent"] < 0.003
+        a, b = ram["values"], stream["values"]
+        assert np.max(abs(a - b) / a[..., :1, :1]) < 3e-5
+    assert not list(tmp_path.glob("stage-*"))
+
+
+def test_periodic_roll_refinement_reuses_even_nodes(tmp_path):
+    import json
+    from scripts import direct_orientations as orient
+
+    coarse = tmp_path / "coarse"
+    fine = tmp_path / "fine"
+    coarse.mkdir()
+    fine.mkdir()
+    spec = dict(
+        ka=5,
+        index=1.3116,
+        wavelength_um=0.532,
+        aspect=1.65,
+        cavity_mu=0.8,
+        ntheta=19,
+        rolls=16,
+        preset="fast",
+        threads=2,
+        panel_fft=True,
+        levels=[[8, 4]],
+        batch=45,
+        rtol=0.01,
+    )
+    ids = orient.grid_ids(8, 4, (8, 4))
+    (coarse / "job.json").write_text(json.dumps(spec))
+    orient.batch(spec, coarse, ids, "batch-00-000000")
+    doubled = dict(spec, rolls=32, stream_currents=True)
+    (fine / "job.json").write_text(json.dumps(doubled))
+    orient.double_rolls(coarse, fine, 0, cache=1)
+    orient.batch(doubled, fine, ids, "all", cache=1)
+    with np.load(fine / "batch-00-000000.npz") as joined, np.load(fine / "all.npz") as full:
+        m = json.loads(str(joined["metadata"]))
+        assert m["pole_gap_percent"] < 0.001
+        a, b = joined["values"], full["values"]
+        assert np.max(abs(a - b) / a[..., :1, :1]) < 3e-5
+    info = orient.reduce_level(fine, 0)
+    assert len(info["panel_audits"]) == 2 and info["rolls"] == 32
+
+
+@pytest.mark.parametrize("mu,cache,rolls", [(0., 0., 8), (.8, .001, 24), (.97, 1., 40), (.8, .015, 72)])
+def test_compressed_azimuth_reconstructs_both_polarizations(tmp_path, mu, cache, rolls):
+    """The check RHS has zero weight. Test partial rings, both poles and all roll rules."""
+    import json
+    from scripts import direct_orientations as orient
+
+    spec = dict(
+        ka=5, index=1.3116, wavelength_um=.532, aspect=1.65, cavity_mu=mu,
+        ntheta=21, rolls=rolls, preset="fast", threads=2, panel_fft=True,
+        stream_currents=True, levels=[[4, 16]],
+    )
+    ids = orient.grid_ids(4, 16, (4, 16))
+    ids = np.vstack([ids[:19], ids[34:44], ids[-17:]])
+    orient.batch(spec, tmp_path, ids, "direct", cache=cache)
+    quick = dict(spec, spectral_azimuth=True, fast_panel=True)
+    orient.batch(quick, tmp_path, ids, "quick", cache=cache)
+    with np.load(tmp_path / "direct.npz") as ref, np.load(tmp_path / "quick.npz") as trial:
+        meta = json.loads(str(trial["metadata"]))
+        assert meta["probes"] == len(ids)
+        assert meta["solved_rays"] == meta["plan"]["solved_rays"] < len(ids)
+        assert meta["azimuth_checks"] == meta["azimuth_rings"] == 3
+        assert meta["azimuth_current_relative_l2"] < 2e-5
+        assert meta["panel_audit"]["max_percent"] < .01
+        assert meta["trace_scratch_bytes"] + meta["trace_cached_bytes"] == (
+            8 * meta["points"] * 8 * meta["solved_rays"]
+        )
+        x, y = trial["values"], ref["values"]
+        assert np.max(abs(x - y) / y[..., :1, :1]) < 3e-4
+        np.testing.assert_array_equal(trial["rays"], ref["rays"])
+    assert not list(tmp_path.glob("stage-*"))
+
+
+@pytest.mark.parametrize("euler,spectral,fast,fold", [
+    ((32, 8, 9), True, True, True),
+    ((33, 7, 16), True, False, True),
+    ((13, 5, 11), False, True, True),
+    ((16, 4, 16), True, True, False),
+    ((17, 7, 95), True, True, True),
+])
+def test_panel_weighted_gauss_legendre(tmp_path, euler, spectral, fast, fold):
+    """The usual CLI grid has nonuniform weights and can have odd roll counts."""
+    from scripts import direct
+
+    opts = dict(device="cuda", ka=5, index=1.3116, cavity_mu=.8, theta=np.linspace(0, 180, 39),
+                euler=euler, threads=2, fold=fold, scratch=tmp_path)
+    ref = direct.column(**opts)
+    result = direct.column(**opts, spectral_azimuth=spectral, fast_panel=fast,
+                           lu_cache_gib=.001 if spectral else None)
+    if spectral:
+        assert result.report["solved_rays"] < result.report["rays"]
+        assert result.report["azimuth_checks"] > 0
+        assert result.report["azimuth_current_relative_l2"] < 2e-5
+    if fast:
+        assert result.report["panel_audit"]["max_percent"] < .01
+    assert np.max(abs(result.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-5
+    assert not list(tmp_path.iterdir())
+
+
+def test_compact_mlfma_with_host_window(tmp_path):
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma=True).is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("prism", 11)
+    kw = dict(device="cuda", density=.36, task="fixed", index=1.31, max_patch_edge=28,
+              krylov=True, threads=2, scratch=tmp_path, check=32, theta=[0., 91., 180.])
+    ref = facets.solve(body, **kw)
+    meta = facets.solve(body, plan=True, mlfma="compact", **kw).report["resources"]
+    result = facets.solve(body, mlfma="compact", gmres_window_mib=1,
+                          gpu_arrays_gib=meta["gmres_fixed_gib"] + 1.5 / 1024, **kw)
+    r = result.report
+    assert r["mlfma_compact"] and r["gmres_windows"] >= 2
+    assert 0 <= r["mlfma_first_gap"] <= 1.e-4 and not r["mlfma_audit_rejected"]
+    assert r["mlfma_probe_pairs"] in (1, 3) and r["direct_probe_s"] > 0
+    if r["mlfma_timing_rejected"]:
+        assert r["mlfma_applications"] == 1
+    assert r["gmres_residual"] <= 3.e-6
+    assert np.max(abs(result.matrix-ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
+
+
+@pytest.mark.parametrize("ka,mu,intervals,cache", [(3., 0., 32, 0.), (5., .8, 48, .012), (8., .96, 64, 1.)])
+def test_spectral_polar_interleaved_currents(tmp_path, ka, mu, intervals, cache):
+    """Cover both pole reflections, wraparound of the GPU window and variable azimuth counts."""
+    import json
+    from scripts import direct_orientations as orient
+
+    grid = (intervals, 24)
+    spec = dict(
+        ka=ka, index=1.3116, wavelength_um=.532, aspect=1.65, cavity_mu=mu,
+        ntheta=13, rolls=16, preset="fast", threads=2, panel_fft=True,
+        stream_currents=True, levels=[list(grid)], reduced_rings=True,
+    )
+    ids = orient.grid_ids(*grid, grid, reduced=True)
+    orient.batch(spec, tmp_path, ids, "direct", cache=cache)
+    quick = dict(spec, spectral_azimuth=True, spectral_polar=True, fast_panel=True,
+                 rtol=.01, batch=len(ids))
+    job = tmp_path / "input.json"
+    job.write_text(json.dumps(quick))
+    dest = tmp_path / "quick"
+    cmd = ["orientations", str(dest), "--job", str(job), "--cache", str(cache)]
+    bem_cli.main(cmd + ["--one"])
+    bem_cli.main(cmd + ["--reduce"])
+    assert (dest / "level-00" / "mueller.npz").is_file()
+    assert json.loads((dest / "job.json").read_text()) == quick
+    with np.load(tmp_path / "direct.npz") as ref, np.load(dest / "batch-00-000000.npz") as trial:
+        meta = json.loads(str(trial["metadata"]))
+        assert meta["probes"] == len(ids)
+        assert meta["spectral_polar"] and 0 < meta["polar_incident_bound"] < 2e-6
+        assert meta["solved_rays"] == meta["plan"]["solved_rays"] < len(ids)
+        assert meta["azimuth_checks"] == meta["azimuth_rings"] == intervals + 1
+        assert meta["azimuth_current_relative_l2"] < 4e-5
+        assert meta["panel_audit"]["max_percent"] < .01
+        x, y = trial["values"], ref["values"]
+        assert np.max(abs(x - y) / y[..., :1, :1]) < 3e-4
+        np.testing.assert_array_equal(trial["rays"], ref["rays"])
+    assert not list(tmp_path.rglob("stage-*"))

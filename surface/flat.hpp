@@ -10,6 +10,7 @@ struct DeviceSite {
     V r;
     double area;
     int id[4],cap;
+    double v=0.; // local ordinate on the sloping triangle
 };
 struct DeviceImage {
     V pos;
@@ -39,7 +40,7 @@ struct PackedGeometry {
             const auto& p=mesh.points[i];
             points.push_back({p.r,p.weight,
                 {mesh.source_id(i,1,1),mesh.source_id(i,1,-1),
-                 mesh.source_id(i,-1,1),mesh.source_id(i,-1,-1)},int(p.cap)});
+                 mesh.source_id(i,-1,1),mesh.source_id(i,-1,-1)},int(p.cap),p.v});
             if(i<first || i>=last) continue;
             for(const auto& image:tables.rows[i]) {
                 images.push_back({image.pos,image.axes,entries,image.weights.stride});
@@ -218,7 +219,7 @@ PRISM_HD inline void matrix_tile(FlatView view,int sector,int eta,int mirror,int
             const int type=src.cap ? kz+1 : 0;
             const int zs=kz ? eta:1;
             const double x=flip ? -src.r.x : src.r.x;
-            const double y=src.cap ? src.r.y : sz*src.r.z;
+            const double y=src.cap ? src.v : sz*src.r.z;
             for(int g=0;g<6;++g) {
                 const auto& image=row[3*g+type+(sliced && split && flip ? view.extra_images:0)];
                 W re[12],im[12];

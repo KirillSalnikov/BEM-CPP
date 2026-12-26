@@ -3,17 +3,38 @@
 from pathlib import Path
 import argparse
 import json
+import re
 import numpy as np
 
 
-def load(path):
+def column_cavity(tag):
+    """Return μ from native BEM or IITM D6h headers, rejecting through-bores."""
+    if tag == "IITMPLN1" or re.fullmatch(r"IITMHEX[1-6]", tag):
+        return 0.0
+    m = re.fullmatch(r"IITMCAV[2-6]_(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?", tag)
+    if m:
+        mu = float(tag[9:])
+        if 0 < mu < 1:
+            return mu
+    raise ValueError(f"invalid column geometry tag {tag}")
+
+
+def block_cavity(path):
+    with path.open("rb") as f:
+        return column_cavity(f.readline(512).decode().partition(" ")[0])
+
+
+def load(path, *, expected_mu=None):
     with path.open("rb") as f:
         header = f.readline().decode().split()
         completed = int(f.readline())
         offset = f.tell()
     magic, x, m, aspect, lmax, nr, nt, s, p, n = header
     lmax, s, p, n, nr = map(int, (lmax, s, p, n, nr))
-    if (magic != "IITMPLN1" and not magic.startswith("IITMHEX")) or completed != nr:
+    mu = column_cavity(magic)
+    if expected_mu is not None and not np.isclose(mu, expected_mu, atol=0, rtol=2e-15):
+        raise ValueError(f"inconsistent cavity parameter {mu} in {path}, expected {expected_mu}")
+    if completed != nr:
         raise ValueError(f"not a complete hexagonal column {path}")
     ell, mm = np.array([(l, m) for l in range(1, lmax + 1) for m in range(-l, l + 1) if m % 6 == s]).T
     if len(ell) != n or path.stat().st_size != offset + 16 * n * n:
@@ -24,7 +45,7 @@ def load(path):
 
 def block_error(left, right):
     x, ell, mm, a = load(left)
-    y, _, _, b = load(right)
+    y, _, _, b = load(right, expected_mu=block_cavity(left))
     if x != y:
         raise ValueError(f"incompatible parameters {x} and {y}")
     n = min(len(a), len(b))

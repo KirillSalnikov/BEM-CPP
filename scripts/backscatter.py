@@ -23,6 +23,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ka", type=float, required=True)
     parser.add_argument("--aspect", type=float, default=ASPECT)
+    parser.add_argument("--cavity-mu", type=float, default=0.0)
     parser.add_argument("--index", type=float, default=1.3116)
     parser.add_argument("--wavelength", type=float, default=WAVE)
     parser.add_argument("--preset", choices=list(PRESETS), default="fast")
@@ -57,7 +58,7 @@ def main(argv=None):
         parser.error("azimuth tail must be in [0,1)")
     if min(args.ka, args.aspect, args.index, args.wavelength) <= 0 or args.index == 1:
         parser.error("positive size, aspect, wavelength and index with nonzero contrast required")
-    p = parameters(args.ka, args.aspect, args.index, args.preset)
+    p = parameters(args.ka, args.aspect, args.index, args.preset, args.cavity_mu)
     for field in ("step", "edge", "near", "margin"):
         if getattr(args, field) is not None:
             p[field] = getattr(args, field)
@@ -85,6 +86,7 @@ def main(argv=None):
         int(args.paired_assembly)
         + 2 * int(args.gpu_weights)
         + 4 * int(args.plan and args.device == "cuda"),
+        args.cavity_mu,
     ]
     env = dict(
         os.environ,
@@ -111,6 +113,7 @@ def main(argv=None):
         return dict(
             method="d6h",
             task="backscatter",
+            cavity_mu=args.cavity_mu,
             device=args.device,
             polar=nz,
             azimuth=None if args.azimuth_tail else na,

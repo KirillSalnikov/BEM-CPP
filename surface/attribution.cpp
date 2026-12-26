@@ -3,6 +3,7 @@
 // its exact change is its derivative at (T_A+T_B)/2 in direction T_A-T_B.
 // Work in FP64, without assigning intensities to separate incoming modes.
 #include "angular.hpp"
+#include "column_tag.hpp"
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -61,8 +62,9 @@ struct Plan {
             delta[idx+out.p*2*r]+=side*u;
         }
     }
-    std::string geometry;
+    double cavity=-1.;
     void read(std::string dir,int sign) {
+        std::string identity;
         for(int s=0;s<4;++s) for(int h=0;h<2;++h) {
             std::string path=dir+"/s"+std::to_string(s)+"p"+std::to_string(h)+".bin";
             std::ifstream f(path,std::ios::binary);
@@ -72,10 +74,16 @@ struct Plan {
             std::getline(f,head);
             std::istringstream parser(head);
             if(!(parser>>tag>>x>>index>>aspect>>order>>nr>>nt>>sec>>parity>>n)
-               || (tag!="IITMPLN1" && tag.compare(0,7,"IITMHEX")!=0)
                || sec!=s || parity!=h || order<L || order>440
                || size_t(n)!=Basis(order,s,h).waves.size())
                 throw std::invalid_argument("invalid T header "+path);
+            const double mu=column_cavity(tag);
+            const auto signature=tag+" "+x+" "+index+" "+aspect+" "+std::to_string(order)
+                                 +" "+std::to_string(nr)+" "+std::to_string(nt);
+            if((cavity>=0 && cavity!=mu) || (!identity.empty() && identity!=signature))
+                throw std::invalid_argument("inconsistent column blocks "+path);
+            identity=signature;
+            cavity=mu;
             std::getline(f,head);
             if(std::stoi(head)!=nr) throw std::invalid_argument("incomplete T block "+path);
             const auto base=f.tellg();

@@ -144,9 +144,17 @@ struct Coefficients {
         mask|=bit;
     }
     void add(const Basis& b,const Matrix<Z>& t) {
-        if(device || t.nr!=int(b.waves.size()) || t.nr!=t.nc)
+        if(t.nr!=int(b.waves.size()) || t.nr!=t.nc)
             throw std::invalid_argument("angular block size or storage");
         accept(b);
+        add_columns(b,t.data.data(),0,t.nc);
+    }
+    // Columns arrive in order, even when the file contains a larger
+    // degree prefix than requested. The caller accepts the sector once.
+    void add_columns(const Basis& b,const Z* data,int first,int count) {
+        const int rows=int(b.waves.size());
+        if(device || !data || first<0 || count<1 || first>rows-count)
+            throw std::invalid_argument("invalid angular column panel");
         const auto d=layout;
         const bool doubled=b.s==1||b.s==2;
         std::vector<double> scale(d.N);
@@ -154,15 +162,15 @@ struct Coefficients {
         // A column j owns one (l,m) and all of its reflected partners.
         // No two j in a sector write the same (pair,l) vector.
         #pragma omp parallel for schedule(dynamic,16)
-        for(int j=0;j<t.nc;++j) {
-            const Mode in=b.waves[j];
+        for(int j=0;j<count;++j) {
+            const Mode in=b.waves[first+j];
             if(std::abs(in.m)>d.M) continue;
             const size_t l=in.l;
-            for(int i=0;i<t.nr;++i) {
+            for(int i=0;i<rows;++i) {
                 const Mode out=b.waves[i];
                 if(std::abs(out.m)>d.M) continue;
                 if(!doubled && out.m<in.m) continue;
-                const Z z=t(i,j)*double(scale[l]*scale[out.l]);
+                const Z z=data[size_t(j)*rows+i]*double(scale[l]*scale[out.l]);
                 add_pair(entries.data(),d,in,out,doubled,z.real(),z.imag(),indices());
             }
         }
@@ -244,5 +252,9 @@ struct RotationConstants {
     }
 };
 
-void integrate(Coefficients& coefficients,const std::string& path,int groups=0);
+struct Integration {
+    int width=0,passes=0;
+    size_t peak=0; // arrays on the processor performing the contraction
+};
+Integration integrate(Coefficients& coefficients,const std::string& path,int groups=0);
 } // namespace prism::angular
