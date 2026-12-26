@@ -1,6 +1,7 @@
 """Reproducible plots for the Russian method guide."""
 
 import argparse
+import csv
 from pathlib import Path
 import numpy as np
 import matplotlib
@@ -361,6 +362,48 @@ def polarization_plot(folder, data):
     save(fig, folder, "polarization")
 
 
+def d6h_resources(folder, series):
+    """Plot measurements only. A CPU-only run has no point on the GPU axis."""
+    from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, NullFormatter
+
+    with series.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    fig, axes = plt.subplots(2, 2, figsize=(11.5, 6.7))
+    fig.subplots_adjust(hspace=.39, wspace=.23, top=.82, bottom=.10, left=.08, right=.97)
+    fig.text(.08, .96, "Полый столбик SciIce   ·   μ = 0,8", fontsize=16, weight="bold", va="top")
+    fig.text(.08, .90, "Ryzen 9 7950X   +   RTX 3090 Ti     /     standard     /     FP32",
+             fontsize=10, va="top")
+    fields = [("wall_s", "Полное время, с"), ("rss_gib", "ОЗУ, ГиБ"),
+              ("vram_gib", "Видеопамять, ГиБ"), ("ssd_peak_gib", "Место на SSD, ГиБ")]
+    x = sorted({int(row["ka"]) for row in rows})
+    for ax, (field, title) in zip(axes.flat, fields):
+        ax.set_title(title, fontsize=12, loc="left")
+        ax.set(xscale="log", yscale="log", xlim=(x[0] / 1.06, x[-1] * 1.06))
+        for task, label, color, marker in [
+            ("tmatrix", "T-матрица с записью", BLUE, "o"),
+            ("fixed", "Одна ориентация", ORANGE, "s"),
+        ]:
+            samples = sorted((int(r["ka"]), float(r[field])) for r in rows
+                             if r["task"] == task and float(r[field]) > 0)
+            ax.plot(*zip(*samples), label=label, color=color, marker=marker, markersize=5,
+                    markeredgewidth=.7, markeredgecolor="white", linewidth=2)
+        ax.set_axisbelow(True)
+        ax.grid(which="major", color=LIGHT, linewidth=.8)
+        ax.xaxis.set_major_locator(FixedLocator([n for n in (10, 20, 40, 60, 100, 150, 200, 250, 300)
+                                                if n in x]))
+        ax.yaxis.set_major_locator(LogLocator(numticks=10))
+        for axis in (ax.xaxis, ax.yaxis):
+            axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}".replace(".", ",")))
+            axis.set_minor_formatter(NullFormatter())
+        ax.tick_params(which="minor", length=0)
+        ax.margins(y=.10)
+    for ax in axes[1]:
+        ax.set_xlabel("Размерный параметр $ka$")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper right",
+               bbox_to_anchor=(.975, .975), frameon=False, fontsize=11)
+    save(fig, folder, "d6h-resources")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mesh", type=Path)
@@ -369,6 +412,7 @@ def main():
     parser.add_argument("--series", default="idle_v2")
     parser.add_argument("--benchmarks", action="store_true")
     parser.add_argument("--scaling", action="store_true")
+    parser.add_argument("--d6h-resources", type=Path, help="CSV of measured T and single-wave runs")
     parser.add_argument("--polarization", action="store_true")
     args = parser.parse_args()
     if args.benchmarks:
@@ -379,6 +423,8 @@ def main():
         mesh_plot(args.out, args.mesh)
     if args.scaling:
         resource_plot(args.out, args.data)
+    if args.d6h_resources:
+        d6h_resources(args.out, args.d6h_resources)
     if args.polarization:
         polarization_plot(args.out, args.data)
 
