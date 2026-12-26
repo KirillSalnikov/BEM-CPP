@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from . import average_t, backscatter, direct, direct_orientations, facets, prism
+from . import average_t, backscatter, direct, direct_orientations, facets, prism, tuning
 from .cases import ASPECT, THETA, WAVE
 from .mesh import load_mesh
 
@@ -33,8 +33,13 @@ METHODS = """Уравнение Мюллера для электрическог
   tmatrix           сохранить только T-матрицу и диагностику
   backscatter       угловая квадратура только назад, D6h, M11, M22, M44 и LDR
 
+По умолчанию для D6h подбираются устройство, сборка и размещение блоков.
+В ./bem plan смотрите optimization, поле reason объясняет выбор.
+--device cpu или cuda фиксирует устройство, --no-auto-tune отключает подбор.
+--economy ограничивает память, --save-t сохраняет T-матрицу после усреднения.
+
 ./bem solve --help     параметры, единицы и примеры
-./bem plan --ka 80     размеры задачи и оценка памяти
+./bem plan --brief --ka 80   выбор метода, флаги, память и диск
 ./bem mesh greek       проверить исходный OBJ без решения
 ./bem ensemble --help  среднее по набору форм равного веса и ориентациям
 """
@@ -102,15 +107,21 @@ def angles(a):
     return THETA
 
 
-def equipment(p):
+def equipment(p, tune=False):
     p.add_argument(
         "--device",
         choices=("cpu", "cuda", "auto"),
-        default="cpu",
-        help="процессор или процессор с NVIDIA GPU",
+        default=None if tune else "cpu",
+        help=("для вещественной призмы FP32 переход на GPU от ka=30, для осевого падения от 45. "
+              "При μ ≥ 0.5 и standard/fine пороги 25 и 40. cpu и cuda фиксируют устройство, "
+              "auto пробует GPU и на малых размерах" if tune else
+              "процессор или процессор с NVIDIA GPU, по умолчанию cpu"),
     )
     n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    p.add_argument("-j", "--threads", type=int, default=min(8, n), help="число потоков CPU")
+    p.add_argument("-j", "--threads", type=int, default=None if tune else min(8, n),
+                   help="до 8 потоков, до 16 для призм от ka=20 на CPU, от 60 для T-матрицы "
+                        "с CUDA и от 80 для плоских волн с CUDA"
+                   if tune else "число потоков CPU")
     p.add_argument("-o", "--out", type=Path, help="новый каталог результата")
 
 
@@ -168,8 +179,15 @@ def common(p, ensemble=False):
     else:
         p.set_defaults(cavity_mu=0.0)
     p.add_argument("--preset", choices=tuple(prism.PRESETS),
-                   help="сетка, по умолчанию fast, при --economy используется fine")
-    equipment(p)
+                   help="плотность сетки и порядок, по умолчанию fast, с явным --economy по умолчанию fine")
+    equipment(p, tune=not ensemble)
+    p.set_defaults(auto_tune=False)
+    if not ensemble:
+        p.add_argument(
+            "--no-auto-tune", action="store_false", dest="auto_tune", default=True,
+            help="отключить новый подбор устройства, блочного LU, экономии памяти и БПФ, "
+                 "оставить прежние умолчания и явные ключи",
+        )
     if ensemble:
         p.set_defaults(save_t=False)
     else:
@@ -191,7 +209,8 @@ def common(p, ensemble=False):
         "--check",
         "--residual-sites",
         type=prism.site_count,
-        help="число контрольных узлов невязки или all, при --economy по умолчанию 32",
+        help="число узлов проверки невязки или all. Автоматический блочный LU D6h проверяет "
+             "до 128 для fixed и T-матрицы, явный --economy по умолчанию до 32",
     )
     angle_args(p)
     orient = p.add_argument_group("Плоские волны")
@@ -312,9 +331,9 @@ def common(p, ensemble=False):
         help="двухуровневая FFT с блоками поверхности 4×4×4 для --krylov",
     )
     gpu.add_argument(
-        "--pfft-d6h", choices=("mesh", "near", "lists"),
-        help="симметричная сетка призмы для --pfft или --pfft-bricks. mesh — контроль, "
-        "near — общие ближние веса, lists — также общие списки поправок",
+        "--pfft-d6h", choices=("off", "mesh", "near", "lists"),
+        help="для --pfft или --pfft-bricks, призмы и --ref 0 по умолчанию lists "
+        "(общие веса и списки), near только веса, mesh контроль без сжатия, off исходная сетка",
     )
     gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
     gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
@@ -336,9 +355,8 @@ def common(p, ensemble=False):
     js = p.add_argument_group("Призма D6h")
     js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
     js.add_argument(
-        "--panel-fft",
-        action="store_true",
-        help="БПФ по плоским граням при численном усреднении D6h в CUDA FP32",
+        "--panel-fft", action=argparse.BooleanOptionalAction,
+        help="БПФ по граням для numeric-average D6h в CUDA FP32, автоматически на густой сетке",
     )
     js.add_argument(
         "--spectral-azimuth",
@@ -350,7 +368,8 @@ def common(p, ensemble=False):
         action="store_true",
         help="ускоренная БПФ FP32 по граням и усреднение на GPU в FP64 с прямой проверкой",
     )
-    js.add_argument("--mmax", type=int, help="ограничение азимутального порядка")
+    js.add_argument("--mmax", type=lambda x: x if x == "all" else int(x), metavar="M|all",
+                    help="для T-матрицы D6h, предел |m| по пресету, число или all для всех |m| ≤ L")
     js.add_argument(
         "--axial-reciprocity", action="store_true",
         help="усреднить прямую и взаимную амплитуды для одного осевого падения D6h",
@@ -366,17 +385,20 @@ def common(p, ensemble=False):
         "--paired-assembly",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="парная сборка CUDA",
+        help="парная сборка CUDA FP32 на малой сетке D6h. Явный выбор отключает подбор LU",
     )
     modes = js.add_mutually_exclusive_group()
     js.add_argument(
         "--economy", action="store_true",
-        help="для fixed, tmatrix и analytic-average на CUDA D6h, делить LU по бюджету GPU и читать веса с SSD. "
-             "По умолчанию до 20 ГиБ на GPU, временные файлы рядом с результатом",
+        help="принудительно делить LU по памяти на CUDA D6h для fixed, tmatrix и analytic-average. "
+             "Автоматически при нехватке памяти или L > 440. Явный ключ выбирает fine, "
+             "если нет --preset. До 20 ГиБ GPU, временные файлы рядом с результатом",
     )
-    modes.add_argument("--block-lu", action="store_true", help="блочная LU-факторизация CUDA")
+    modes.add_argument("--block-lu", action="store_true",
+                       help="принудительно обычное блочное LU CUDA, автоматически от 49 152 узлов D6h")
     modes.add_argument("--schur-stream", action="store_true", help="потоковое исключение Шура на CUDA")
-    js.add_argument("--lu-scratch", type=Path, help="каталог на SSD для временных блоков LU")
+    js.add_argument("--lu-scratch", type=Path,
+                    help="каталог для временных блоков LU на SSD, в автоматическом режиме рядом с результатом")
     js.add_argument(
         "--lu-scratch-gib", type=float,
         help="для fixed с --economy, общий лимит временных данных LU и весов на всех дисках, ГиБ",
@@ -385,14 +407,16 @@ def common(p, ensemble=False):
         "--lu-overflow", type=Path, action="append",
         help="для fixed с --economy, каталог на дополнительном диске, ключ можно повторять",
     )
-    js.add_argument("--lu-cache-gib", type=float, help="лимит кэша LU в ОЗУ, с --economy сюда входят веса, ГиБ")
+    js.add_argument("--lu-cache-gib", type=float, help="лимит кэша LU в ОЗУ, ГиБ. Остальное на SSD "
+                    "(--lu-scratch). С --economy сюда входят веса")
     js.add_argument(
         "--lu-vram-gib", type=float,
-        help="лимит дополнительного кэша LU на GPU в ГиБ, автоматически по свободной памяти, 0 отключает",
+        help="для --block-lu или --economy, лимит дополнительного кэша GPU в ГиБ, "
+             "автоматически по свободной памяти, 0 отключает",
     )
     js.add_argument(
         "--lu-gemm", choices=("auto", "standard", "3m"),
-        help="auto включает 3m для крупных блоков FP32 при --mixed-assembly. "
+        help="для --block-lu или --economy, auto включает 3m для крупных блоков FP32 при --mixed-assembly. "
              "При интерполяции токов 3m применяется только к факторизации",
     )
     js.add_argument(
@@ -458,8 +482,25 @@ def parser():
     p.add_argument("--version", action="version", version=f"BEM-CPP {VERSION}")
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("methods", help="формы, методы и виды результатов")
-    common(sub.add_parser("solve", help="рассеяние, T-матрица или среднее по ориентациям"))
-    common(sub.add_parser("plan", help="размер системы, память и число направлений"))
+    overview = dict(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=(
+            "Начните с ./bem plan --brief --ka 80. Для расчёта замените plan --brief на solve.\n"
+            "У столбика D6h устройство и размещение блоков подбираются автоматически.\n"
+            "Явные ключи имеют приоритет. Для прежних настроек добавьте --no-auto-tune.\n\n"
+            "Среднее через T-матрицу   --ka 80 --cavity-mu 0.8\n"
+            "Сохранить все моды       --ka 200 --preset standard --L 341 --mmax all --save-t\n"
+            "Только одна ориентация   --ka 80 --task fixed --incident 60 15\n"
+            "Ограничить память        --ka 200 --device cuda --economy --gpu-arrays-gib 12"
+        ),
+    )
+    common(sub.add_parser("solve", help="рассеяние, T-матрица или среднее по ориентациям",
+                          usage="bem solve (--ka KA | --radius-um R) [параметры] [-o КАТАЛОГ]", **overview))
+    plan = sub.add_parser("plan", help="размер системы и память, --brief для краткого вывода",
+                          usage="bem plan [--brief] (--ka KA | --radius-um R) [параметры]", **overview)
+    common(plan)
+    plan.add_argument("--brief", action="store_true",
+                      help="показать выбор метода, проверку памяти и действующие флаги вместо JSON")
     common(
         sub.add_parser("ensemble", help="равновесовое среднее по формам и ориентациям"), ensemble=True
     )
@@ -538,7 +579,6 @@ def validate(a):
         a.index = complex(a.index.real, a.loss)
     a.loss = a.index.imag
     a.index = a.index.real
-    a.device = device(a.device)
     a.bits = 64 if a.fp64 else 32
     a.theta = angles(a)
     if a.action == "ensemble" and a.rqmc is not None:
@@ -547,6 +587,22 @@ def validate(a):
         a.task = "numeric-average"
     a.harmonic = a.task in ("tmatrix", "analytic-average")
     a.generic = a.method == "facets" or a.shape not in COLUMNS or a.loss > 0.0
+    tuning.hardware(a)
+    if a.threads is None:
+        n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+        threshold = 20 if a.device == "cpu" else 60 if a.harmonic else 80
+        wide = a.auto_tune and not a.generic and a.ka >= threshold
+        a.threads = min(16 if wide else 8, n)
+    a.tune_reason = ""
+    a.tune_d6h = tuning.eligible(a)
+    a.forced_block = a.block_lu
+    if a.tune_d6h and (a.lu_scratch is not None or a.lu_cache_gib is not None
+                       or (a.task == "fixed" and a.check is not None)):
+        a.block_lu = True
+    a.auto_panel = a.tune_d6h and a.task == "numeric-average" and a.panel_fft is None
+    if a.panel_fft is False and (a.spectral_azimuth or a.fast_panel):
+        raise ValueError("--no-panel-fft несовместим с --fast-panel и --spectral-azimuth")
+    a.panel_fft = bool(a.panel_fft)
     a.preset = a.preset or ("fine" if a.economy else "fast")
     if a.lu_overflow and not a.economy:
         raise ValueError("--lu-overflow требует --economy")
@@ -558,15 +614,18 @@ def validate(a):
             raise ValueError("--economy требует fixed, tmatrix или analytic-average, D6h и CUDA FP32")
         a.block_lu = a.low_memory = a.pinned_transfer = True
         a.gpu_weights = a.mixed_assembly = True
-        a.gpu_arrays_gib = a.gpu_arrays_gib or 20.0
+        if a.gpu_arrays_gib is None:
+            a.gpu_arrays_gib = min(20., tuning.gpu_budget(a))
+            if a.gpu_arrays_gib <= 0:
+                raise MemoryError("Недостаточно свободной видеопамяти для CUDA")
         if a.harmonic:
             if a.lu_overflow or a.lu_scratch_gib is not None:
                 raise ValueError("--lu-overflow и --lu-scratch-gib доступны для --task fixed")
             if a.engine == "mstm" or a.weight_storage not in (None, "stream"):
                 raise ValueError("Для T-матрицы с --economy нужны потоковые веса и усреднение Гаусса")
             a.weight_storage = "stream"
-            if a.check is None:
-                a.check = 32
+        if a.check is None:
+            a.check = 32
     if not 0 <= a.cavity_mu < 1:
         raise ValueError("--cavity-mu требует 0 ≤ μ < 1")
     if a.cavity_mu and a.shape not in COLUMNS:
@@ -660,6 +719,14 @@ def validate(a):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
     if a.mlfma and not a.krylov:
         raise ValueError("--mlfma и --mlfma-compact требуют --krylov")
+    if a.pfft_d6h == "off":
+        if not a.pfft:
+            raise ValueError("--pfft-d6h off требует --pfft или --pfft-bricks")
+        a.pfft_d6h = None
+    elif (a.auto_tune and a.pfft and a.pfft_d6h is None and a.method == "facets"
+          and a.shape in COLUMNS and not a.ref):
+        a.pfft_d6h = "lists"
+        a.tune_reason = "призма с --ref 0, общие ближние веса и списки D6h"
     if a.pfft_d6h and (
         not a.pfft or a.method != "facets" or a.shape not in COLUMNS or a.ref
     ):
@@ -719,6 +786,8 @@ def validate(a):
         raise ValueError("параметры сборки T несовместимы с прямой плоской волной")
     if a.task not in ("analytic-average", "backscatter") and a.batch is not None:
         raise ValueError("--batch относится к усреднению через T или к backscatter")
+    if a.mmax == "all":
+        a.mmax = a.order or prism.parameters(a.ka, a.aspect, a.index, a.preset, a.cavity_mu)["lmax"]
     if a.mmax is not None and a.mmax < 1:
         raise ValueError("--mmax должен быть положительным")
     if a.task == "backscatter" and (a.fp64 or a.low_memory or a.index == 1):
@@ -751,7 +820,7 @@ def validate(a):
         a.gpu_weights = (
             a.device == "cuda"
             and not a.fp64
-            and 40 <= a.ka <= 160
+            and (25 if a.auto_tune else 40) <= a.ka <= 160
             and 0.8 <= a.aspect <= 3
             and a.index <= 1.7
             and a.step is None
@@ -759,12 +828,14 @@ def validate(a):
         )
     if a.out is None:
         a.out = Path("runs") / f"{Path(a.shape).stem}_ka{a.ka:g}_{a.task}"
-    if a.economy and a.lu_scratch is None:
-        a.lu_scratch = a.out.parent
-        if a.harmonic:
-            # Planning must not create output folders. Existing ancestors
-            # occupy the same volume as newly created descendants.
-            a.lu_scratch = next(p for p in a.out.resolve().parents if p.is_dir())
+    if (a.economy or (a.tune_d6h and a.lu_cache_gib is not None)) and a.lu_scratch is None:
+        a.lu_scratch = tuning.scratch(a)
+    if a.auto_panel:
+        width = prism.column_width(a.ka, a.aspect, a.cavity_mu)
+        outer = width * np.hypot(1 / np.sqrt(3), 0.5 * a.aspect)
+        nphi, nbeta, nroll = default_euler(a, outer)
+        detectors = nroll * len(direct_angles(a, outer))
+        a.panel_fft = nphi * nbeta * nroll > 1 and 8192 <= detectors <= 1_000_000
     if a.action == "ensemble" and a.resume:
         a.keep_members = True
     elif not a.plan:
@@ -1139,6 +1210,7 @@ def harmonic_options(a):
         argv.extend(["--residual-sites", a.check])
     opts = prism.parse_args(list(map(str, argv)))
     opts.theta = a.theta
+    opts.allow_replay = a.auto_tune
     return opts
 
 
@@ -1159,9 +1231,8 @@ def sector(a):
             gpu_angular_min_gib=plan.get("gpu_angular_bytes_min", 0) / facets.GIB,
             angular_before_batch_reduction_gib=plan["angular_bytes"] / facets.GIB,
             output_arrays_gib=plan["file_bytes"] / facets.GIB,
-            t_disk_gib=plan["t_payload_bytes"] / facets.GIB
-            if (not opts.discard_t or opts.engine == "mstm")
-            else 0.0,
+            t_disk_gib=plan["t_payload_bytes"] / facets.GIB if "--skip-t-files" not in cmd else 0.0,
+            disk=prism.disk_plan(a.out, opts.lu_scratch, plan),
             scratch_gib=(plan["block_scratch_bytes"] + plan.get("lu_weight_scratch_bytes", 0)) / facets.GIB,
             shared_peak_gib=plan.get("lu_shared_peak_bytes", plan["file_bytes"] + plan["block_scratch_bytes"]) / facets.GIB,
         )
@@ -1359,17 +1430,24 @@ def solve(a, argv):
 
 
 def run_prepared(a, argv, start):
+    fn = sector if a.harmonic else incident
+    # Probe the same mesh and physical inputs as the solve. Plans invoke
+    # the CPU estimator only, including when a CUDA build is selected.
+    prepared = tuning.choose(a, fn)
     if a.action == "ensemble":
         result = ensemble_average(a)
     elif a.generic:
         result = general(a)
-    elif a.harmonic:
-        result = sector(a)
     elif a.task == "backscatter":
         result = backward(a)
+    elif prepared is not None and a.plan:
+        result = prepared
     else:
-        result = incident(a)
+        if prepared is not None:
+            print(f"D6h  {tuning.describe(a, prepared.report)['profile']}  {a.tune_reason}", file=sys.stderr)
+        result = fn(a)
     if a.action != "ensemble":
+        result.report = {"optimization": tuning.describe(a, result.report), **result.report}
         restore_angles(a, result)
     result.report.update(
         version=VERSION,
@@ -1390,7 +1468,10 @@ def run_prepared(a, argv, start):
     if a.orientation:
         result.report["orientation_zyz_deg"] = a.orientation
     if a.plan:
-        show(result.report)
+        if getattr(a, "brief", False):
+            print(tuning.brief(result.report))
+        else:
+            show(result.report)
         return
     result.report["compute_wall_s"] = result.report["wall_s"]
     result.report["wall_s"] = time.monotonic() - start

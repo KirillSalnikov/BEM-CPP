@@ -230,17 +230,26 @@ def make_plan(args):
     )
     if nbytes is not None:
         budget = min(nbytes, budget)
-    if args.economy_gpu_gib is not None and gauss and "--skip-t-files" not in cmd:
+    if args.economy_gpu_gib is not None and gauss:
         # The compact coefficients are read back only after the LU stage.
         # Reserve headroom for the remaining mesh, diagnostics and panels.
         cap = int(.90 * budget) if budget else 32 * GIB
-        cmd.extend(["--angular-host-bytes", str(max(1, cap))])
+        if "--skip-t-files" not in cmd:
+            cmd.extend(["--angular-host-bytes", str(max(1, cap))])
     emulate = args.device == "cuda" and getattr(args, "plan", False)
     if getattr(args, "plan", False):
         build_if_needed(BINARY, "none")
     while True:
         planner = [str(BINARY), "--plan-cuda", *cmd[1:]] if emulate else [*cmd, "--plan-json"]
         plan = json.loads(subprocess.check_output(planner, env=env))
+        if (args.economy_gpu_gib is not None and gauss and getattr(args, "allow_replay", False)
+                and "--skip-t-files" in cmd and budget and plan["array_bytes"] + 256 * 2**20 > budget):
+            # The output request is unchanged. Release the LU storage before
+            # replaying independent Fourier bands. run() removes the sectors
+            # even on a failed solve when --discard-t was requested.
+            cmd.remove("--skip-t-files")
+            cmd.extend(["--angular-host-bytes", str(max(1, cap))])
+            continue
         if (args.economy_gpu_gib is not None and args.lu_cache_gib is None
                 and "--lu-cache-bytes" not in cmd and budget):
             # Start with a zero-cache bound. Spend only the remaining space
@@ -290,6 +299,24 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
 
 
+def disk_plan(folder, scratch, plan):
+    """Same disk accounting in a dry run and before the first allocation."""
+    location = next(p for p in (folder.resolve(), *folder.resolve().parents) if p.is_dir())
+    temporary = plan.get("block_scratch_bytes", 0) + plan.get("lu_weight_scratch_bytes", 0)
+    shared = not temporary or scratch.stat().st_dev == location.stat().st_dev
+    files = plan["file_bytes"]
+    peak = plan.get("lu_shared_peak_bytes", temporary + files) if shared and temporary else files
+    available = shutil.disk_usage(location).free
+    budget = shutil.disk_usage(scratch).free if temporary and not shared else available
+    return dict(
+        same_volume=shared, output_free_gib=available / GIB, output_peak_gib=peak / GIB,
+        scratch_free_gib=budget / GIB, scratch_peak_gib=temporary / GIB,
+        fits=available >= files + (16 << 20) and (
+            not temporary or budget >= (peak if shared else temporary) + (256 << 20)
+        ),
+    )
+
+
 def run(args):
     if args.engine == "auto":
         args.engine = "mstm" if args.fp64 else "gauss"
@@ -307,16 +334,11 @@ def run(args):
             f"estimated peak {plan['estimated_peak_gib']:.2f} GiB, "
             f"budget {plan['budget_gib']:.2f} GiB. See --plan and --memory-gib."
         )
+    disk = plan["disk"] = disk_plan(folder, args.lu_scratch, plan)
+    if not disk["fits"]:
+        raise OSError("Недостаточно места для блоков LU и T-матрицы. Проверьте ./bem plan --brief "
+                      "и выберите тома для -o и --lu-scratch")
     folder.mkdir(exist_ok=True, parents=True)
-    if shutil.disk_usage(folder).free < plan["file_bytes"] + 2**24:
-        raise OSError("insufficient space for T blocks")
-    temporary = plan.get("block_scratch_bytes", 0) + plan.get("lu_weight_scratch_bytes", 0)
-    if temporary:
-        scratch = args.lu_scratch
-        shared = scratch.stat().st_dev == folder.stat().st_dev
-        quota = plan.get("lu_shared_peak_bytes", temporary + plan["file_bytes"]) if shared else temporary
-        if shutil.disk_usage(scratch).free < quota + 2**28:
-            raise OSError("insufficient temporary space for LU tiles")
     write_json(folder / "plan.json", plan)
     try:
         return solve(args, cmd, env, plan, folder)

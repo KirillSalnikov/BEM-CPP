@@ -1,4 +1,4 @@
-<!-- source df19a765d57be741d870be44c69e581ee7e2bac52f19d3ee8fb8a780954d0dd3 | rendered f7fe6856e89fa9932c7b3778dc81dee54c9b5a3c60312df5ecfed7b665f30116 -->
+<!-- source e7be11c79711a037c851f3191377069b1161a5ca632bb52db3e33ad44ed4fab1 | rendered 5ca717d7ed4d2874b020ef1bee423df445dd8a9e7291b048ae2ae29010af0712 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -458,6 +458,27 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 </section>
 <section id="блочное-lu-для-призмы" class="level2">
 <h2>Блочное LU для призмы</h2>
+<p>В командах <code>./bem plan</code> и <code>./bem solve</code> выбор
+реализации для D6h в CUDA FP32 начинается с числа узлов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>.
+Полная поверхность содержит 24 копии фундаментального участка, поэтому
+при четырёх частях LU ширина наибольшего блока
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>4</mn><mo stretchy="false" form="prefix">⌈</mo><mi>N</mi><mi>/</mi><mn>48</mn><mo stretchy="false" form="postfix">⌉</mo></mrow><annotation encoding="application/x-tex">d=4\lceil N/48\rceil</annotation></semantics></math>.
+При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>≥</mo><mn>49</mn><mspace width="0.167em"></mspace><mn>152</mn></mrow><annotation encoding="application/x-tex">N\ge49\,152</annotation></semantics></math>
+имеем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>≥</mo><mn>4096</mn></mrow><annotation encoding="application/x-tex">d\ge4096</annotation></semantics></math>,
+что допускает ускоренный вариант умножения 3M. Порог эмпирический. При
+нехватке памяти разбиение может начаться раньше. Порядок разложения и
+квадратура поверхности при смене способа хранения сохраняются.</p>
+<ul>
+<li><a href="../scripts/tuning.py#L150"><code>choose</code></a> ·
+<code>scripts/tuning.py</code>, строка 150</li>
+<li><a href="../scripts/prism.py#L123"><code>make_plan</code></a> ·
+<code>scripts/prism.py</code>, строка 123</li>
+<li><a href="../scripts/prism.py#L302"><code>disk_plan</code></a> ·
+<code>scripts/prism.py</code>, строка 302</li>
+</ul>
 <p>В режиме <code>--block-lu</code> разбиваем одну систему
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>J</mi><mo>=</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">A J=B</annotation></semantics></math>
 на
@@ -824,8 +845,8 @@ B_{\mathrm{SSD}}=W+\max\left(S_8,\max_{1\le j\le 8}
 <ul>
 <li><a href="../surface/main.cpp#L234"><code>run</code></a> ·
 <code>surface/main.cpp</code>, строка 234</li>
-<li><a href="../scripts/prism.py#L293"><code>run</code></a> ·
-<code>scripts/prism.py</code>, строка 293</li>
+<li><a href="../scripts/prism.py#L320"><code>run</code></a> ·
+<code>scripts/prism.py</code>, строка 320</li>
 </ul>
 </section>
 </section>
@@ -1431,8 +1452,8 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
 Остальные два угла падения требуют уточнения.</p>
 <ul>
-<li><a href="../scripts/bem_cli.py#L779"><code>default_euler</code></a>
-· <code>scripts/bem_cli.py</code>, строка 779</li>
+<li><a href="../scripts/bem_cli.py#L850"><code>default_euler</code></a>
+· <code>scripts/bem_cli.py</code>, строка 850</li>
 <li><a href="../facets/directions.hpp#L88"><code>accumulate</code></a> ·
 <code>facets/directions.hpp</code>, строка 88</li>
 </ul>
@@ -1501,8 +1522,8 @@ href="../scripts/orientation.py#L48"><code>angular_integrals</code></a>
 <li><a href="../scripts/orientation.py#L188"><code>paired</code></a> ·
 <code>scripts/orientation.py</code>, строка 188</li>
 <li><a
-href="../scripts/bem_cli.py#L941"><code>ensemble_average</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 941</li>
+href="../scripts/bem_cli.py#L1012"><code>ensemble_average</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1012</li>
 <li><a
 href="../tests/test_checkpoint.py#L119"><code>test_resume_scrambled_ensemble</code></a>
 · <code>tests/test_checkpoint.py</code>, строка 119</li>
@@ -1641,8 +1662,8 @@ href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
 <li><p><a
 href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
 <code>scripts/quadrature.py</code>, строка 9</p></li>
-<li><p><a href="../scripts/bem_cli.py#L1472"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1472</p></li>
+<li><p><a href="../scripts/bem_cli.py#L1553"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1553</p></li>
 </ul>
 </section>
 <section id="независимое-усреднение-по-направлениям-у-призмы"
@@ -2156,10 +2177,10 @@ X=\sum_{j=1}^q c_j x_j,\qquad
 <li><a href="../scripts/ensemble.py#L120"><code>iter_results</code></a>
 · <code>scripts/ensemble.py</code>, строка 120</li>
 <li><a
-href="../scripts/bem_cli.py#L1561"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1561</li>
-<li><a href="../scripts/bem_cli.py#L1641"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1641</li>
+href="../scripts/bem_cli.py#L1642"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1642</li>
+<li><a href="../scripts/bem_cli.py#L1722"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1722</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

@@ -121,6 +121,18 @@ $2048,1024,512,\ldots,1$. Учитываются пик сборки и разм
 
 ## Блочное LU для призмы
 
+В командах `./bem plan` и `./bem solve` выбор реализации для D6h в CUDA FP32
+начинается с числа узлов $N$. Полная поверхность содержит 24 копии
+фундаментального участка, поэтому при четырёх частях LU ширина наибольшего
+блока $d=4\lceil N/48\rceil$. При $N\ge49\,152$ имеем $d\ge4096$,
+что допускает ускоренный вариант умножения 3M. Порог эмпирический.
+При нехватке памяти разбиение может начаться раньше. Порядок разложения
+и квадратура поверхности при смене способа хранения сохраняются.
+
+- [`choose`](../scripts/tuning.py#L150) · `scripts/tuning.py`, строка 150
+- [`make_plan`](../scripts/prism.py#L123) · `scripts/prism.py`, строка 123
+- [`disk_plan`](../scripts/prism.py#L302) · `scripts/prism.py`, строка 302
+
 В режиме `--block-lu` разбиваем одну систему $A J=B$ на $p$ частей.
 Здесь $A$ — матрица граничного оператора в секторе симметрии, $B$ — набор
 падающих волн, $J$ — искомые следы поля. Для сектора с разбиением
@@ -329,7 +341,7 @@ $$
 диагностики и служебных данных файловой системы оставляют запас.
 
 - [`run`](../surface/main.cpp#L234) · `surface/main.cpp`, строка 234
-- [`run`](../scripts/prism.py#L293) · `scripts/prism.py`, строка 293
+- [`run`](../scripts/prism.py#L320) · `scripts/prism.py`, строка 320
 
 ## Ускоренная факторизация для общей формы
 
@@ -648,7 +660,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L779) · `scripts/bem_cli.py`, строка 779
+- [`default_euler`](../scripts/bem_cli.py#L850) · `scripts/bem_cli.py`, строка 850
 - [`accumulate`](../facets/directions.hpp#L88) · `facets/directions.hpp`, строка 88
 
 При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
@@ -676,7 +688,7 @@ $C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
 - [`angular_integrals`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
 - [`member_seed`](../scripts/orientation.py#L7) · `scripts/orientation.py`, строка 7
 - [`paired`](../scripts/orientation.py#L188) · `scripts/orientation.py`, строка 188
-- [`ensemble_average`](../scripts/bem_cli.py#L941) · `scripts/bem_cli.py`, строка 941
+- [`ensemble_average`](../scripts/bem_cli.py#L1012) · `scripts/bem_cli.py`, строка 1012
 - [`test_resume_scrambled_ensemble`](../tests/test_checkpoint.py#L119) · `tests/test_checkpoint.py`, строка 119
 - [`grid`](../scripts/orientation.py#L29) · `scripts/orientation.py`, строка 29
 - [`estimate`](../scripts/orientation.py#L93) · `scripts/orientation.py`, строка 93
@@ -740,7 +752,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`integrate`](../surface/angular.cpp#L315) · `surface/angular.cpp`, строка 315
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1472) · `scripts/bem_cli.py`, строка 1472
+- [`resample`](../scripts/bem_cli.py#L1553) · `scripts/bem_cli.py`, строка 1553
 
 ## Независимое усреднение по направлениям у призмы
 
@@ -1025,6 +1037,6 @@ $$
 - [`incoming_device`](../facets/solve.cpp#L213) · `facets/solve.cpp`, строка 213
 - [`regular_columns`](../facets/device.cu#L598) · `facets/device.cu`, строка 598
 - [`iter_results`](../scripts/ensemble.py#L120) · `scripts/ensemble.py`, строка 120
-- [`per_shape_change`](../scripts/bem_cli.py#L1561) · `scripts/bem_cli.py`, строка 1561
-- [`compare`](../scripts/bem_cli.py#L1641) · `scripts/bem_cli.py`, строка 1641
+- [`per_shape_change`](../scripts/bem_cli.py#L1642) · `scripts/bem_cli.py`, строка 1642
+- [`compare`](../scripts/bem_cli.py#L1722) · `scripts/bem_cli.py`, строка 1722
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

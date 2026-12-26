@@ -1259,3 +1259,45 @@ def test_pfft_d6h_equivalence(tmp_path, pfft, mu, loss):
         assert np.linalg.norm(sol.jones-ref.jones) / np.linalg.norm(ref.jones) < 3e-6
         assert np.max(abs(sol.matrix-ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
     assert not list(tmp_path.iterdir())
+
+
+def test_automatic_temporary_t_and_cleanup(tmp_path):
+    """Same Gauss coefficients with and without a temporary sector pass."""
+    base = ["solve", "--device", "cuda", "--task", "analytic-average", "--ka", "30",
+            "--cavity-mu", ".8", "--L", "60", "--mmax", "all", "--ntheta", "181",
+            "--economy", "--lu-cache-gib", "0", "--gpu-arrays-gib", "2", "-j", "2"]
+    matrices = []
+    for gib, replay in [("1.01", True), ("4", False)]:
+        out = tmp_path / gib
+        bem_cli.main([*base, "--memory-gib", gib, "-o", str(out)])
+        r = bem_cli.read(out / "summary.json")
+        assert r["optimization"]["temporary_t"] == r["t_blocks_written"] == replay
+        assert not r["keep_t"] and not list(out.glob("s?p?.bin*"))
+        assert r["order"] == r["max_m"] == 60 and r["residual_max"] < 1e-4
+        matrices.append(bem_cli.load_angles(out)[1])
+    a, b = matrices
+    assert a.shape == b.shape == (181, 4, 4)
+    assert np.max(abs(a - b) / b[:, :1, :1]) < 2e-5
+
+
+@pytest.mark.parametrize("task", ["fixed", "analytic-average"])
+def test_block_policy_matches_explicit_flags(tmp_path, task, monkeypatch):
+    from scripts import tuning
+
+    monkeypatch.setattr(tuning, "BLOCK_POINTS", 1)
+    args = ["solve", "--device", "cuda", "--ka", "8", "--cavity-mu", ".8",
+            "--ntheta", "31", "--task", task, "-j", "2"]
+    if task == "fixed":
+        args += ["--incident", "60", "15"]
+    manual = ["--no-auto-tune", "--block-lu", "--mixed-assembly", "--low-memory",
+              "--gpu-weights", "--pinned-transfer", "--check", "128"]
+    matrices = []
+    for suffix, extra in [("auto", []), ("manual", manual)]:
+        out = tmp_path / suffix
+        bem_cli.main([*args, *extra, "-o", str(out)])
+        r = bem_cli.read(out / "summary.json")
+        assert r["optimization"]["profile"] == "block-lu"
+        assert r["residual_max"] < 1.e-4 and r["lu_systems"] == 12
+        matrices.append(bem_cli.load_angles(out)[1])
+    a, b = matrices
+    assert np.max(abs(a - b) / b[:, :1, :1]) < 2e-6

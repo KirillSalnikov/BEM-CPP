@@ -183,7 +183,12 @@ def column(
     if economy_gpu_gib is not None and lu_cache_gib is None:
         lu_cache_gib = min(32.0, max(0.0, 0.70 * (budget or 0.0) - 1.0))
     if scratch is not None:
-        Path(scratch).mkdir(parents=True, exist_ok=True)
+        scratch = Path(scratch)
+        if plan and not scratch.exists():
+            # Use the same volume without creating the requested directory.
+            scratch = next(p for p in scratch.resolve().parents if p.is_dir())
+        else:
+            scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bem-direct-", dir=scratch) as name:
         work = Path(name)
         facets.save_grid(
@@ -281,6 +286,17 @@ def column(
             if not plan and not sizes["scratch_fits"]:
                 raise OSError(f"economy needs {required/facets.GIB:.2f} GiB of scratch "
                               f"space, usable {usable/facets.GIB:.2f} GiB")
+        elif block_lu and scratch is not None:
+            # A normal CUDA solve can also spill when the host cache is
+            # capped. Include the current archive in the space check.
+            required = sizes["block_scratch_bytes"] + sizes["trace_scratch_bytes"]
+            free_disk = shutil.disk_usage(scratch).free
+            usable = max(0, free_disk - (256 << 20))
+            sizes.update(temporary_gib=required / facets.GIB, scratch_free_gib=free_disk / facets.GIB,
+                         scratch_usable_gib=usable / facets.GIB, scratch_fits=usable >= required)
+            if not plan and required > usable:
+                raise OSError(f"Недостаточно места в {scratch}. Для LU и токов требуется "
+                              f"{required/facets.GIB:.2f} ГиБ, доступно {usable/facets.GIB:.2f} ГиБ")
         if euler:
             report.update(
                 euler=list(euler),
