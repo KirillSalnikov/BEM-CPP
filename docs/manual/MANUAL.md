@@ -28,7 +28,7 @@ make -j4 cpu
 ./bem solve --ka 2 -j 4 -o runs/first
 ```
 
-Для NVIDIA установите драйвер и [библиотеки CUDA 12.8](../../README.md#начало-работы), включая cuBLAS, cuSOLVER, cuSPARSE и nvJitLink. Первая строка ниже нужна только для сборки из исходников с CUDA Toolkit и nvcc. Для RTX 5080 подходит `sm_120`. Для другой карты задайте её архитектуру или используйте `ARCH=native`.
+Для NVIDIA установите драйвер и [библиотеки CUDA 12.8](../../README.md#начало-работы), включая cuBLAS, cuSOLVER, cuFFT, cuSPARSE и nvJitLink. Первая строка ниже нужна только для сборки из исходников с CUDA Toolkit и nvcc. Для RTX 5080 подходит `sm_120`. Для другой карты задайте её архитектуру или используйте `ARCH=native`.
 
 ```bash
 make -j4 cuda ARCH=sm_120

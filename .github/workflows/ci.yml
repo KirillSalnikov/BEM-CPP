@@ -64,7 +64,7 @@ jobs:
         -gencode=arch=compute_80,code=compute_80
     steps:
       - uses: actions/checkout@v4
-      - name: Install CUDA compiler, cuBLAS and cuSOLVER
+      - name: Install CUDA compiler, cuBLAS, cuSOLVER and cuFFT
         run: |
           set -euo pipefail
           curl --retry 4 -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb -o "$RUNNER_TEMP/cuda-key.deb"
@@ -73,7 +73,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends build-essential gfortran libopenblas-dev python3-venv pkg-config \
             cuda-nvcc-12-8 cuda-cudart-dev-12-8 cuda-cccl-12-8 libcublas-dev-12-8 libcusolver-dev-12-8 \
-            libcusparse-12-8 libnvjitlink-12-8
+            libcufft-dev-12-8 libcusparse-12-8 libnvjitlink-12-8
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install -r requirements.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
@@ -85,7 +85,8 @@ jobs:
           nvcc --version
           ldd "$CUDA_HOME/lib64/libcusolver.so" | tee "$RUNNER_TEMP/cusolver.ldd"
           if grep -q 'not found' "$RUNNER_TEMP/cusolver.ldd"; then exit 1; fi
-          if ! make -j2 cuda 2>&1 | tee "$RUNNER_TEMP/nvcc.log"; then
+          test -r "$CUDA_HOME/include/cufft.h"
+          if ! make -j2 cuda build/facets_mlfma 2>&1 | tee "$RUNNER_TEMP/nvcc.log"; then
             python3 - "$RUNNER_TEMP/nvcc.log" <<'PY'
           import re, sys
           from pathlib import Path
@@ -98,7 +99,7 @@ jobs:
           fi
       - name: Check hybrid binaries and package
         run: |
-          for bin in build/*_cuda; do
+          for bin in build/*_cuda build/facets_mlfma; do
             ldd "$bin"
             if ldd "$bin" | grep -q 'not found'; then exit 1; fi
           done

@@ -37,7 +37,7 @@ sudo apt install build-essential gfortran libopenblas-dev pkg-config
 make -j4 cpu
 ```
 
-**CPU + NVIDIA.** Установите драйвер и CUDA Toolkit с nvcc, cuBLAS и cuSOLVER. Для RTX 5080 задайте `ARCH=sm_120`. В [аппаратной проверке](results/audit/GPU.txt) исходники скомпилированы nvcc 13.1, использованы cuBLAS и cuSOLVER из набора CUDA 12.8. Для локальной сборки архитектуру можно выбрать автоматически. При установке отдельных пакетов NVIDIA для cuSOLVER нужны также библиотеки cuSPARSE и nvJitLink.
+**CPU + NVIDIA.** Установите драйвер и CUDA Toolkit с nvcc, cuBLAS, cuSOLVER и cuFFT. При установке отдельных пакетов NVIDIA для CUDA 12.8 заголовок `cufft.h` для сборки `fixed_cuda` поставляется в `libcufft-dev-12-8`. Для cuSOLVER нужны также cuSPARSE и nvJitLink. Для RTX 5080 задайте `ARCH=sm_120`. В [аппаратной проверке](results/audit/GPU.txt) исходники скомпилированы nvcc 13.1, использованы cuBLAS и cuSOLVER из набора CUDA 12.8. Для локальной сборки архитектуру можно выбрать автоматически.
 
 ```bash
 make -j4 cuda ARCH=native
@@ -49,8 +49,9 @@ make -j4 cuda ARCH=native
 
 ```bash
 sudo apt install cuda-cudart-12-8 libcublas-12-8 libcusolver-12-8 \
-  libcusparse-12-8 libnvjitlink-12-8
+  libcufft-12-8 libcusparse-12-8 libnvjitlink-12-8
 ldd build/prism_cuda
+ldd build/fixed_cuda
 ```
 
 ## Первые команды
