@@ -1,6 +1,7 @@
 // Launch one quadrant of a complex D6h sector without ever assembling
 // the full A, B or observation matrix on the host or the device.
 #include "illumination.hpp"
+#include <math_constants.h>
 namespace prism {
 template<class T,class W>
 __global__ void assemble_quarter(FlatView view,int sector,int eta,int row,int col,ComplexPair<T>* out) {
@@ -76,4 +77,40 @@ template void launch_submatrix(FlatView,int,int,int,Slab,Slab,ComplexPair<float>
 template void launch_submatrix(FlatView,int,int,int,Slab,Slab,ComplexPair<double>*,bool);
 template void launch_subwaves(WaveView,int,Slab,int,const Mode*,ComplexPair<float>*,bool);
 template void launch_subwaves(WaveView,int,Slab,int,const Mode*,ComplexPair<double>*,bool);
+
+// P is the composition of GETRF's row swaps. Gather a panel out of place.
+// A swap sequence can contain long cycles, so individual swaps are not
+// independent and cannot safely be scattered in parallel.
+__global__ void permute_panel(int n,const int* perm,const ComplexPair<float>* source,
+                              ComplexPair<float>* output) {
+    const int row=blockDim.x*blockIdx.x+threadIdx.x;
+    const size_t column=size_t(blockIdx.y)*n;
+    if(row<n) output[column+row]=source[column+perm[row]];
+}
+void launch_permute_panel(int n,int width,const int* perm,const ComplexPair<float>* src,
+                          ComplexPair<float>* tmp) {
+    permute_panel<<<dim3((n+255)/256,width),256>>>(n,perm,src,tmp);
+}
+
+// Check every X block before any optional download. Square the complex
+// norm in FP64, including for blocks stored in FP32.
+template<class T>
+__global__ void upper_norm(const ComplexPair<T>* tile,size_t count,unsigned long long* output) {
+    double best=0.;
+    const size_t stride=size_t(blockDim.x)*gridDim.x;
+    for(size_t i=threadIdx.x+size_t(blockIdx.x)*blockDim.x;i<count;i+=stride) {
+        const double a=tile[i].r,b=tile[i].i,r2=a*a+b*b;
+        best=isfinite(r2)?fmax(r2,best):CUDART_INF;
+    }
+    for(int n=16;n;n>>=1) best=fmax(best,__shfl_down_sync(0xffffffffu,best,n));
+    // Nonnegative double values have the same ordering as unsigned bits.
+    if(!(threadIdx.x&31))atomicMax(output,static_cast<unsigned long long>(__double_as_longlong(best)));
+}
+template<class T>
+void launch_upper_norm(const ComplexPair<T>* tile,size_t count,void* output) {
+    const auto blocks=std::min<size_t>(4096,(count+255)/256);
+    upper_norm<<<blocks,256>>>(tile,count,static_cast<unsigned long long*>(output));
+}
+template void launch_upper_norm(const ComplexPair<float>*,size_t,void*);
+template void launch_upper_norm(const ComplexPair<double>*,size_t,void*);
 } // namespace prism

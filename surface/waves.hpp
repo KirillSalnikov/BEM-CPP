@@ -3,6 +3,11 @@
 
 namespace prism {
 
+// Kernel grid.y maps one index to each spherical input. At L=624 even
+// the largest D6h sector fits into 65535 columns. A flattened sector
+// requires size_t. Angular kernels check 32-bit strides per Fourier band.
+constexpr int native_max_degree=624;
+
 template<class T> struct Matrix {
     int nr,nc;
     std::vector<T> data;

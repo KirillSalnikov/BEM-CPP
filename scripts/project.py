@@ -14,7 +14,7 @@ import numpy as np
 from scipy.special import sph_harm_y_all
 from threadpoolctl import threadpool_limits
 
-from . import blocks, facets
+from . import blocks, facets, prism
 from .direct_so3 import mueller
 
 
@@ -273,7 +273,7 @@ def metadata(source):
         )
     elif meta.get("t_file") != "tmatrix.bin":
         raise ValueError("нет T-матрицы, добавьте --save-t или --task tmatrix")
-    if not 1 <= meta["order"] <= 440:
+    if not 1 <= meta["order"] <= prism.NATIVE_MAX_DEGREE:
         raise ValueError("invalid stored order")
     return meta
 

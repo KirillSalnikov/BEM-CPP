@@ -65,14 +65,18 @@ struct Rule {
             for (int k=0; k<=25; ++k) {
                 double a=1., b=0.;
                 for (int j=1; j<=n; ++j) {
-                    const double v=((2*j-1)*t*a-(j-1)*b)/j;
+                    // gauss() caches one rule per thread. The calling host
+                    // code can come from either a C++ or a CUDA translation
+                    // unit with different contraction flags. Use the same
+                    // rounding in both, even for the first visit by a worker.
+                    const double v=std::fma((2*j-1)*t,a,-(j-1)*b)/j;
                     b=a; a=v;
                 }
-                const double slope = n*(b-t*a)/(1-t*t);
+                const double slope = n*std::fma(-t,a,b)/std::fma(-t,t,1.);
                 if (std::abs(a/slope)<4.e-16) {
                     if (i==n-1-i) t=0.;
                     x[i]=-t; x[n-1-i]=t;
-                    w[i]=w[n-1-i]=2/((1-t*t)*slope*slope);
+                    w[i]=w[n-1-i]=2/(std::fma(-t,t,1.)*slope*slope);
                     break;
                 }
                 t -= a/slope;

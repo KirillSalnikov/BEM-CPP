@@ -9,7 +9,6 @@
 // A batch holds a bounded number of panels of a single shape and stride.
 namespace prism {
 namespace products {
-constexpr int threads=128;
 struct Node {double t,w;};
 struct Interval { double a,b; int n,off; };
 struct Strip { double v,w,half; int begin,end,image,count; };
@@ -97,6 +96,7 @@ __device__ double reciprocal(double x) {
 template<int nf,int lanes>
 __global__ void horizontal(BasisData x,const DeviceImage* images,const Strip* strips,
                            const Interval* pieces,const Node* nodes,double m,double* result) {
+    constexpr int threads=lanes<=128?128:256;
     constexpr int groups=threads/lanes;
     const int tid=threadIdx.x,i=tid%lanes,group=tid/lanes;
     const auto strip=strips[blockIdx.x];
@@ -235,10 +235,11 @@ struct Engine {
     explicit Engine(cublasHandle_t h):blas(h) {}
     template<int nf>
     void launch(BasisData x,int n,double m) {
-        #define DO_HORIZONTAL(L) horizontal<nf,L><<<n,threads>>>(x,images.ptr,strips.ptr,pieces.ptr,rules.gpu.ptr,m,inner.ptr)
+        #define DO_HORIZONTAL(L) horizontal<nf,L><<<n,(L<=128?128:256)>>>(x,images.ptr,strips.ptr,pieces.ptr,rules.gpu.ptr,m,inner.ptr)
         if(x.n<=32) DO_HORIZONTAL(32);
         else if(x.n<=64) DO_HORIZONTAL(64);
-        else DO_HORIZONTAL(128);
+        else if(x.n<=128) DO_HORIZONTAL(128);
+        else DO_HORIZONTAL(256);
         #undef DO_HORIZONTAL
         checked(cudaGetLastError(),"integrate horizontal quadrature");
     }
@@ -247,7 +248,7 @@ struct Engine {
         if(jobs.empty()) return;
         const auto& u=p.rows.front().x;
         const int nu=u.n,nv=p.v.n,width=nu*nf,size=nf*p.full;
-        if(nu>128 || nv>512) throw std::invalid_argument("GPU quadrature needs <=128 x 512 nodes per patch");
+        check_product_size(p);
         const auto setup=seconds();
         Curve x(u),y(p.v);
         Transfers transfer(p);
@@ -348,11 +349,16 @@ struct Engine {
 };
 } // namespace products
 
-ProductInfo device_product(Near& tables,double reach,int margin,bool reduced,cublasHandle_t blas,void* destination) {
+ProductInfo device_product(Near& tables,double reach,int margin,bool reduced,cublasHandle_t blas,
+                           void* destination,int first,int last) {
+    if(last<0) last=tables.mesh.n;
+    if(first<0 || first>=last || last>tables.mesh.n ||
+       (destination && (first || last!=tables.mesh.n)))
+        throw std::invalid_argument("invalid product quadrature strip");
     tables.reduced=reduced;
     std::vector<products::Plan> jobs[2][2];
     size_t offset=0;
-    for(auto& row:tables.rows) for(auto& image:row) {
+    for(int i=first;i<last;++i) for(auto& image:tables.rows[i]) {
         const auto& panel=tables.mesh.patches[image.kind];
         const auto nf=image.correction_size(panel,reach);
         if(!nf) continue;

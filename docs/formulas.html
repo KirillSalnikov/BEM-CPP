@@ -1,4 +1,4 @@
-<!-- source 43f92fd68587df7242b90a3313aa8efe0202fc5ecdd2737c9c3c430d15f1e355 | rendered e817291ca5744241428947bdba2918b37452adaef2822663bd87412b461d13d5 -->
+<!-- source df19a765d57be741d870be44c69e581ee7e2bac52f19d3ee8fb8a780954d0dd3 | rendered f7fe6856e89fa9932c7b3778dc81dee54c9b5a3c60312df5ecfed7b665f30116 -->
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="ru" xml:lang="ru">
 <head>
@@ -186,6 +186,18 @@ id="toc-положение-тела-и-масштаб">Положение тел
 на границе</a></li>
 <li><a href="#квадратура-и-симметрия"
 id="toc-квадратура-и-симметрия">Квадратура и симметрия</a></li>
+<li><a href="#блочное-lu-для-призмы"
+id="toc-блочное-lu-для-призмы">Блочное LU для призмы</a>
+<ul>
+<li><a href="#распределение-озу-для-полной-t-матрицы"
+id="toc-распределение-озу-для-полной-t-матрицы">Распределение ОЗУ для
+полной T-матрицы</a></li>
+<li><a href="#предел-памяти-одной-ориентации"
+id="toc-предел-памяти-одной-ориентации">Предел памяти одной
+ориентации</a></li>
+<li><a href="#панельная-запись-t-матрицы"
+id="toc-панельная-запись-t-матрицы">Панельная запись T-матрицы</a></li>
+</ul></li>
 <li><a href="#ускоренная-факторизация-для-общей-формы"
 id="toc-ускоренная-факторизация-для-общей-формы">Ускоренная факторизация
 для общей формы</a></li>
@@ -196,6 +208,9 @@ id="toc-поточное-исключение-по-блокам-строк">По
 id="toc-одна-плоская-волна-без-плотной-матрицы">Одна плоская волна без
 плотной матрицы</a>
 <ul>
+<li><a href="#одни-ближние-интегралы-для-24-положений"
+id="toc-одни-ближние-интегралы-для-24-положений">Одни ближние интегралы
+для 24 положений</a></li>
 <li><a href="#дальнее-поле-при-применении-матрицы-в-gmres"
 id="toc-дальнее-поле-при-применении-матрицы-в-gmres">Дальнее поле при
 применении матрицы в GMRES</a></li>
@@ -309,16 +324,16 @@ k_0 W=ka\left(\frac{8\pi}{3\sqrt3\,A(1-\mu/3)}\right)^{1/3}.
 Наклон влияет на фазу, проекции токов и расстояние до конечной грани при
 выборе ближней квадратуры.</p>
 <ul>
-<li><a href="../surface/geometry.hpp#L199"><code>column_width</code></a>
-· <code>surface/geometry.hpp</code>, строка 199</li>
-<li><a href="../surface/geometry.hpp#L164"><code>source_frame</code></a>
-· <code>surface/geometry.hpp</code>, строка 164</li>
-<li><a href="../surface/geometry.hpp#L186"><code>dist2</code></a> ·
-<code>surface/geometry.hpp</code>, строка 186</li>
+<li><a href="../surface/geometry.hpp#L203"><code>column_width</code></a>
+· <code>surface/geometry.hpp</code>, строка 203</li>
+<li><a href="../surface/geometry.hpp#L168"><code>source_frame</code></a>
+· <code>surface/geometry.hpp</code>, строка 168</li>
+<li><a href="../surface/geometry.hpp#L190"><code>dist2</code></a> ·
+<code>surface/geometry.hpp</code>, строка 190</li>
 <li><a href="../scripts/mesh.py#L362"><code>load_mesh</code></a> ·
 <code>scripts/mesh.py</code>, строка 362</li>
-<li><a href="../surface/geometry.hpp#L204"><code>Mesh</code></a> ·
-<code>surface/geometry.hpp</code>, строка 204</li>
+<li><a href="../surface/geometry.hpp#L208"><code>Mesh</code></a> ·
+<code>surface/geometry.hpp</code>, строка 208</li>
 </ul>
 </section>
 <section id="два-тока-на-границе" class="level2">
@@ -355,8 +370,8 @@ iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 <code>facets/operator.hpp</code>, строка 114</li>
 <li><a href="../facets/operator.hpp#L192"><code>put</code></a> ·
 <code>facets/operator.hpp</code>, строка 192</li>
-<li><a href="../facets/solve.cpp#L114"><code>incoming</code></a> ·
-<code>facets/solve.cpp</code>, строка 114</li>
+<li><a href="../facets/solve.cpp#L133"><code>incoming</code></a> ·
+<code>facets/solve.cpp</code>, строка 133</li>
 </ul>
 </section>
 <section id="квадратура-и-симметрия" class="level2">
@@ -377,10 +392,10 @@ iN\Delta D &amp; (1+\epsilon)I/2-K_1+\epsilon K_m\end{pmatrix}
 <code>facets/patches.hpp</code>, строка 76</li>
 <li><a href="../facets/device.cu#L122"><code>horizontal</code></a> ·
 <code>facets/device.cu</code>, строка 122</li>
-<li><a href="../surface/weights.hpp#L276"><code>Near</code></a> ·
-<code>surface/weights.hpp</code>, строка 276</li>
-<li><a href="../surface/product.cu#L351"><code>device_product</code></a>
-· <code>surface/product.cu</code>, строка 351</li>
+<li><a href="../surface/weights.hpp#L282"><code>Near</code></a> ·
+<code>surface/weights.hpp</code>, строка 282</li>
+<li><a href="../surface/product.cu#L352"><code>device_product</code></a>
+· <code>surface/product.cu</code>, строка 352</li>
 </ul>
 <p>У призмы
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
@@ -400,8 +415,8 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <code>surface/probes.hpp</code>, строка 51</li>
 <li><a href="../surface/solver.hpp#L25"><code>solve</code></a> ·
 <code>surface/solver.hpp</code>, строка 25</li>
-<li><a href="../facets/solve.cpp#L350"><code>compute</code></a> ·
-<code>facets/solve.cpp</code>, строка 350</li>
+<li><a href="../facets/solve.cpp#L369"><code>compute</code></a> ·
+<code>facets/solve.cpp</code>, строка 369</li>
 </ul>
 <p>На треугольной сетке ключ <code>--gpu-tile</code> разбивает множество
 мод на группы
@@ -435,11 +450,384 @@ href="../surface/assembly.hpp#L80"><code>assemble_sector</code></a> ·
 <ul>
 <li><a href="../scripts/facets.py#L354"><code>_device_arrays</code></a>
 · <code>scripts/facets.py</code>, строка 354</li>
-<li><a href="../facets/solve.cpp#L223"><code>panel_solve</code></a> ·
-<code>facets/solve.cpp</code>, строка 223</li>
-<li><a href="../surface/cuda.hpp#L432"><code>contract_panel</code></a> ·
-<code>surface/cuda.hpp</code>, строка 432</li>
+<li><a href="../facets/solve.cpp#L242"><code>panel_solve</code></a> ·
+<code>facets/solve.cpp</code>, строка 242</li>
+<li><a href="../surface/cuda.hpp#L429"><code>contract_panel</code></a> ·
+<code>surface/cuda.hpp</code>, строка 429</li>
 </ul>
+</section>
+<section id="блочное-lu-для-призмы" class="level2">
+<h2>Блочное LU для призмы</h2>
+<p>В режиме <code>--block-lu</code> разбиваем одну систему
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>J</mi><mo>=</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">A J=B</annotation></semantics></math>
+на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>
+частей. Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math>
+— матрица граничного оператора в секторе симметрии,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math>
+— набор падающих волн,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>J</mi><annotation encoding="application/x-tex">J</annotation></semantics></math>
+— искомые следы поля. Для сектора с разбиением по зеркалу обычно
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">p=2</annotation></semantics></math>,
+для остальных
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">p=4</annotation></semantics></math>.
+Индексы
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>,</mo><mi>j</mi><mo>,</mo><mi>k</mi></mrow><annotation encoding="application/x-tex">i,j,k</annotation></semantics></math>
+нумеруют блоки с нуля. На прямом ходе строим скорректированный блок
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>V</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">V_{ij}</annotation></semantics></math>,
+диагональный блок
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>i</mi></msub><annotation encoding="application/x-tex">D_i</annotation></semantics></math>,
+нормированный верхний блок
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">X_{ij}</annotation></semantics></math>
+и правую часть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Y</mi><mi>i</mi></msub><annotation encoding="application/x-tex">Y_i</annotation></semantics></math>.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>V</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>−</mo><munder><mo>∑</mo><mrow><mi>k</mi><mo>&lt;</mo><mo>min</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></munder><msub><mi>V</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub><msub><mi>X</mi><mrow><mi>k</mi><mi>j</mi></mrow></msub><mo>,</mo></mtd><mtd columnalign="right" style="text-align: right"><msub><mi>D</mi><mi>i</mi></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>V</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>D</mi><mi>i</mi></msub><msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>V</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mspace width="1.0em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mi>j</mi><mo>&gt;</mo><mi>i</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo></mtd><mtd columnalign="right" style="text-align: right"><msub><mi>D</mi><mi>i</mi></msub><msub><mi>Y</mi><mi>i</mi></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>B</mi><mi>i</mi></msub><mo>−</mo><munder><mo>∑</mo><mrow><mi>k</mi><mo>&lt;</mo><mi>i</mi></mrow></munder><msub><mi>V</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub><msub><mi>Y</mi><mi>k</mi></msub><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+V_{ij}&amp;=A_{ij}-\sum_{k&lt;\min(i,j)} V_{ik}X_{kj}, &amp; D_i&amp;=V_{ii},\\
+D_i X_{ij}&amp;=V_{ij}\quad (j&gt;i), &amp;
+D_i Y_i&amp;=B_i-\sum_{k&lt;i}V_{ik}Y_k .
+\end{aligned}
+</annotation></semantics></math></p>
+<p>Факторизуем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>i</mi></msub><msub><mi>D</mi><mi>i</mi></msub><mo>=</mo><msub><mi>L</mi><mi>i</mi></msub><msub><mi>U</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">P_iD_i=L_iU_i</annotation></semantics></math>
+с выбором ведущего элемента внутри
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>i</mi></msub><annotation encoding="application/x-tex">D_i</annotation></semantics></math>.
+Матрица
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mi>i</mi></msub><annotation encoding="application/x-tex">P_i</annotation></semantics></math>
+задаёт перестановку строк,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>L</mi><mi>i</mi></msub><annotation encoding="application/x-tex">L_i</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>U</mi><mi>i</mi></msub><annotation encoding="application/x-tex">U_i</annotation></semantics></math>
+— нижний и верхний треугольные множители. Чтобы получить
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>Z</mi><annotation encoding="application/x-tex">Z</annotation></semantics></math>
+из
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>i</mi></msub><mi>Z</mi><mo>=</mo><mi>F</mi></mrow><annotation encoding="application/x-tex">D_iZ=F</annotation></semantics></math>,
+сначала решаем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mi>i</mi></msub><mi>W</mi><mo>=</mo><msub><mi>P</mi><mi>i</mi></msub><mi>F</mi></mrow><annotation encoding="application/x-tex">L_iW=P_iF</annotation></semantics></math>,
+затем
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>U</mi><mi>i</mi></msub><mi>Z</mi><mo>=</mo><mi>W</mi></mrow><annotation encoding="application/x-tex">U_iZ=W</annotation></semantics></math>.
+Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math>
+обозначает любую из правых частей двух последних уравнений,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>W</mi><annotation encoding="application/x-tex">W</annotation></semantics></math>
+— временное решение. На обратном ходе вычисляем токи по убыванию
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mi>i</mi></msub><mo>=</mo><msub><mi>Y</mi><mi>i</mi></msub><mo>−</mo><munder><mo>∑</mo><mrow><mi>j</mi><mo>&gt;</mo><mi>i</mi></mrow></munder><msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>J</mi><mi>j</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+J_i=Y_i-\sum_{j&gt;i}X_{ij}J_j.
+</annotation></semantics></math></p>
+<p>Нижняя строка
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>V</mi><mrow><mi>i</mi><mi>k</mi></mrow></msub><annotation encoding="application/x-tex">V_{ik}</annotation></semantics></math>
+нужна только до окончания шага
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>.
+Блоки
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">X_{ij}</annotation></semantics></math>
+нужны до обратного хода. Пока есть свободное место, оставляем их и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Y</mi><mi>i</mi></msub><annotation encoding="application/x-tex">Y_i</annotation></semantics></math>
+в видеопамяти. Для широкой панели сначала применяем всю перестановку
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mi>i</mi></msub><annotation encoding="application/x-tex">P_i</annotation></semantics></math>.
+Треугольную задачу рекурсивно делим почти пополам, округляя позицию
+разреза до ближайшего кратного 256. В нижнем треугольнике начинаем с
+верхних строк, в верхнем — с нижних. После решения первой части
+обновляем вторую одним матричным произведением. На малых диагональных
+блоках выполняем прямую треугольную подстановку cuBLAS TRSM.</p>
+<ul>
+<li><a href="../surface/block_lu.hpp#L29"><code>block_project</code></a>
+· <code>surface/block_lu.hpp</code>, строка 29</li>
+<li><a href="../surface/lu_plan.hpp#L62"><code>lu_layout</code></a> ·
+<code>surface/lu_plan.hpp</code>, строка 62</li>
+<li><a href="../surface/lu_transfer.hpp#L13"><code>LuTransfer</code></a>
+· <code>surface/lu_transfer.hpp</code>, строка 13</li>
+<li><a
+href="../surface/lu_triangular.hpp#L12"><code>LuTriangular</code></a> ·
+<code>surface/lu_triangular.hpp</code>, строка 12</li>
+<li><a href="../surface/quarters.cu#L84"><code>permute_panel</code></a>
+· <code>surface/quarters.cu</code>, строка 84</li>
+</ul>
+<p>Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><msub><mi>C</mi><mi>r</mi></msub><mo>+</mo><mi mathvariant="normal">i</mi><msub><mi>C</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">C=C_r+\mathrm{i}C_i</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><msub><mi>E</mi><mi>r</mi></msub><mo>+</mo><mi mathvariant="normal">i</mi><msub><mi>E</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">E=E_r+\mathrm{i}E_i</annotation></semantics></math>
+— произвольные совместимые комплексные блоки. Нижние индексы
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>,</mo><mi>i</mi></mrow><annotation encoding="application/x-tex">r,i</annotation></semantics></math>
+здесь обозначают вещественную и мнимую части. Вариант 3M использует
+тождество</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><mi>R</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><msub><mi>C</mi><mi>r</mi></msub><msub><mi>E</mi><mi>r</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>S</mi><mo>=</mo><msub><mi>C</mi><mi>i</mi></msub><msub><mi>E</mi><mi>i</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>H</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>C</mi><mi>r</mi></msub><mo>+</mo><msub><mi>C</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>E</mi><mi>r</mi></msub><mo>+</mo><msub><mi>E</mi><mi>i</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><mi>C</mi><mi>E</mi></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>R</mi><mo>−</mo><mi>S</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><mi mathvariant="normal">i</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>H</mi><mo>−</mo><mi>R</mi><mo>−</mo><mi>S</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+R&amp;=C_r E_r,\qquad S=C_i E_i,\qquad H=(C_r+C_i)(E_r+E_i),\\
+CE&amp;=(R-S)+\mathrm{i}(H-R-S).
+\end{aligned}
+</annotation></semantics></math></p>
+<p>Три вещественных произведения
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>,</mo><mi>S</mi><mo>,</mo><mi>H</mi></mrow><annotation encoding="application/x-tex">R,S,H</annotation></semantics></math>
+экономят работу при больших размерах. В FP32 порядок округления
+меняется. Для проверки используйте невязку исходного уравнения в FP64 и
+сравнение с <code>--lu-gemm standard</code>.</p>
+<p>При восстановлении токов по направлениям 3M применяется к блокам
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>V</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">V_{ij}</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">X_{ij}</annotation></semantics></math>.
+Для вычисления
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Y</mi><mi>i</mi></msub><annotation encoding="application/x-tex">Y_i</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>J</mi><mi>i</mi></msub><annotation encoding="application/x-tex">J_i</annotation></semantics></math>
+оставлены обычные комплексные произведения и подстановка GETRS. Один
+набор факторов действует на все направления. Ошибки округления в разных
+столбцах правых частей могут усиливаться при интерполяции. Для каждого
+сжатого кольца проверяем токи обеих поляризаций в независимом
+направлении. При относительном отклонении выше
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>⋅</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\cdot 10^{-4}</annotation></semantics></math>
+расчёт останавливается до публикации пакета.</p>
+<ul>
+<li><p><a href="../surface/stream_traces.hpp#L225"><code>open</code></a>
+· <code>surface/stream_traces.hpp</code>, строка 225 Проекция на
+выходные сферические волны сохраняет обычное комплексное умножение с
+эрмитовым сопряжением.</p></li>
+<li><p><a
+href="../tests/test_gpu.py#L1097"><code>test_lu_wide_pivoted_panels</code></a>
+· <code>tests/test_gpu.py</code>, строка 1097</p></li>
+<li><p><a
+href="../tests/test_gpu.py#L953"><code>test_device_lu_cached_and_spilled</code></a>
+· <code>tests/test_gpu.py</code>, строка 953</p></li>
+</ul>
+<section id="распределение-озу-для-полной-t-матрицы" class="level3">
+<h3>Распределение ОЗУ для полной T-матрицы</h3>
+<p>Если веса квадратуры заняли бы весь кэш объёмом
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>C</mi><annotation encoding="application/x-tex">C</annotation></semantics></math>
+байт, планировщик сравнивает частоту чтения весов и блоков
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>V</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">V_{ij}</annotation></semantics></math>
+на прямом ходе. Для полного набора мод восемь зеркальных систем читают
+веса по одному разу, четыре остальные читают их дважды. С учётом записи
+на SSD перенос весов стоит до
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><mn>8</mn><mo>+</mo><mn>2</mn><mo>⋅</mo><mn>4</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>C</mi><mo>=</mo><mn>17</mn><mi>C</mi></mrow><annotation encoding="application/x-tex">(1+8+2\cdot4)C=17C</annotation></semantics></math>
+байт обмена.</p>
+<p>Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>c</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">c_{ij}</annotation></semantics></math>
+— число байтов, которое резерв в ОЗУ позволяет сохранить из нижнего
+блока,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">r_{ij}</annotation></semantics></math>
+— оценка числа его чтений,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝒮</mi><annotation encoding="application/x-tex">\mathcal S</annotation></semantics></math>
+— набор четырёх больших систем. Для них код оценивает экономию</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow></msub><mo>=</mo><munder><mo>∑</mo><mrow><mi>a</mi><mo>∈</mo><mi>𝒮</mi></mrow></munder><munder><mo>∑</mo><mrow><mi>i</mi><mo>&gt;</mo><mi>j</mi></mrow></munder><msubsup><mi>c</mi><mrow><mi>i</mi><mi>j</mi></mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>a</mi><mo stretchy="true" form="postfix">)</mo></mrow></msubsup><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><msubsup><mi>r</mi><mrow><mi>i</mi><mi>j</mi></mrow><mrow><mo stretchy="true" form="prefix">(</mo><mi>a</mi><mo stretchy="true" form="postfix">)</mo></mrow></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+B_{\mathrm{reuse}}=
+\sum_{a\in\mathcal S}\sum_{i&gt;j}c_{ij}^{(a)}\left(1+r_{ij}^{(a)}\right).
+</annotation></semantics></math></p>
+<p>Единица соответствует записи. Первое обращение к блоку может
+обслужить буфер загрузки, следующие возникают в произведениях с
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mrow><mi>k</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">X_{kj}</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>Y</mi><mi>k</mi></msub><annotation encoding="application/x-tex">Y_k</annotation></semantics></math>.
+В расчёт экономии входит только первый проход по правым частям. При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi></mrow></msub><mo>&gt;</mo><mn>17</mn><mi>C</mi></mrow><annotation encoding="application/x-tex">B_{\mathrm{reuse}}&gt;17C</annotation></semantics></math>
+место занимают факторы LU. Оценка относится к обращениям программы к
+файлам. Физический обмен с диском зависит также от файлового кэша.
+Математические операции над полями остаются прежними.</p>
+<ul>
+<li><a
+href="../surface/lu_plan.hpp#L160"><code>lu_lower_savings</code></a> ·
+<code>surface/lu_plan.hpp</code>, строка 160</li>
+<li><a
+href="../tests/test_gpu.py#L996"><code>test_spherical_lower_cache_traffic</code></a>
+· <code>tests/test_gpu.py</code>, строка 996</li>
+</ul>
+</section>
+<section id="предел-памяти-одной-ориентации" class="level3">
+<h3>Предел памяти одной ориентации</h3>
+<p>Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>n</mi><annotation encoding="application/x-tex">n</annotation></semantics></math>
+обозначает число представителей орбит поверхности. Для D6h на полной
+границе
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>24</mn><mi>n</mi></mrow><annotation encoding="application/x-tex">24n</annotation></semantics></math>
+точек и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>96</mn><mi>n</mi></mrow><annotation encoding="application/x-tex">96n</annotation></semantics></math>
+скалярных неизвестных. Большой сектор содержит
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mi>n</mi></mrow><annotation encoding="application/x-tex">8n</annotation></semantics></math>
+строк. В режиме экономии каждую сторону зеркала делим на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>
+частей. В большом секторе
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>2</mn><mi>u</mi></mrow><annotation encoding="application/x-tex">p=2u</annotation></semantics></math>
+блочных строк, в зеркальном
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mi>u</mi></mrow><annotation encoding="application/x-tex">p=u</annotation></semantics></math>.
+На одного представителя приходятся четыре компоненты двух касательных
+токов. Максимальная высота блока
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math>
+и ширина передаваемой панели
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math>
+равны</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>4</mn><mrow><mo stretchy="true" form="prefix">⌈</mo><mfrac><mi>n</mi><mi>u</mi></mfrac><mo stretchy="true" form="postfix">⌉</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mi>w</mi><mo>=</mo><mo>min</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>d</mi><mo>,</mo><mn>2048</mn><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+d=4\left\lceil \frac{n}{u}\right\rceil,\qquad
+w=\min(d,2048).
+</annotation></semantics></math></p>
+<p>Задача использует три квадратных буфера и одну узкую панель. Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">b=8</annotation></semantics></math>
+байт на комплексное число FP32,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
+— число столбцов падающего поля в большом секторе,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>G</mi><annotation encoding="application/x-tex">G</annotation></semantics></math>
+— объём геометрии, окон загрузки и резерва GPU. Выбираем минимальное
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>
+от 2 до 32, при котором оценка
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mrow><mi mathvariant="normal">G</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">U</mi></mrow></msub><annotation encoding="application/x-tex">B_{\mathrm{GPU}}</annotation></semantics></math>
+вмещается в бюджет. Верхняя оценка
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">U</mi></mrow></msub><annotation encoding="application/x-tex">B_{\mathrm{LU}}</annotation></semantics></math>
+для временных блоков в ОЗУ и на SSD включает верхний треугольник,
+текущую нижнюю строку и правые части.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>B</mi><mrow><mi mathvariant="normal">G</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">U</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>=</mo><mi>b</mi><mspace width="0.167em"></mspace><mi>d</mi><mrow><mo stretchy="true" form="prefix">(</mo><mn>3</mn><mi>d</mi><mo>+</mo><mi>w</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>+</mo><mi>G</mi><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right"><msub><mi>B</mi><mrow><mi mathvariant="normal">L</mi><mi mathvariant="normal">U</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left"><mo>≤</mo><mi>b</mi><mrow><mo stretchy="true" form="prefix">[</mo><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><mi>p</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>p</mi><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow></mrow><mn>2</mn></mfrac><mo>+</mo><mi>p</mi><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><msup><mi>d</mi><mn>2</mn></msup><mo>+</mo><mi>p</mi><mspace width="0.167em"></mspace><mi>d</mi><mspace width="0.167em"></mspace><mi>q</mi><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
+\begin{aligned}
+B_{\mathrm{GPU}}&amp;=b\,d(3d+w)+G,\\
+B_{\mathrm{LU}}&amp;\le b\left[\left(\frac{p(p-1)}{2}+p-1\right)d^2+p\,d\,q\right].
+\end{aligned}
+</annotation></semantics></math></p>
+<p>При одной плоской волне
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">q=4</annotation></semantics></math>.
+Если дополнительно решаются взаимные задачи для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>N</mi><mi>θ</mi></msub><annotation encoding="application/x-tex">N_\theta</annotation></semantics></math>
+углов,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>4</mn><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>+</mo><msub><mi>N</mi><mi>θ</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">q=4(1+N_\theta)</annotation></semantics></math>.
+Веса ближней квадратуры учитываются отдельно. Они вычисляются полосами
+по точкам наблюдения и сразу раскладываются по группам источников.
+Исходные номера орбит, симметрии и квадратура сохраняются.
+Дополнительный кэш занимает только свободную часть бюджета.</p>
+<ul>
+<li><a href="../surface/fixed.cpp#L108"><code>gpu_bytes</code></a> ·
+<code>surface/fixed.cpp</code>, строка 108</li>
+<li><a href="../surface/flat.hpp#L81"><code>slabs</code></a> ·
+<code>surface/flat.hpp</code>, строка 81</li>
+<li><a
+href="../surface/direct_weights.hpp#L9"><code>paged_weights</code></a> ·
+<code>surface/direct_weights.hpp</code>, строка 9</li>
+<li><a
+href="../surface/source_panels.hpp#L89"><code>save_band</code></a> ·
+<code>surface/source_panels.hpp</code>, строка 89</li>
+<li><a href="../surface/staging.hpp#L25"><code>SpillFile</code></a> ·
+<code>surface/staging.hpp</code>, строка 25</li>
+</ul>
+<p>Для проверки строим по одной детерминированной комбинации для каждой
+из двух поляризаций. Для столбцов другой поляризации коэффициент равен
+нулю, для своих — одному из
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>,</mo><mo>−</mo><mn>1</mn><mo>,</mo><mi mathvariant="normal">i</mi><mo>,</mo><mo>−</mo><mi mathvariant="normal">i</mi></mrow><annotation encoding="application/x-tex">1,-1,\mathrm{i},-\mathrm{i}</annotation></semantics></math>.
+Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>c</mi><mi>α</mi></msub><annotation encoding="application/x-tex">c_\alpha</annotation></semantics></math>
+— вектор этих коэффициентов для поляризации
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>α</mi><annotation encoding="application/x-tex">\alpha</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>
+— выбор проверяемых строк, а
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mn>64</mn></msub><annotation encoding="application/x-tex">A_{64}</annotation></semantics></math>
+— заново собранный на CPU граничный оператор в двойной точности.
+Сравниваем найденные токи
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>J</mi><annotation encoding="application/x-tex">J</annotation></semantics></math>
+с исходной правой частью
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math>
+до LU.</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ρ</mi><mi>α</mi></msub><mo>=</mo><mfrac><msub><mrow><mo stretchy="true" form="prefix">∥</mo><mi>R</mi><msub><mi>A</mi><mn>64</mn></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>J</mi><msub><mi>c</mi><mi>α</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo>−</mo><mi>R</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><msub><mi>c</mi><mi>α</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">∥</mo></mrow><mn>2</mn></msub><msub><mrow><mo stretchy="true" form="prefix">∥</mo><mi>R</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><msub><mi>c</mi><mi>α</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mo stretchy="true" form="postfix">∥</mo></mrow><mn>2</mn></msub></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\rho_\alpha =
+\frac{\left\|R A_{64}(J c_\alpha)-R(B c_\alpha)\right\|_2}
+     {\left\|R(B c_\alpha)\right\|_2}.
+</annotation></semantics></math></p>
+<p>Максимум по проверенным каналам характеризует решение на этой сетке.
+Изменение диаграммы при сгущении поверхности проверяется отдельным
+расчётом.</p>
+<ul>
+<li><a href="../surface/residual.hpp#L14"><code>CodedCurrents</code></a>
+· <code>surface/residual.hpp</code>, строка 14</li>
+<li><a href="../surface/residual.hpp#L11"><code>residual_site</code></a>
+· <code>surface/residual.hpp</code>, строка 11</li>
+<li><a
+href="../tests/test_gpu.py#L1141"><code>test_fixed_economy_panels</code></a>
+· <code>tests/test_gpu.py</code>, строка 1141</li>
+</ul>
+</section>
+<section id="панельная-запись-t-матрицы" class="level3">
+<h3>Панельная запись T-матрицы</h3>
+<p>При сферическом падении
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
+равно числу удержанных входных мод конкретного сектора. Размер
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math>
+ограничивает интервал столбцов, решаемых за один проход. Если бюджет
+допускает расширение обоих переставляемых буферов, код обрабатывает все
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>
+столбцов за один проход. На это требуется дополнительно
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>b</mi><mi>d</mi><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>0</mn><mo>,</mo><mi>q</mi><mo>−</mo><mi>d</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">2bd\max(0,q-d)</annotation></semantics></math>
+байт. Для сферического режима
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>≤</mo><mi>u</mi><mo>≤</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">2\le u\le16</annotation></semantics></math>.</p>
+<p>Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mi>σ</mi></msub><annotation encoding="application/x-tex">B_\sigma</annotation></semantics></math>
+— блок после проекции найденных токов на выходные волны,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi><mo>∈</mo><mo stretchy="false" form="prefix">{</mo><mo>−</mo><mn>1</mn><mo>,</mo><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">}</mo></mrow><annotation encoding="application/x-tex">\sigma\in\{-1,+1\}</annotation></semantics></math>
+— чётность при отражении в вертикальном зеркале,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>U</mi><mi>σ</mi></msub><annotation encoding="application/x-tex">U_\sigma</annotation></semantics></math>
+— вещественная матрица перехода из подпространства этой чётности в
+физический базис. В строке каждой
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>U</mi><mi>σ</mi></msub><annotation encoding="application/x-tex">U_\sigma</annotation></semantics></math>
+имеется не более одного ненулевого коэффициента. Для пары
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>,</mo><mo>−</mo><mi>m</mi></mrow><annotation encoding="application/x-tex">m,-m</annotation></semantics></math>
+его модуль равен
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><msqrt><mn>2</mn></msqrt></mrow><annotation encoding="application/x-tex">1/\sqrt{2}</annotation></semantics></math>,
+для разрешённой моды
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">m=0</annotation></semantics></math>
+он равен единице. В секторах без разбиения по зеркалу используется одно
+вложение с единичными коэффициентами. Элемент исходной T-матрицы
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">A_{ij}</annotation></semantics></math>
+и элемент после проекции взаимности
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>T</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">T_{ij}</annotation></semantics></math>
+вычисляются по формулам</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><munder><mo>∑</mo><mi>σ</mi></munder><msub><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>U</mi><mi>σ</mi></msub><msub><mi>B</mi><mi>σ</mi></msub><msubsup><mi>U</mi><mi>σ</mi><mi>𝖳</mi></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>T</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mfrac displaystyle="false"><mn>1</mn><mn>2</mn></mfrac><mo minsize="1.2" maxsize="1.2" stretchy="false" form="prefix">(</mo><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>+</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><mo>−</mo><mn>1</mn><mo stretchy="true" form="postfix">)</mo></mrow><mrow><msub><mo>ℓ</mo><mi>i</mi></msub><mo>+</mo><msub><mo>ℓ</mo><mi>j</mi></msub></mrow></msup><msub><mi>A</mi><mrow><mi>j</mi><mi>i</mi></mrow></msub><mo minsize="1.2" maxsize="1.2" stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+A_{ij}=\sum_\sigma (U_\sigma B_\sigma U_\sigma^{\mathsf T})_{ij},
+\qquad T_{ij}=\tfrac12\bigl(A_{ij}+(-1)^{\ell_i+\ell_j} A_{ji}\bigr).
+</annotation></semantics></math></p>
+<p>Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><annotation encoding="application/x-tex">i,j</annotation></semantics></math>
+— номера выходной и входной мод,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>ℓ</mo><mi>i</mi></msub><mo>,</mo><msub><mo>ℓ</mo><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">\ell_i,\ell_j</annotation></semantics></math>
+— их степени. Верхний индекс
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝖳</mi><annotation encoding="application/x-tex">\mathsf T</annotation></semantics></math>
+означает транспонирование. При отключённой проекции в файл записывается
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">A_{ij}</annotation></semantics></math>.
+Две переставленные пары извлекаются из одних и тех же подблоков. Для
+записи нужна только панель столбцов объёмом до 32 МиБ. Содержимое файлов
+сопоставляется с явным раскрытием подблоков в тесте с обоими знаками
+отражения и разными отсечениями
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>.</p>
+<ul>
+<li><a href="../surface/lu_plan.hpp#L42"><code>spherical_span</code></a>
+· <code>surface/lu_plan.hpp</code>, строка 42</li>
+<li><a
+href="../surface/sector_panels.hpp#L12"><code>SectorPanels</code></a> ·
+<code>surface/sector_panels.hpp</code>, строка 12</li>
+<li><a
+href="../tests/check_tiles.cpp#L444"><code>check_sector_panels</code></a>
+· <code>tests/check_tiles.cpp</code>, строка 444</li>
+</ul>
+<p>Порядок записи влияет на расход места. Обозначим через
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>S</mi><mi>j</mi></msub><annotation encoding="application/x-tex">S_j</annotation></semantics></math>
+сумму размеров файлов после записи
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+секторов,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mn>0</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">S_0=0</annotation></semantics></math>,
+через
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mi>j</mi></msub><annotation encoding="application/x-tex">D_j</annotation></semantics></math>
+— временное место для LU в секторе
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>,
+через
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>W</mi><annotation encoding="application/x-tex">W</annotation></semantics></math>
+— объём весов, вынесенных на диск. При общей файловой системе достаточно
+оценить</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">S</mi><mi mathvariant="normal">D</mi></mrow></msub><mo>=</mo><mi>W</mi><mo>+</mo><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>S</mi><mn>8</mn></msub><mo>,</mo><munder><mo>max</mo><mrow><mn>1</mn><mo>≤</mo><mi>j</mi><mo>≤</mo><mn>8</mn></mrow></munder><mo stretchy="false" form="prefix">{</mo><msub><mi>S</mi><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>D</mi><mi>j</mi></msub><mo stretchy="false" form="postfix">}</mo><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+B_{\mathrm{SSD}}=W+\max\left(S_8,\max_{1\le j\le 8}
+\{S_{j-1}+D_j\}\right).
+</annotation></semantics></math></p>
+<p>Формула относится к последовательной записи при закрытых файлах LU
+текущего сектора. Сначала обрабатываются большие сектора. Для
+заголовков, диагностики и служебных данных файловой системы оставляют
+запас.</p>
+<ul>
+<li><a href="../surface/main.cpp#L234"><code>run</code></a> ·
+<code>surface/main.cpp</code>, строка 234</li>
+<li><a href="../scripts/prism.py#L293"><code>run</code></a> ·
+<code>scripts/prism.py</code>, строка 293</li>
+</ul>
+</section>
 </section>
 <section id="ускоренная-факторизация-для-общей-формы" class="level2">
 <h2>Ускоренная факторизация для общей формы</h2>
@@ -602,27 +990,27 @@ href="../tests/test_gpu.py#L396"><code>test_streamed_matches_resident_lu</code><
 Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех
 столбцов использует другой режим хранения.</p>
 <ul>
-<li><a href="../facets/solve.cpp#L281"><code>add_codes</code></a> ·
-<code>facets/solve.cpp</code>, строка 281</li>
+<li><a href="../facets/solve.cpp#L300"><code>add_codes</code></a> ·
+<code>facets/solve.cpp</code>, строка 300</li>
 <li><a
 href="../surface/radiation.cu#L210"><code>device_radiation_ray</code></a>
 · <code>surface/radiation.cu</code>, строка 210</li>
-<li><a href="../scripts/krylov.py#L214"><code>host_memory</code></a> ·
-<code>scripts/krylov.py</code>, строка 214</li>
+<li><a href="../scripts/krylov.py#L306"><code>host_memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 306</li>
 <li><a href="../scripts/krylov.py#L6"><code>subdivide_patches</code></a>
 · <code>scripts/krylov.py</code>, строка 6</li>
-<li><a href="../scripts/krylov.py#L79"><code>memory</code></a> ·
-<code>scripts/krylov.py</code>, строка 79</li>
-<li><a href="../scripts/krylov.py#L40"><code>bands</code></a> ·
-<code>scripts/krylov.py</code>, строка 40</li>
+<li><a href="../scripts/krylov.py#L141"><code>memory</code></a> ·
+<code>scripts/krylov.py</code>, строка 141</li>
+<li><a href="../scripts/krylov.py#L102"><code>bands</code></a> ·
+<code>scripts/krylov.py</code>, строка 102</li>
 <li><a href="../facets/krylov.cuh#L63"><code>expand_currents</code></a>
 · <code>facets/krylov.cuh</code>, строка 63</li>
-<li><a href="../facets/krylov.cuh#L95"><code>distant_field</code></a> ·
-<code>facets/krylov.cuh</code>, строка 95</li>
-<li><a href="../facets/krylov.cuh#L210"><code>corrected_field</code></a>
-· <code>facets/krylov.cuh</code>, строка 210</li>
-<li><a href="../facets/krylov.cuh#L713"><code>krylov_solve</code></a> ·
-<code>facets/krylov.cuh</code>, строка 713</li>
+<li><a href="../facets/krylov.cuh#L108"><code>distant_field</code></a> ·
+<code>facets/krylov.cuh</code>, строка 108</li>
+<li><a href="../facets/krylov.cuh#L235"><code>corrected_field</code></a>
+· <code>facets/krylov.cuh</code>, строка 235</li>
+<li><a href="../facets/krylov.cuh#L780"><code>krylov_solve</code></a> ·
+<code>facets/krylov.cuh</code>, строка 780</li>
 <li><a
 href="../tests/test_gpu.py#L447"><code>test_matrix_free_two_polarizations</code></a>
 · <code>tests/test_gpu.py</code>, строка 447</li>
@@ -630,6 +1018,77 @@ href="../tests/test_gpu.py#L447"><code>test_matrix_free_two_polarizations</code>
 href="../tests/test_gpu.py#L610"><code>test_gmres_host_bands</code></a>
 · <code>tests/test_gpu.py</code>, строка 610</li>
 </ul>
+<section id="одни-ближние-интегралы-для-24-положений" class="level3">
+<h3>Одни ближние интегралы для 24 положений</h3>
+<p>Ключ <code>--pfft-d6h</code> строит квадратуру на четверти боковой
+грани и половине треугольной грани верхнего основания или полости. Для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>0</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">k=0,\ldots,5</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>s</mi><mi>y</mi></msub><mo>,</mo><msub><mi>s</mi><mi>z</mi></msub><mo>∈</mo><mo stretchy="false" form="prefix">{</mo><mo>−</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">}</mo></mrow><annotation encoding="application/x-tex">s_y,s_z\in\{-1,1\}</annotation></semantics></math>
+используем матрицу действия
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mo>=</mo><msub><mi>R</mi><mi>z</mi></msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>k</mi><mi>π</mi><mi>/</mi><mn>3</mn><mo stretchy="true" form="postfix">)</mo></mrow><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><msub><mi>s</mi><mi>y</mi></msub><mo>,</mo><msub><mi>s</mi><mi>z</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">Q=R_z(k\pi/3)\operatorname{diag}(1,s_y,s_z)</annotation></semantics></math>.
+Здесь
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>R</mi><mi>z</mi></msub><annotation encoding="application/x-tex">R_z</annotation></semantics></math>
+задаёт поворот вокруг оси призмы,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>s</mi><mi>y</mi></msub><annotation encoding="application/x-tex">s_y</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>s</mi><mi>z</mi></msub><annotation encoding="application/x-tex">s_z</annotation></semantics></math>
+задают отражения, а
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mo>det</mo><mi>Q</mi><mo>=</mo><msub><mi>s</mi><mi>y</mi></msub><msub><mi>s</mi><mi>z</mi></msub></mrow><annotation encoding="application/x-tex">d=\det Q=s_y s_z</annotation></semantics></math>.
+У каждого из 24 образов совпадают порядок квадратуры и площадь. При
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">d=-1</annotation></semantics></math>
+меняем местами концы основания треугольника, чтобы нормаль
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐧</mi><mi>′</mi><mo>=</mo><mi>Q</mi><mi>𝐧</mi></mrow><annotation encoding="application/x-tex">\mathbf n&#39;=Q\mathbf n</annotation></semantics></math>
+осталась наружной. На каждой строке Гаусса меняется порядок узлов.
+Касательные векторы меняются по правилу
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐚</mi><mi>′</mi><mo>=</mo><mi>d</mi><mi>Q</mi><mi>𝐚</mi></mrow><annotation encoding="application/x-tex">\mathbf a&#39;=dQ\mathbf a</annotation></semantics></math>,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝐛</mi><mi>′</mi><mo>=</mo><mi>Q</mi><mi>𝐛</mi></mrow><annotation encoding="application/x-tex">\mathbf b&#39;=Q\mathbf b</annotation></semantics></math>.</p>
+<p>Электрический ток
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐉</mi><annotation encoding="application/x-tex">\mathbf J</annotation></semantics></math>
+преобразуется как полярный вектор, магнитный
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>𝐊</mi><annotation encoding="application/x-tex">\mathbf K</annotation></semantics></math>
+как аксиальный. Для четырёх коэффициентов
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>J</mi><mi>a</mi></msub><mo>,</mo><msub><mi>J</mi><mi>b</mi></msub><mo>,</mo><msub><mi>K</mi><mi>a</mi></msub><mo>,</mo><msub><mi>K</mi><mi>b</mi></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>𝖳</mi></msup></mrow><annotation encoding="application/x-tex">x=(J_a,J_b,K_a,K_b)^\mathsf{T}</annotation></semantics></math>
+в локальном базисе получается
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mi>d</mi></msub><mo>=</mo><mo>diag</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>d</mi><mo>,</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mi>d</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">S_d=\operatorname{diag}(d,1,1,d)</annotation></semantics></math>.
+Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">B_{ij}</annotation></semantics></math>
+обозначает блок ближнего взаимодействия от источника
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+к узлу
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>,
+а
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mi>i</mi><mo>,</mo><mi>Q</mi><mi>j</mi></mrow><annotation encoding="application/x-tex">Qi,Qj</annotation></semantics></math>
+обозначают индексы соответствующих образов. Тогда
+<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mrow><mi>Q</mi><mi>i</mi><mo>,</mo><mi>Q</mi><mi>j</mi></mrow></msub><mo>=</mo><msub><mi>S</mi><mi>d</mi></msub><msub><mi>B</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>S</mi><mi>d</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mrow><mo stretchy="true" form="prefix">(</mo><mi>B</mi><mi>x</mi><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mi>Q</mi><mi>i</mi></mrow></msub><mo>=</mo><msub><mi>S</mi><mi>d</mi></msub><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><mi>𝒩</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>i</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow></munder><msub><mi>B</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><msub><mi>S</mi><mi>d</mi></msub><msub><mi>x</mi><mrow><mi>Q</mi><mi>j</mi></mrow></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+B_{Qi,Qj}=S_d B_{ij}S_d,\qquad
+(Bx)_{Qi}= S_d\sum_{j\in\mathcal N(i)} B_{ij} S_d x_{Qj}.
+</annotation></semantics></math> Множество
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>𝒩</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>i</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">\mathcal N(i)</annotation></semantics></math>
+содержит источники на близких треугольниках. Токи
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mrow><mi>Q</mi><mi>j</mi></mrow></msub><annotation encoding="application/x-tex">x_{Qj}</annotation></semantics></math>
+берутся из полного вектора решения. Это справедливо и для наклонной
+волны. Вариант <code>lists</code> хранит также только исходный список
+индексов поправок pFFT. Для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mi>i</mi></mrow><annotation encoding="application/x-tex">Qi</annotation></semantics></math>
+каждый индекс заменяется на
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mi>j</mi></mrow><annotation encoding="application/x-tex">Qj</annotation></semantics></math>.
+Направление смещения, вес и поле вычисляются для физических координат
+пары. Шаг решётки БПФ, её декартовы оси и число неизвестных GMRES не
+меняются. Точное совпадение преобразованных углов ограничено в том числе
+ошибкой переноса на решётку.</p>
+<ul>
+<li><a href="../scripts/krylov.py#L40"><code>column_orbit</code></a> ·
+<code>scripts/krylov.py</code>, строка 40</li>
+<li><a href="../facets/near_orbit.hpp#L5"><code>NearOrbit</code></a> ·
+<code>facets/near_orbit.hpp</code>, строка 5</li>
+<li><a href="../facets/near_orbit.hpp#L19"><code>product</code></a> ·
+<code>facets/near_orbit.hpp</code>, строка 19</li>
+<li><a
+href="../tests/test_gpu.py#L1234"><code>test_pfft_d6h_equivalence</code></a>
+· <code>tests/test_gpu.py</code>, строка 1234</li>
+</ul>
+</section>
 <section id="дальнее-поле-при-применении-матрицы-в-gmres"
 class="level3">
 <h3>Дальнее поле при применении матрицы в GMRES</h3>
@@ -715,8 +1174,8 @@ href="../experiments/mlfma/waves.cuh#L124"><code>translate</code></a> ·
 href="../experiments/mlfma/waves.cuh#L74"><code>receive</code></a> ·
 <code>experiments/mlfma/waves.cuh</code>, строка 74</li>
 <li><a
-href="../facets/krylov.cuh#L516"><code>check_wave_field</code></a> ·
-<code>facets/krylov.cuh</code>, строка 516</li>
+href="../facets/krylov.cuh#L579"><code>check_wave_field</code></a> ·
+<code>facets/krylov.cuh</code>, строка 579</li>
 </ul>
 </section>
 </section>
@@ -793,8 +1252,8 @@ f=i\sigma m g,\qquad |m|=1.
 решаем один парный сектор с обеими вертикальными чётностями. Для набора
 с хотя бы одним наклонным падением сохраняются все секторы.</p>
 <ul>
-<li><a href="../surface/fixed.cpp#L19"><code>fixed</code></a> ·
-<code>surface/fixed.cpp</code>, строка 19</li>
+<li><a href="../surface/fixed.cpp#L23"><code>fixed</code></a> ·
+<code>surface/fixed.cpp</code>, строка 23</li>
 <li><a href="../scripts/project.py#L41"><code>incident</code></a> ·
 <code>scripts/project.py</code>, строка 41</li>
 <li><a href="../scripts/project.py#L107"><code>_dense_product</code></a>
@@ -884,11 +1343,11 @@ F_{\mathrm{sym}}=\tfrac12\left(F_++D F_-^{\mathsf{T}} D\right),\qquad
 <ul>
 <li><a href="../surface/axial.hpp#L10"><code>AxialReverse</code></a> ·
 <code>surface/axial.hpp</code>, строка 10</li>
-<li><a href="../scripts/direct.py#L41"><code>reciprocal_jones</code></a>
-· <code>scripts/direct.py</code>, строка 41</li>
+<li><a href="../scripts/direct.py#L43"><code>reciprocal_jones</code></a>
+· <code>scripts/direct.py</code>, строка 43</li>
 <li><a
-href="../tests/test_hollow.py#L77"><code>test_axial_reciprocity</code></a>
-· <code>tests/test_hollow.py</code>, строка 77</li>
+href="../tests/test_hollow.py#L82"><code>test_axial_reciprocity</code></a>
+· <code>tests/test_hollow.py</code>, строка 82</li>
 </ul>
 <p>При одновременном повороте тела, пучка и плоскости рассеяния
 компоненты
@@ -972,8 +1431,8 @@ href="../tests/test_facets.py#L109"><code>test_oblique_basis_and_mirror_parity</
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ψ</mi><annotation encoding="application/x-tex">\psi</annotation></semantics></math>.
 Остальные два угла падения требуют уточнения.</p>
 <ul>
-<li><a href="../scripts/bem_cli.py#L706"><code>default_euler</code></a>
-· <code>scripts/bem_cli.py</code>, строка 706</li>
+<li><a href="../scripts/bem_cli.py#L779"><code>default_euler</code></a>
+· <code>scripts/bem_cli.py</code>, строка 779</li>
 <li><a href="../facets/directions.hpp#L88"><code>accumulate</code></a> ·
 <code>facets/directions.hpp</code>, строка 88</li>
 </ul>
@@ -1042,8 +1501,8 @@ href="../scripts/orientation.py#L48"><code>angular_integrals</code></a>
 <li><a href="../scripts/orientation.py#L188"><code>paired</code></a> ·
 <code>scripts/orientation.py</code>, строка 188</li>
 <li><a
-href="../scripts/bem_cli.py#L865"><code>ensemble_average</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 865</li>
+href="../scripts/bem_cli.py#L941"><code>ensemble_average</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 941</li>
 <li><a
 href="../tests/test_checkpoint.py#L119"><code>test_resume_scrambled_ensemble</code></a>
 · <code>tests/test_checkpoint.py</code>, строка 119</li>
@@ -1125,27 +1584,65 @@ d^\ell_{-t,-k}(\beta)=(-1)^{t-k}d^\ell_{t,k}(\beta).
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>
 включительно. Перед матричным умножением нули восстанавливаются только в
 текущей части таблицы.</p>
+<p>Для хранимой пары
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="true" form="prefix">(</mo><mi>t</mi><mo>,</mo><mi>m</mi><mo stretchy="true" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(t,m)</annotation></semantics></math>
+определим
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>j</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mi>L</mi><mo>+</mo><mn>1</mn><mo>−</mo><mo>max</mo><mrow><mo stretchy="true" form="prefix">(</mo><mn>1</mn><mo>,</mo><mrow><mo stretchy="true" form="prefix">|</mo><mi>j</mi><mo stretchy="true" form="postfix">|</mo></mrow><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">r(j)=L+1-\max(1,|j|)</annotation></semantics></math>,
+где
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>
+принимает значения
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>.
+Четыре вещественных канала FP32 требуют
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mi>r</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>t</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>r</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>m</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">16r(t)r(m)</annotation></semantics></math>
+байт. После проекции взаимности при
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>t</mi><mo>−</mo><mi>m</mi><mo stretchy="true" form="postfix">)</mo></mrow><mi>/</mi><mn>6</mn><mo>≥</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">v=(t-m)/6\ge0</annotation></semantics></math>
+достаточно хранить
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>≥</mo><mn>3</mn><mi>v</mi></mrow><annotation encoding="application/x-tex">t\ge3v</annotation></semantics></math>.
+Остальные элементы восстанавливаются с помощью транспонирования,
+отражения и фазового множителя.</p>
+<p>Если сумма этих объёмов превышает доступную память, программа
+группирует последовательные значения
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+в полосы. Для каждой полосы все восемь файлов читаются заново. Полоса в
+ОЗУ может состоять из нескольких частей на GPU. Равенство индексов в
+интеграле по поворотам позволяет сложить результаты независимо от этих
+границ. Полная таблица на SSD не создаётся.</p>
 <ul>
-<li><a href="../scripts/direct.py#L24"><code>fold_d6h</code></a> ·
-<code>scripts/direct.py</code>, строка 24</li>
-<li><a
+<li><p><a href="../surface/angular.hpp#L80"><code>Bands</code></a> ·
+<code>surface/angular.hpp</code>, строка 80</p></li>
+<li><p><a href="../surface/angular.hpp#L161"><code>reset_band</code></a>
+· <code>surface/angular.hpp</code>, строка 161</p></li>
+<li><p><a href="../surface/main.cpp#L180"><code>read_sectors</code></a>
+· <code>surface/main.cpp</code>, строка 180</p></li>
+<li><p><a href="../scripts/average_t.py#L22"><code>band_work</code></a>
+· <code>scripts/average_t.py</code>, строка 22</p></li>
+<li><p><a
+href="../tests/test_gpu.py#L1022"><code>test_spherical_economy_matches_saved_sectors</code></a>
+· <code>tests/test_gpu.py</code>, строка 1022</p></li>
+<li><p><a href="../scripts/direct.py#L26"><code>fold_d6h</code></a> ·
+<code>scripts/direct.py</code>, строка 26</p></li>
+<li><p><a
 href="../surface/angular.hpp#L45"><code>compact_offsets</code></a> ·
-<code>surface/angular.hpp</code>, строка 45</li>
-<li><a href="../surface/angular.hpp#L154"><code>add_columns</code></a> ·
-<code>surface/angular.hpp</code>, строка 154</li>
-<li><a href="../surface/post.cpp#L23"><code>SectorReader</code></a> ·
-<code>surface/post.cpp</code>, строка 23</li>
-<li><a href="../surface/angular.cpp#L212"><code>evaluate</code></a> ·
-<code>surface/angular.cpp</code>, строка 212</li>
-<li><a href="../surface/angular.cpp#L313"><code>integrate</code></a> ·
-<code>surface/angular.cpp</code>, строка 313</li>
-<li><a
+<code>surface/angular.hpp</code>, строка 45</p></li>
+<li><p><a
+href="../surface/angular.hpp#L208"><code>add_columns</code></a> ·
+<code>surface/angular.hpp</code>, строка 208</p></li>
+<li><p><a href="../surface/post.cpp#L23"><code>SectorReader</code></a> ·
+<code>surface/post.cpp</code>, строка 23</p></li>
+<li><p><a href="../surface/angular.cpp#L213"><code>evaluate</code></a> ·
+<code>surface/angular.cpp</code>, строка 213</p></li>
+<li><p><a href="../surface/angular.cpp#L315"><code>integrate</code></a>
+· <code>surface/angular.cpp</code>, строка 315</p></li>
+<li><p><a
 href="../vendor/iitm/mstm/so3_average.f90#L24"><code>coefficients</code></a>
-· <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</li>
-<li><a href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
-<code>scripts/quadrature.py</code>, строка 9</li>
-<li><a href="../scripts/bem_cli.py#L1382"><code>resample</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1382</li>
+· <code>vendor/iitm/mstm/so3_average.f90</code>, строка 24</p></li>
+<li><p><a
+href="../scripts/quadrature.py#L9"><code>interpolate</code></a> ·
+<code>scripts/quadrature.py</code>, строка 9</p></li>
+<li><p><a href="../scripts/bem_cli.py#L1472"><code>resample</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1472</p></li>
 </ul>
 </section>
 <section id="независимое-усреднение-по-направлениям-у-призмы"
@@ -1225,11 +1722,11 @@ href="../surface/stream_traces.cu#L43"><code>unfold_rhs</code></a> ·
 href="../scripts/direct_orientations.py#L26"><code>ring_weights</code></a>
 · <code>scripts/direct_orientations.py</code>, строка 26</li>
 <li><a
-href="../scripts/direct_orientations.py#L352"><code>double_rolls</code></a>
-· <code>scripts/direct_orientations.py</code>, строка 352</li>
+href="../scripts/direct_orientations.py#L361"><code>double_rolls</code></a>
+· <code>scripts/direct_orientations.py</code>, строка 361</li>
 <li><a
-href="../scripts/direct_orientations.py#L557"><code>reduce_level</code></a>
-· <code>scripts/direct_orientations.py</code>, строка 557</li>
+href="../scripts/direct_orientations.py#L568"><code>reduce_level</code></a>
+· <code>scripts/direct_orientations.py</code>, строка 568</li>
 </ul>
 <section id="восстановление-комплексных-токов-по-азимуту"
 class="level3">
@@ -1349,8 +1846,8 @@ D_N(\delta)=\frac{\sin(N\delta/2)}{N\tan(\delta/2)},\qquad
 <code>surface/azimuth.hpp</code>, строка 101</li>
 <li><a href="../surface/azimuth.hpp#L108"><code>weights</code></a> ·
 <code>surface/azimuth.hpp</code>, строка 108</li>
-<li><a href="../surface/stream_traces.hpp#L274"><code>load</code></a> ·
-<code>surface/stream_traces.hpp</code>, строка 274</li>
+<li><a href="../surface/stream_traces.hpp#L276"><code>load</code></a> ·
+<code>surface/stream_traces.hpp</code>, строка 276</li>
 <li><a
 href="../scripts/direct_orientations.py#L48"><code>ring_intervals</code></a>
 · <code>scripts/direct_orientations.py</code>, строка 48</li>
@@ -1489,8 +1986,8 @@ E_p=\min_{0\le a\le n}
 <li><a href="../surface/polar.hpp#L85"><code>neighbors</code></a> ·
 <code>surface/polar.hpp</code>, строка 85</li>
 <li><a
-href="../surface/stream_traces.hpp#L122"><code>ring_window</code></a> ·
-<code>surface/stream_traces.hpp</code>, строка 122</li>
+href="../surface/stream_traces.hpp#L123"><code>ring_window</code></a> ·
+<code>surface/stream_traces.hpp</code>, строка 123</li>
 <li><a href="../surface/stream_traces.cu#L63"><code>polar_sum</code></a>
 · <code>surface/stream_traces.cu</code>, строка 63</li>
 </ul>
@@ -1604,22 +2101,65 @@ href="../surface/panel_radiation.cu#L241"><code>integrate_rolls</code></a>
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mn>6</mn><mi>h</mi></mrow></msub><annotation encoding="application/x-tex">D_{6h}</annotation></semantics></math>
 оцениваются две фазовые комбинации правых частей каждого блока. Число
 узлов относится к представителям орбит.</p>
+<p>В задаче с фиксированным падением поляризации проверяются раздельно.
+Пусть
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math>
+— матрица сектора,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math>
+выбирает проверяемые строки,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mi>j</mi></msub><annotation encoding="application/x-tex">b_j</annotation></semantics></math>
+— исходный столбец падающего поля,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>j</mi></msub><annotation encoding="application/x-tex">x_j</annotation></semantics></math>
+— найденные токи,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi><mo>=</mo><mn>1</mn><mo>,</mo><mi>…</mi><mo>,</mo><mi>q</mi></mrow><annotation encoding="application/x-tex">j=1,\ldots,q</annotation></semantics></math>
+нумерует столбцы одной поляризации. Коэффициенты
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>c</mi><mi>j</mi></msub><annotation encoding="application/x-tex">c_j</annotation></semantics></math>
+имеют модуль один. Для вычисления относительной невязки берём</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>q</mi></munderover><msub><mi>c</mi><mi>j</mi></msub><mi>P</mi><msub><mi>b</mi><mi>j</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>X</mi><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>q</mi></munderover><msub><mi>c</mi><mi>j</mi></msub><msub><mi>x</mi><mi>j</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>ρ</mi><mo>=</mo><mfrac><mrow><mo stretchy="false" form="prefix">∥</mo><mi>P</mi><mi>A</mi><mi>X</mi><mo>−</mo><mi>B</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow><mrow><mo stretchy="false" form="prefix">∥</mo><mi>B</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+B=\sum_{j=1}^q c_jP b_j,\qquad
+X=\sum_{j=1}^q c_j x_j,\qquad
+\rho=\frac{\lVert P A X-B\rVert_2}{\lVert B\rVert_2}.
+</annotation></semantics></math></p>
+<p>Если
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">∥</mo><mi>B</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo>&lt;</mo><msup><mi>q</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><msub><mo>∑</mo><mi>j</mi></msub><mo stretchy="false" form="prefix">∥</mo><mi>P</mi><msub><mi>b</mi><mi>j</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">\lVert B\rVert_2^2 &lt; q^{-1}\sum_j\lVert P b_j\rVert_2^2</annotation></semantics></math>,
+знаки коэффициентов уточняются до решения. Начиная с
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mn>0</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">B_0=0</annotation></semantics></math>,
+для
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>j</mi></msub><mo>=</mo><msub><mi>c</mi><mi>j</mi></msub><mi>P</mi><msub><mi>b</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">v_j=c_jP b_j</annotation></semantics></math>
+выбираем из
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">B_{j-1}+v_j</annotation></semantics></math>
+и
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">B_{j-1}-v_j</annotation></semantics></math>
+вектор
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mi>j</mi></msub><annotation encoding="application/x-tex">B_j</annotation></semantics></math>
+с большей нормой. Тогда</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">∥</mo><msub><mi>B</mi><mi>j</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo>=</mo><mo stretchy="false" form="prefix">∥</mo><msub><mi>B</mi><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mo stretchy="false" form="prefix">∥</mo><msub><mi>v</mi><mi>j</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mn>2</mn><mrow><mo stretchy="true" form="prefix">|</mo><mo>Re</mo><mo stretchy="false" form="prefix">⟨</mo><msub><mi>B</mi><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>v</mi><mi>j</mi></msub><mo stretchy="false" form="postfix">⟩</mo><mo stretchy="true" form="postfix">|</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\lVert B_j\rVert_2^2=\lVert B_{j-1}\rVert_2^2+\lVert v_j\rVert_2^2
++2\left|\operatorname{Re}\langle B_{j-1},v_j\rangle\right|.
+</annotation></semantics></math></p>
+<p>При такой замене встречные моды не могут взаимно обнулить контрольную
+сумму. Те же знаки используются при формировании
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>X</mi><annotation encoding="application/x-tex">X</annotation></semantics></math>.
+Изменение касается только проверки. Даже при проверке всех строк
+сохраняется объединение столбцов внутри каждой поляризации.</p>
 <ul>
-<li><a href="../surface/residual.hpp#L73"><code>Residual</code></a> ·
-<code>surface/residual.hpp</code>, строка 73</li>
-<li><a href="../facets/solve.cpp#L304"><code>residual</code></a> ·
-<code>facets/solve.cpp</code>, строка 304</li>
-<li><a href="../facets/solve.cpp#L194"><code>incoming_device</code></a>
-· <code>facets/solve.cpp</code>, строка 194</li>
+<li><a href="../surface/residual.hpp#L14"><code>CodedCurrents</code></a>
+· <code>surface/residual.hpp</code>, строка 14</li>
+<li><a href="../surface/residual.hpp#L129"><code>Residual</code></a> ·
+<code>surface/residual.hpp</code>, строка 129</li>
+<li><a href="../facets/solve.cpp#L323"><code>residual</code></a> ·
+<code>facets/solve.cpp</code>, строка 323</li>
+<li><a href="../facets/solve.cpp#L213"><code>incoming_device</code></a>
+· <code>facets/solve.cpp</code>, строка 213</li>
 <li><a href="../facets/device.cu#L598"><code>regular_columns</code></a>
 · <code>facets/device.cu</code>, строка 598</li>
 <li><a href="../scripts/ensemble.py#L120"><code>iter_results</code></a>
 · <code>scripts/ensemble.py</code>, строка 120</li>
 <li><a
-href="../scripts/bem_cli.py#L1471"><code>per_shape_change</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1471</li>
-<li><a href="../scripts/bem_cli.py#L1551"><code>compare</code></a> ·
-<code>scripts/bem_cli.py</code>, строка 1551</li>
+href="../scripts/bem_cli.py#L1561"><code>per_shape_change</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1561</li>
+<li><a href="../scripts/bem_cli.py#L1641"><code>compare</code></a> ·
+<code>scripts/bem_cli.py</code>, строка 1641</li>
 <li><a href="../scripts/sphere.py#L9"><code>mie</code></a> ·
 <code>scripts/sphere.py</code>, строка 9</li>
 </ul>

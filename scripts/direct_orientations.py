@@ -112,12 +112,14 @@ def plan_args(spec, folder, cache, estimate, threads):
     ]
     if cache is not None:
         args.append(int(cache * GIB))
+    args.extend(prism.lu_options(True, 32, spec.get("lu_vram_gib"), spec.get("lu_gemm")))
     program = prism.ROOT / "build" / ("fixed" if estimate else "fixed_cuda")
     prism.build_if_needed(program, "none")
     return [str(program), *map(str, args)]
 
 
 def validate(spec):
+    prism.lu_options(True, 32, spec.get("lu_vram_gib"), spec.get("lu_gemm"))
     if not (
         0 < spec["ka"] < 500
         and 0 <= spec["cavity_mu"] < 1
@@ -180,6 +182,10 @@ def saved_nodes(data, spec):
     """Reuse a completed batch if a finer nested level was appended."""
     source = json.loads(str(data["model"]))
     levels = source.pop("levels")
+    # Storage location may change between batches. An explicit change in
+    # product arithmetic must start a fresh sequence, including roll refinement.
+    if source.pop("lu_gemm", "auto") != spec.get("lu_gemm", "auto"):
+        raise ValueError("incompatible lu_gemm in orientation batch")
     for key in ("spectral_azimuth", "spectral_polar", "fast_panel"):
         if source.get(key, False) != spec.get(key, False):
             raise ValueError(f"incompatible {key} in orientation batch")
@@ -250,6 +256,7 @@ def batch(spec, root, ids, name, cache=None, threads=None, *, shifted=False, pla
                 batch=name, directions=len(ids), rolls=rolls, angles=len(theta),
                 host_gib=expect / GIB, host_free_gib=free / GIB if free else None,
                 gpu_solver_min_gib=sizes["gpu_solver_bytes_min"] / GIB,
+                lu_preferred_gpu_gib=sizes.get("lu_preferred_gpu_bytes", 0) / GIB,
                 gpu_current_groups_gib=sizes.get("current_group_gpu_bytes", 0) / GIB,
                 gpu_panel_estimate_gib=sizes.get("gpu_panel_bytes_estimate", 0) / GIB,
                 scratch_gib=scratch / GIB, uncompressed_means_gib=payload / GIB,
@@ -331,6 +338,8 @@ def batch(spec, root, ids, name, cache=None, threads=None, *, shifted=False, pla
         for key in ("spectral_azimuth", "spectral_polar", "fast_panel"):
             if spec.get(key, False):
                 payload[key] = True
+        if spec.get("lu_gemm", "auto") != "auto":
+            payload["lu_gemm"] = spec["lu_gemm"]
         if shifted:
             payload["roll_offset_steps"] = 0.5
             meta["roll_offset_steps"] = 0.5
@@ -362,6 +371,8 @@ def double_rolls(source, root, level, cache=None, threads=None):
     validate(spec)
     if source.resolve() == root.resolve() or spec["rolls"] != 2 * base["rolls"]:
         raise ValueError("use a new folder and double the roll count")
+    if spec.get("lu_gemm", "auto") != base.get("lu_gemm", "auto"):
+        raise ValueError("lu_gemm changed during roll refinement")
     for key in ("spectral_azimuth", "spectral_polar", "fast_panel", "reduced_rings"):
         if spec.get(key, False) != base.get(key, False):
             raise ValueError(f"{key} changed during roll refinement")
@@ -590,6 +601,7 @@ def reduce_level(root, level):
     audits = []
     solved = controls = 0
     current_gap = 0.0
+    lu = {}
     for path in sorted(root.glob("batch-*.npz")):
         with np.load(path, allow_pickle=False) as data:
             ids = saved_nodes(data, spec)
@@ -607,6 +619,12 @@ def reduce_level(root, level):
                 solved += component.get("solved_rays", component.get("probes", len(ids)))
                 controls += component.get("azimuth_checks", 0)
                 current_gap = max(current_gap, component.get("azimuth_current_relative_l2", 0.0))
+                for key, value in prism.lu_report(component).items():
+                    if key in ("lu_extra_gpu_bytes", "block_lu", "block_staged_bytes",
+                               "block_scratch_bytes", "block_spill_bytes"):
+                        lu[key] = max(lu.get(key, 0), value)
+                    else:
+                        lu[key] = lu.get(key, 0) + value
             wall += meta["wall_s"]
             seconds += meta["currents_s"]
             audits.extend(meta.get("panel_audits", []))
@@ -658,6 +676,7 @@ def reduce_level(root, level):
         converged=bool(worst <= 100 * spec["rtol"]),
         wall_s=wall,
         currents_s=seconds,
+        **lu,
         m11_180=float(full[-1, 0, 0]),
         ldr_180=float((full[-1, 0, 0] - full[-1, 1, 1]) / (full[-1, 0, 0] + full[-1, 1, 1])),
         **{k: spec[k] for k in ("ka", "index", "wavelength_um", "cavity_mu", "aspect", "preset")},

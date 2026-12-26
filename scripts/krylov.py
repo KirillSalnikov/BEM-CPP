@@ -37,6 +37,68 @@ def subdivide_patches(corners, density, padding, scale, *, max_edge=None, with_p
     return np.array(result)
 
 
+def column_orbit(mesh, density, padding, edge, scale, max_edge):
+    """Tile one side quadrant and one half of a cap facet under D6h.
+
+    Transform the final subdivision and its quadrature orders together.
+    Re-triangulating equivalent faces independently would break node orbits.
+    """
+    from .facets import patch_layout
+    from .prism import column_width
+
+    report = mesh.report
+    if (
+        report.get("name") not in ("sciice-column", "prism")
+        or report.get("sha256") is not None or report.get("ref", 0)
+        or len(mesh.triangles) != 24
+    ):
+        raise ValueError("--pfft-d6h requires a built-in prism or sciice-column with --ref 0")
+    mu = report.get("cavity_mu", 0.0)
+    span = np.ptp(mesh.vertices, axis=0)
+    aspect = report.get("aspect", span[2] / span[1])
+    width = column_width(report["ka"], aspect, mu)
+    radius = width / np.sqrt(3.0)
+    half = 0.5 * width * aspect
+    x, y = 0.5 * radius, -0.5 * width
+    mid, corner = (0, y, 0), (x, y, 0)
+    rim, tip = (0, y, half), (x, y, half)
+    apex = (0, 0, (1 - mu) * half)
+    seed = np.array([[mid, corner, tip], [mid, tip, rim], [apex, rim, tip]])
+    sector = subdivide_patches(seed, density, padding, scale, max_edge=max_edge)
+    sector, n, rule, dims = patch_layout(sector, density, padding, edge)
+    if n * 24 > 10_000_000 or len(sector) * 24 > 1_000_000:
+        raise ValueError("too many product patches or sites for --pfft-d6h")
+    pieces = []
+    for angle in np.arange(6) * (np.pi / 3):
+        c, s = np.cos(angle), np.sin(angle)
+        rot = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+        for sy, sz in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+            triangles = sector @ (rot @ np.diag([1, sy, sz])).T
+            if sy * sz < 0:
+                # Swap base endpoints. In the native solver the Gauss row
+                # is then reversed, giving an exact permutation of sources.
+                triangles = triangles[:, [1, 0, 2]]
+            pieces.append(triangles)
+    tri = np.concatenate(pieces)
+    def volume(t):
+        return np.sum(t[:, 0] * np.cross(t[:, 1], t[:, 2])) / 6
+
+    if not (np.allclose(np.ptp(tri, axis=(0, 1)), span, rtol=1e-12, atol=1e-12)
+            and np.isclose(volume(tri), volume(mesh.corners), rtol=1e-12, atol=0)):
+        raise ValueError("--pfft-d6h changed the mesh volume or extent")
+    # Keep every physical plane contiguous for the compact flat part.
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    normal /= np.linalg.norm(normal, axis=1)[:, None]
+    planes, parent = np.unique(np.round(normal, 10), axis=0, return_inverse=True)
+    if len(planes) != (18 if mu else 8):
+        raise ValueError("could not separate D6h prism planes")
+    parent = parent.ravel()
+    order = np.argsort(parent, kind="stable")
+    rows = rule.splitlines()[1:] * 24
+    layout = f"{24*n} {edge} 0\n" + "\n".join(rows[j] for j in order) + "\n"
+    return tri[order], parent[order].astype(np.int32), n * 24, layout, dims
+
+
 def bands(rows, capacity, window):
     """Keep a prefix on device and stream whole target rows through one window.
 
@@ -76,7 +138,10 @@ def surface_bricks(xyz, dims):
     return int(np.count_nonzero(directory)), int(np.prod(shape))
 
 
-def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False):
+def memory(
+    corners, layout, edge, reach, restart, parents, *,
+    budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None,
+):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
     from scipy.spatial import cKDTree
@@ -155,12 +220,6 @@ def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, windo
     if ml_index is not None:
         extra = waves.plan(ml_index, compact=ml_compact)
         fixed += round(extra["mlfma_gpu_gib"] * 2**30)
-    resident, stage, windows = packed, 0, 0
-    if by_target is not None:
-        by_target *= 32
-        if int(by_target.sum()) != packed:
-            raise ArithmeticError("inconsistent GMRES row lengths")
-        resident, stage, windows = bands(by_target, int(budget * 2**30) - fixed, window_mib << 20)
     if pfft:
 
         def smooth(k):
@@ -176,24 +235,57 @@ def memory(corners, layout, edge, reach, restart, parents, *, budget=12.0, windo
         # Match experiments/pfft/native.cpp. Count a conservative union of
         # corrected panels and radius neighbours without building a pair list.
         a, b, c = (smooth(int(extent / 1.18) + 12) for extent in np.ptp(xyz, axis=0))
-        cells = 8 * a * b * c
-        arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + cells // 4 + 32 * b * c)
         if pfft == "bricks":
             a = 4 * smooth((a + 3) // 4)
-            if 8 * a * b * c > 2**31 - 1:
-                raise MemoryError("pFFT indexing limit")
+        # Grid indices are signed 32-bit on both paths. Offsets in the
+        # separate list of corrections are 64-bit, included in n * 768.
+        cells = 8 * a * b * c
+        if cells > 2**31 - 1:
+            raise MemoryError("pFFT indexing limit")
+        if pfft == "bricks":
             used, total = surface_bricks(xyz, (a, b, c))
             arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + 128 * used + 16 * b * c)
             arrays += 4 * (total + a * a)
             extra.update(pfft_bricks=used, pfft_total_bricks=total)
+        else:
+            arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + cells // 4 + 32 * b * c)
         pairs = near + int(tree.query_ball_point(xyz, 14.0, return_length=True).sum())
-        fft = arrays + 8 * pairs + n * 768 + (128 << 20)
+        # One signed 32-bit source index per correction. On the host,
+        # allow capacity growth of a factor of two plus the packed copy.
+        if pfft_d6h == "lists":
+            # Round outwards. Allow for a last-bit difference in the radius
+            # test when a translated or reflected source lands on the cut.
+            pairs = (pairs + 23) // 24 + n
+        fft = arrays + 4 * pairs + n * 768 + (128 << 20)
         extra.update(
             pfft_grid=[2 * a, 2 * b, 2 * c],
             pfft_gpu_gib=fft / 2**30,
-            pfft_host_gib=(120 * (a + 1) * (b + 1) * (c + 1) + 24 * pairs + 256 * n) / 2**30,
+            pfft_host_gib=(120 * (a + 1) * (b + 1) * (c + 1) + 12 * pairs + 256 * n) / 2**30,
         )
         fixed += fft
+    # Keep whole target rows on the GPU only after accounting for *all*
+    # long-range data. cuFFT workspace and the correction list are live
+    # while the near window is being reused on every Krylov application.
+    if pfft_d6h in ("near", "lists"):
+        if n % 24 or packed % (24 * 32):
+            raise ValueError("near rows do not form complete D6h orbits")
+        if packed // (24 * 32) > 2**31 - 1:
+            raise ValueError("compressed D6h near interactions exceed signed row indexing")
+        # A signed row-reversal map for the local coefficients, optionally
+        # 24 source permutations and one representative per FFT target.
+        orbit_bytes = 4 * n + (100 * n if pfft_d6h == "lists" else 0)
+        extra.update(d6h_near_full_gib=packed / 2**30, d6h_map_bytes=orbit_bytes)
+        fixed += orbit_bytes
+        packed //= 24
+        # A representative may occur anywhere in the target order.
+        # The compressed table must stay resident, including with a window.
+        by_target = None
+    resident, stage, windows = packed, 0, 0
+    if by_target is not None:
+        by_target *= 32
+        if int(by_target.sum()) != packed:
+            raise ArithmeticError("inconsistent GMRES row lengths")
+        resident, stage, windows = bands(by_target, int(budget * 2**30) - fixed, window_mib << 20)
     return dict(
         **extra,
         gmres_near_pairs=near,
@@ -223,6 +315,8 @@ def host_memory(resources, patches, q, check):
     common = n * (32 * columns + 512) + patches * 1536 + resources["gmres_maps_bytes"]
     # Reuse the near list memory by releasing each band after assembly.
     prepare = 160 * resources["gmres_intervals"] + n * 96
+    if "d6h_map_bytes" in resources:
+        prepare += resources["d6h_map_bytes"] + n + patches * 24 * 4
     solve = round(resources["gmres_host_near_gib"] * 2**30)
     if stream:
         # Two coded source and solution columns in FP64 plus detector geometry.

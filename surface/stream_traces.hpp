@@ -3,6 +3,7 @@
 #include "azimuth.hpp"
 #include <future>
 #include <map>
+#include <sstream>
 
 namespace prism {
 // Direct quadrature with many directions. CPU RAM is bounded by the chosen
@@ -250,7 +251,8 @@ public:
                     [&](C* dst,size_t off,size_t z) {
                         window.get(dst,static_cast<const C*>(src)+off,z);
                     });
-            }
+            },
+            azimuth && azimuth->compressed>0
         };
     }
     void unfold(const C* values,int count,int index,void* output) {
@@ -304,8 +306,12 @@ public:
                 diff+=std::norm(Z(direct[j])-Z(predicted[j]));
             }
             const double gap=std::sqrt(diff/scale);
-            if(!std::isfinite(gap) || gap>2.e-4)
-                throw std::runtime_error("interpolated current check failed; repeat without compression");
+            if(!std::isfinite(gap) || gap>2.e-4) {
+                std::ostringstream error;
+                error<<"interpolated current check failed at ray "<<ray<<" (ring "<<group-1
+                     <<", relative L2 "<<gap<<", limit 0.0002), repeat without compression";
+                throw std::runtime_error(error.str());
+            }
             max_gap=std::max(max_gap,gap);
             ++verified;
         } else unfold(active.check>=0?interpolated.ptr:bundle.ptr,number,local,output);

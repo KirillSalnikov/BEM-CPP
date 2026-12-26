@@ -16,16 +16,27 @@ import numpy as np
 from .blocks import column_cavity
 from .cases import THETA, WAVE
 from .mean_surface import gauss_mean, error
-from .prism import ROOT, available, build_if_needed, polar_batch, write_json
+from .prism import NATIVE_MAX_DEGREE, ROOT, available, build_if_needed, polar_batch, write_json
 
 
-def storage_plan(order, mmax, batch, groups, device, packing, free):
-    """Peak host arrays for native sectors, including compact CPU slice expansion."""
-    v = mmax // 3 + 1
+def band_work(order, mmax, batch, groups):
+    """Expanded coefficients and work arrays for the leading Fourier band."""
     n = 8 * ((order + 8) // 8)
     k = 8 * ((2 * order + 8) // 8)
     e = 8 * ((2 * mmax + 8) // 8)
     batch = min(batch, order + 1)
+    p = groups * (2 * mmax + 1 - 3 * (groups - 1))
+    tmp = max(2 * p * n, 8 * groups * k * n, 8 * groups * e * n)
+    response = max(8 * p * n, 8 * groups * k * n, 8 * groups * k * k)
+    return 16 * n * n * p + 4 * (batch * (n * k * e + tmp + response) + 2 * k * k * n) + (
+        8 * (batch * groups * k * 8 + 8 * k + 4 * (k + n) + 2 * n * k) + 4 * p
+    )
+
+
+def storage_plan(order, mmax, batch, groups, device, packing, free, reciprocal=False, host_cap=0):
+    """Peak host arrays for native sectors, including compact CPU slice expansion."""
+    v = mmax // 3 + 1
+    n = 8 * ((order + 8) // 8)
     block = 16 * ((order * (order + 2) + 5) // 6) ** 2
     panel = min(block, 32 << 20)
     budget = int(.90 * free) if free else None
@@ -34,37 +45,38 @@ def storage_plan(order, mmax, batch, groups, device, packing, free):
     def pairs(g):
         return g * (2 * mmax + 1 - 3 * (g - 1))
 
-    def work(g):
-        p = pairs(g)
-        tmp = max(2 * p * n, 8 * g * k * n, 8 * g * e * n)
-        response = max(8 * p * n, 8 * g * k * n, 8 * g * k * k)
-        return 4 * (batch * (n * k * e + tmp + response) + 2 * k * k * n) + (
-            8 * (batch * g * k * 8 + 8 * k + 4 * (k + n) + 2 * n * k) + 4 * p
-        )
-
     if packing in ("device", "panels"):
         host = block if packing == "device" else panel
     else:
         dense = 16 * n * n * pairs(v)
         cuda = device == "cuda"
-        host = dense + max(block, 0 if cuda else work(v))
+        host = max(dense + block, 0 if cuda else band_work(order, mmax, batch, v))
         # A nonzero upper bound also enables compact storage on a host
         # fallback. CUDA may choose a narrower slice from the live VRAM.
-        if groups or (budget is not None and host > budget) or dense > (2 << 30):
+        if host_cap or groups or (budget is not None and host > budget) or dense > (2 << 30):
             groups = groups or v
             degree = [order + 1 - max(1, m) for m in range(mmax + 1)]
-            packed = 16 * sum(
-                degree[abs(t)] * degree[abs(t - 6 * j)]
-                for j in range(v)
-                for t in range(6 * j - mmax, mmax + 1)
-            ) + 8 * (pairs(v) + 1)
+            peak = current = 0
+            for j in range(v):
+                part = 16 * sum(
+                    degree[abs(t)] * degree[abs(t - 6 * j)]
+                    for t in range(6 * j - mmax, mmax + 1)
+                    if not reciprocal or t >= 3 * j
+                )
+                if host_cap and part > host_cap:
+                    raise MemoryError("not enough memory for one Fourier character")
+                if host_cap and current + part > host_cap:
+                    current = 0
+                current += part
+                peak = max(peak, current)
+            packed = peak + 8 * (pairs(v) + 1)
             if cuda:
                 # The automatic resident path can still stage a full
                 # sector when the GPU is larger than host RAM.
-                host = max(block if packing == "auto" else 0, packed + (32 << 20))
+                host = max(block if packing == "auto" else 0, packed + panel)
             else:
                 while True:
-                    host = packed + max(panel, 16 * n * n * pairs(groups) + work(groups))
+                    host = packed + max(panel, band_work(order, mmax, batch, groups))
                     if groups == 1 or budget is None or host <= budget:
                         break
                     groups -= 1
@@ -108,7 +120,7 @@ def process(
     order = full if contract is None else contract
     if mmax is None:
         mmax = min(order, source_info.get("max_m", order))
-    if not (3 <= order <= full <= 440 and 1 <= mmax <= order):
+    if not (3 <= order <= full <= NATIVE_MAX_DEGREE and 1 <= mmax <= order):
         raise ValueError("inconsistent degree or azimuthal cutoff")
     if batch is None:
         batch = polar_batch(order, mmax)
@@ -116,7 +128,28 @@ def process(
         raise ValueError("invalid batch or thread count")
     if not (wavelength > 0 and np.isfinite(wavelength)):
         raise ValueError("expected a positive wavelength")
-    groups, host = storage_plan(order, mmax, batch, groups, device, packing, available())
+    # Omit reflected/transposed coefficients only if the BEM writer explicitly
+    # states that it projected this stored sector set onto the reciprocal part.
+    reciprocal = source_info.get("reciprocity_projection", 0) == 1
+    free = available()
+    host_cap = 0
+    try:
+        groups, host = storage_plan(order, mmax, batch, groups, device, packing, free, reciprocal)
+    except MemoryError:
+        if not free or packing not in ("auto", "host"):
+            raise
+        # Rereading the original sectors avoids a second copy on disk.
+        # CPU evaluation must leave room for the expanded contraction.
+        packing = "host"
+        input_panel = min(32 << 20, 16 * ((order * (order + 2) + 5) // 6) ** 2)
+        v = mmax // 3 + 1
+        indices = 8 * (1 + v * (2 * mmax + 1 - 3 * (v - 1)))
+        workspace = 0 if device == "cuda" else band_work(order, mmax, batch, 1)
+        host_cap = min(int((.85 if device == "cuda" else .45) * free),
+                       int(.90 * free) - max(input_panel, workspace) - indices)
+        if host_cap < 1:
+            raise
+        groups, host = storage_plan(order, mmax, batch, groups, device, packing, free, reciprocal, host_cap)
     binary = ROOT / "build" / ("post_cuda" if device == "cuda" else "post")
     build_if_needed(binary, "gauss")
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS=str(threads))
@@ -124,7 +157,9 @@ def process(
     start = time.perf_counter()
     with (out / "solver.log").open("w") as log:
         subprocess.run(
-            [binary, source, out, *map(str, (order, mmax, batch, threads, groups)), packing],
+            [binary, source, out, *map(str, (order, mmax, batch, threads, groups)), packing,
+             *(["--reciprocal"] if reciprocal else []),
+             *(["--angular-host-bytes", str(host_cap)] if host_cap else [])],
             env=env,
             check=True,
             stdout=log,
@@ -162,7 +197,9 @@ def process(
         gpu_pack=bool(raw["gpu_pack"]),
         panel_pack=bool(raw.get("panel_pack")),
         compact_angular=bool(raw.get("compact_angular")),
+        reciprocal_storage=bool(raw.get("reciprocal_storage")),
         host_coefficient_bytes=raw.get("host_coefficient_bytes"),
+        host_bands=raw.get("host_bands", 1),
         host_array_estimate_bytes=host,
         azimuth_batch=raw["azimuth_batch"],
         angular_batch=raw["angular_batch"],

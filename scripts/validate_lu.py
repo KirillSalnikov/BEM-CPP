@@ -63,6 +63,9 @@ def check(
             ),
         ]:
             folder = base / name
+            if name == "spill":
+                # Intentionally exercise host/file staging even on a large GPU.
+                options.extend(["--lu-vram-gib", "0"])
             test_groups = grouped and name in ("block", "spill")
             if test_groups:
                 options.extend(["--weight-storage", "grouped", "--pinned-transfer"])
@@ -110,14 +113,10 @@ def check(
                 raise ArithmeticError(f"CUDA {name} differs from LU")
             if name == "spill" and (not diff["spill_bytes"] or list(base.glob("prism-lu-*"))):
                 raise ArithmeticError("expected anonymous factor files")
-            if test_groups and not all(
-                diff[k]
-                for k in (
-                    "geometry_grouped",
-                    "lu_pinned_bytes",
-                    "lu_transfer_to_gpu_bytes",
-                    "lu_transfer_from_gpu_bytes",
-                )
+            if test_groups and not (
+                diff["geometry_grouped"] and diff["lu_pinned_bytes"]
+                and (diff["lu_transfer_to_gpu_bytes"] or meta["lu_cached_upper_tiles"])
+                and diff["lu_transfer_from_gpu_bytes"]
             ):
                 raise ArithmeticError("grouped weights or pinned transfers not exercised")
             for file in list(folder.glob("s?p?.bin")) + [folder / "traces.bin"]:

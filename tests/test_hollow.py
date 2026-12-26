@@ -57,6 +57,11 @@ def test_angular_storage_plan():
     with pytest.raises(MemoryError):
         storage_plan(341, 341, 4, 0, "cuda", "host", 8 * gib)
     assert storage_plan(341, 341, 4, 0, "cuda", "panels", 8 * gib)[1] == 32 << 20
+    for projected in (False, True):
+        groups, ram = storage_plan(589, 589, 1, 0, "cuda", "host", 49*gib, projected, 40*gib)
+        assert groups == 197 and 38*gib < ram < 41*gib
+        with pytest.raises(MemoryError):
+            storage_plan(589, 589, 1, 0, "cuda", "host", 49*gib, projected, 1 << 20)
 
 
 def test_cavity_physical_input_and_limits(tmp_path, capsys):
@@ -254,6 +259,17 @@ def test_saved_nodes_reuse_only_identical_physical_directions():
     data = dict(model=json.dumps(spec), ids=ids, rays=directions(ids, (12, 4))[:, :3])
     extended = dict(spec, levels=[*spec["levels"], [24, 4]])
     np.testing.assert_array_equal(saved_nodes(data, extended), grid_ids(6, 2, (24, 4)))
+    np.testing.assert_array_equal(
+        saved_nodes(data, dict(extended, lu_gemm="auto", lu_vram_gib=.5)), grid_ids(6, 2, (24, 4))
+    )
+    with pytest.raises(ValueError, match="lu_gemm"):
+        saved_nodes(data, dict(extended, lu_gemm="standard"))
+    explicit = dict(data, model=json.dumps(dict(spec, lu_gemm="3m")))
+    with pytest.raises(ValueError, match="lu_gemm"):
+        saved_nodes(explicit, extended)
+    np.testing.assert_array_equal(
+        saved_nodes(explicit, dict(extended, lu_gemm="3m")), grid_ids(6, 2, (24, 4))
+    )
     with pytest.raises(ValueError, match="incompatible"):
         saved_nodes(data, dict(extended, cavity_mu=0.7))
     with pytest.raises(ValueError, match="directions|angles"):
@@ -429,3 +445,171 @@ def test_axial_plane_waves_match_unrestricted_sector_sum(tmp_path):
     for j in ("00000", "00001"):
         with np.load(outputs[0]/j/"mueller.npz") as a, np.load(outputs[1]/j/"mueller.npz") as b:
             np.testing.assert_allclose(a["jones_um"], b["jones_um"], rtol=2e-11, atol=1e-12)
+
+
+def test_lu_vram_plan_without_gpu(tmp_path, capsys):
+    opts = ["plan", "--shape", "sciice-column", "--ka", 200, "--preset", "standard",
+            "--device", "cuda", "--cavity-mu", .8, "--block-lu", "--mixed-assembly",
+            "--pinned-transfer", "--lu-scratch", tmp_path, "--lu-cache-gib", 1]
+    plans = []
+    for extra in ([], ["--lu-vram-gib", 1.5], ["--lu-vram-gib", 0, "--lu-gemm", "standard"]):
+        cli(*opts, "--L", 320, "--mmax", 190, *extra)
+        plans.append(json.loads(capsys.readouterr().out))
+    full, limited, old = plans
+    assert full["lu_preferred_extra_bytes"] > 1.5 * 2**30
+    assert 0 < limited["lu_preferred_extra_bytes"] <= 1.5 * 2**30
+    assert old["lu_preferred_extra_bytes"] == 0
+    assert full["lu_preferred_gpu_gib"] > limited["lu_preferred_gpu_gib"] > old["lu_preferred_gpu_gib"]
+    for field in ("gpu_solver_bytes_min", "block_scratch_bytes", "coefficient_bytes", "max_rhs"):
+        assert full[field] == limited[field] == old[field]
+    for task in ("fixed", "numeric-average"):
+        args = ["--euler", 4, 6, 8] if task == "numeric-average" else []
+        cli(*opts, "--task", task, "--lu-vram-gib", .75, "--lu-gemm", "3m", *args)
+        resources = json.loads(capsys.readouterr().out)["resources"]
+        assert 0 < resources["lu_preferred_extra_bytes"] <= .75 * 2**30
+    for extra in (["--lu-vram-gib", -1], ["--lu-vram-gib", "inf"], ["--lu-vram-gib", "nan"],
+                  ["--fp64", "--lu-gemm", "3m"]):
+        with pytest.raises(SystemExit):
+            cli(*opts, *extra)
+    with pytest.raises(SystemExit):
+        cli("plan", "--ka", 10, "--device", "cuda", "--lu-vram-gib", 0)
+    assert not list(tmp_path.iterdir())
+
+
+def test_spherical_economy_frontier(tmp_path, capsys):
+    base = ["plan", "--shape", "sciice-column", "--device", "cuda", "--cavity-mu", .8,
+            "--ka", 300, "--L", 507, "--mmax", 507, "--task", "analytic-average", "--save-t",
+            "--ntheta", 181, "--lu-scratch", tmp_path, "--memory-gib", 49,
+            "--lu-cache-gib", 0, "--batch", 1, "--check", 128, "-j", 16, "--economy"]
+    cli(*base)
+    r = json.loads(capsys.readouterr().out)
+    assert r["points"] == 585960 and r["order"] == r["max_m"] == 507
+    assert r["lu_parts"] == 8 and r["lu_deferred_average"] == 1
+    assert r["estimated_peak_gib"] < 49 and 0 < r["gpu_angular_min_gib"] < 20
+    assert 0 < r["gpu_solve_gib"] <= r["lu_preferred_gpu_gib"] <= 20
+    assert r["lu_weight_scratch_bytes"] == r["near_bytes"] > 0
+    assert r["scratch_gib"] * 2**30 == r["block_scratch_bytes"] + r["lu_weight_scratch_bytes"]
+    assert r["t_disk_gib"] > 220 and r["scratch_gib"] + r["t_disk_gib"] < 470
+    cli(*base, "--ka", 303, "--L", 512, "--mmax", 512, "--gpu-arrays-gib", 12)
+    larger = json.loads(capsys.readouterr().out)
+    assert larger["lu_parts"] > 8 and larger["order"] == larger["max_m"] == 512
+    assert larger["gpu_solve_gib"] <= 12 and larger["gpu_angular_min_gib"] <= 12
+    assert larger["estimated_peak_gib"] < 49
+    cli(*base, "--ka", 350, "--L", 589, "--mmax", 589)
+    wide = json.loads(capsys.readouterr().out)
+    assert wide["lu_panel_output"] and wide["lu_host_bands"] >= 2
+    assert wide["lu_host_band_bytes"] < wide["coefficient_bytes"]
+    assert wide["order"] == wide["max_m"] == 589 and wide["points"] == 790800
+    assert wide["gpu_angular_min_gib"] < 20 and wide["estimated_peak_gib"] < 49
+    assert wide["scratch_gib"] + wide["t_disk_gib"] < 840
+    assert 580 < wide["shared_peak_gib"] < 584
+    cli(*base, "--ka", 372, "--L", 624, "--mmax", 624)
+    last = json.loads(capsys.readouterr().out)
+    assert last["order"] == last["max_m"] == 624
+    assert last["lu_parts"] == 12 and last["gpu_angular_min_gib"] < 20
+    assert last["estimated_peak_gib"] < 49
+    assert last["t_disk_gib"] + last["scratch_gib"] > 1024
+    assert 729 < last["shared_peak_gib"] < 732
+    for bad in (["--L", 625], ["--gpu-arrays-gib", 4], ["--engine", "mstm"],
+                ["--weight-storage", "resident"], ["--lu-overflow", tmp_path],
+                ["--lu-scratch-gib", 2], ["--device", "cpu"], ["--fp64"]):
+        with pytest.raises(SystemExit):
+            cli(*base, *bad)
+    assert not list(tmp_path.iterdir())
+
+
+def test_spherical_cache_reuse(tmp_path, capsys):
+    base = ["plan", "--shape", "sciice-column", "--device", "cuda", "--cavity-mu", .8,
+            "--ka", 8, "--L", 46, "--mmax", 46, "--task", "analytic-average", "--save-t",
+            "--lu-scratch", tmp_path, "--gpu-arrays-gib", .7505, "--economy", "--batch", 1]
+    for gib,prefer_lu in ((.0001, True), (.001, False)):
+        cli(*base, "--lu-cache-gib", gib)
+        p = json.loads(capsys.readouterr().out)
+        budget = int(gib * 2**30)
+        assert p["lu_parts"] == 8 and p["near_bytes"] > budget
+        assert (p["lu_lower_savings_bytes"] > 17 * budget) == prefer_lu
+        assert (p["lu_weight_cache_bytes"] == 0) == prefer_lu
+        assert (p["block_staged_bytes"] > 0) == prefer_lu
+        used = p["block_staged_bytes"] + p["lu_weight_cache_bytes"]
+        assert budget - 8 < used <= budget
+        assert p["lu_weight_cache_bytes"] + p["lu_weight_scratch_bytes"] == p["near_bytes"]
+    assert not list(tmp_path.iterdir())
+
+
+def test_spherical_economy_separates_average(tmp_path, capsys):
+    base = ["plan", "--device", "cuda", "--ka", 240, "--cavity-mu", .8,
+            "--L", 409, "--mmax", 409, "--task", "analytic-average", "--save-t",
+            "--lu-scratch", tmp_path, "--lu-cache-gib", 0, "--batch", 1, "--preset", "fine"]
+    cli(*base, "--gpu-weights", "--mixed-assembly", "--block-lu",
+        "--weight-storage", "stream", "--low-memory", "--gpu-tile", 256)
+    old = json.loads(capsys.readouterr().out)
+    cli(*base, "--economy")
+    new = json.loads(capsys.readouterr().out)
+    for key in ("points", "order", "max_m", "max_rhs", "t_payload_bytes", "coefficient_bytes",
+                "near_bytes", "largest_block", "wave_input_bytes"):
+        assert old[key] == new[key]
+    assert old["gpu_solve_gib"] > 23 and new["gpu_solve_gib"] < 12
+    assert old["estimated_peak_gib"] > 46 and new["estimated_peak_gib"] < 20
+    assert old["lu_parts"] == 4 and new["lu_parts"] == 6 and new["lu_deferred_average"]
+
+
+def test_fixed_economy_budget_and_limits(tmp_path, capsys):
+    base = ["plan", "--shape", "sciice-column", "--task", "fixed", "--device", "cuda",
+            "--ka", 400, "--cavity-mu", .8, "--incident", 60, 15, "--ntheta", 181,
+            "--lu-scratch", tmp_path, "--lu-cache-gib", 29]
+    cli(*base, "--block-lu", "--mixed-assembly", "--low-memory", "--preset", "fine")
+    large = json.loads(capsys.readouterr().out)
+    for gib in (20, 12):
+        cli(*base, "--economy", "--gpu-arrays-gib", gib)
+        small = json.loads(capsys.readouterr().out)
+        assert small["grid"] == large["grid"] and small["preset"] == "fine"
+        assert small["economy"] and small["gpu_weights"] and small["block_lu"]
+        r = small["resources"]
+        assert r["residual_sites"] == 32
+        assert r["residual_storage_bytes"] > 0
+        for key in ("points", "unknowns", "largest_block", "near_bytes", "solved_rays"):
+            assert r[key] == large["resources"][key]
+        assert 4 < r["lu_parts"] <= 64
+        assert r["gpu_min_gib"] <= gib < large["resources"]["gpu_min_gib"]
+        assert r["gpu_min_gib"] <= r["lu_preferred_gpu_gib"] <= gib
+        assert r["block_staged_bytes"] + r["weight_cache_bytes"] <= 29 * 2**30
+        assert r["weight_cache_bytes"] + r["weight_scratch_bytes"] == r["near_bytes"]
+        assert r["temporary_gib"] * 2**30 == r["weight_scratch_bytes"] + r["block_scratch_bytes"]
+    for other in (["--device", "cpu"], ["--no-gpu-weights"], ["--fp64"],
+                  ["--paired-assembly"], ["--task", "analytic-average"], ["--method", "facets"],
+                  ["--lu-overflow", tmp_path]):
+        with pytest.raises(SystemExit):
+            cli(*base, "--economy", *other)
+    assert not list(tmp_path.iterdir())
+
+
+def test_economy_uses_patch_orders_instead_of_fixed_ka_limit(tmp_path, capsys):
+    base = ["plan", "--shape", "sciice-column", "--task", "fixed", "--device", "cuda",
+            "--cavity-mu", .8, "--economy", "--lu-scratch", tmp_path, "--ntheta", 181]
+    cli(*base, "--ka", 521)
+    sample = json.loads(capsys.readouterr().out)
+    assert sample["resources"]["points"] == 1721256
+    # One more step calls for 258 horizontal nodes, beyond the 256-lane rule.
+    with pytest.raises(SystemExit):
+        cli(*base, "--ka", 522)
+    assert not list(tmp_path.iterdir())
+
+
+def test_economy_scratch_limit_controls_partition(tmp_path, capsys):
+    base = ["plan", "--shape", "sciice-column", "--task", "fixed", "--device", "cuda",
+            "--ka", 12, "--incident", 60, 15, "--cavity-mu", .8, "--ntheta", 181,
+            "--lu-scratch", tmp_path, "--gpu-arrays-gib", 1, "--lu-cache-gib", 0]
+    with pytest.raises(SystemExit):
+        cli(*base, "--lu-scratch-gib", .01)
+    for bad in (-1, "nan", "inf"):
+        with pytest.raises(SystemExit):
+            cli(*base, "--economy", "--lu-scratch-gib", bad)
+    for mib, parts, fit in [(20, 4, True), (19.1, 6, True), (19, 14, True), (0, 42, False)]:
+        cli(*base, "--economy", "--lu-scratch-gib", mib/1024)
+        r = json.loads(capsys.readouterr().out)["resources"]
+        assert r["lu_gpu_only_parts"] == 4 and r["lu_parts"] == parts
+        assert r["scratch_usable_gib"] * 2**30 == int(mib * 2**20)
+        assert r["scratch_fits"] == fit
+        assert r["temporary_gib"] <= r["lu_gpu_only_scratch_gib"]
+        assert r["gpu_min_gib"] <= r["lu_preferred_gpu_gib"] <= 1
+    assert not list(tmp_path.iterdir())

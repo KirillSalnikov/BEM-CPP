@@ -519,6 +519,7 @@ def solve(
     max_patch_edge=None,
     krylov=False,
     pfft=False,
+    pfft_d6h=None,
     mlfma=False,
     gmres_restart=96,
     gmres_limit=1536,
@@ -542,6 +543,8 @@ def solve(
             raise ValueError("MLFMA requires 0.8 <= index <= 2 and 0 <= loss <= 0.025")
     if session is not None and getattr(session, "mlfma", False) != mlfma:
         raise ValueError("MLFMA mode must agree with the session")
+    if pfft_d6h is not None and (not pfft or pfft_d6h not in ("mesh", "near", "lists")):
+        raise ValueError("--pfft-d6h requires pFFT and mesh, near or lists")
     if pfft and not krylov:
         raise ValueError("--pfft requires --krylov")
     if session is not None and getattr(session, "pfft", False) != pfft:
@@ -631,19 +634,27 @@ def solve(
     if max_patch_edge is not None and density is None:
         raise ValueError("--max-patch-edge requires --density")
     if density is not None:
-        if krylov or stream_lu or max_patch_edge is not None:
-            from .krylov import subdivide_patches
+        if pfft_d6h:
+            from .krylov import column_orbit
 
-            corners, parents = subdivide_patches(
-                corners,
-                density,
-                padding,
-                max(1.0, abs(complex(index, loss))),
-                max_edge=max_patch_edge,
-                with_parents=True,
+            corners, parents, npnt, layout, dims = column_orbit(
+                mesh, density, padding, edge, max(1.0, abs(complex(index, loss))), max_patch_edge
             )
             faces = len(corners)
-        corners, npnt, layout, dims = patch_layout(corners, density, padding, edge, split_smooth)
+        else:
+            if krylov or stream_lu or max_patch_edge is not None:
+                from .krylov import subdivide_patches
+
+                corners, parents = subdivide_patches(
+                    corners,
+                    density,
+                    padding,
+                    max(1.0, abs(complex(index, loss))),
+                    max_edge=max_patch_edge,
+                    with_parents=True,
+                )
+                faces = len(corners)
+            corners, npnt, layout, dims = patch_layout(corners, density, padding, edge, split_smooth)
         nu, nv, length = dims
         gpu_ok = (
             device == "cuda"
@@ -763,6 +774,7 @@ def solve(
                 budget=resources["gpu_array_budget_gib"],
                 window_mib=gmres_window_mib,
                 pfft=pfft,
+                pfft_d6h=pfft_d6h,
                 ml_index=index if mlfma else None,
                 ml_compact=mlfma == "compact",
             )
@@ -843,6 +855,8 @@ def solve(
         report.update(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol
         )
+        if pfft_d6h:
+            report["pfft_d6h"] = pfft_d6h
         if mlfma:
             report["mlfma_mode"] = "compact" if mlfma == "compact" else "standard"
         if gmres_window_mib is not None:
@@ -907,6 +921,7 @@ def solve(
             capacity = int(resources["gpu_array_budget_gib"] * GIB)
             (work / "krylov").write_text(
                 f"{gmres_restart} {gmres_limit} {gmres_rtol} {capacity}\n"
+                + (f"d6h-{pfft_d6h} " if pfft_d6h in ("near", "lists") else "")
                 + " ".join(map(str, parents))
                 + "\n",
                 encoding="ascii",
@@ -914,7 +929,11 @@ def solve(
             if mlfma == "compact":
                 (work / "mlfma_compact").touch()
             if gmres_window_mib is not None:
-                (work / "gmres_window").write_text(f"{gmres_window_mib}\n", encoding="ascii")
+                # The exact cuFFT work area is known only after making the
+                # plans. Use the same conservative byte count on both sides
+                # so the row cuts and host allocation match the preflight.
+                reserve = f" {round(resources['pfft_gpu_gib'] * GIB)}" if pfft else ""
+                (work / "gmres_window").write_text(f"{gmres_window_mib}{reserve}\n", encoding="ascii")
         if stream_rows:
             (work / "stream_lu").write_text(f"{stream_rows} {stream_bits or 32}\n", encoding="ascii")
         if tensor_lu:
@@ -975,6 +994,14 @@ def solve(
                 )
             if pfft and not report.get("pfft_applications"):
                 raise RuntimeError("rebuild facets_pfft for hybrid GMRES")
+            if pfft_d6h in ("near", "lists") and (
+                report.get("pfft_near_group") != 24
+                or report.get("pfft_correction_group") != (24 if pfft_d6h == "lists" else 1)
+                or report.get("gmres_storage_bytes") != round(resources["gmres_near_gib"] * GIB)
+                or report.get("gmres_near_pairs") != resources["gmres_near_pairs"]
+                or report.get("gmres_upload_bytes") != 0
+            ):
+                raise RuntimeError("pFFT D6h orbit storage differs from the plan")
             if krylov and (
                 "gmres_planar_pairs" not in report
                 or report.get("gmres_ray_stream") != resources["gmres_ray_stream"]

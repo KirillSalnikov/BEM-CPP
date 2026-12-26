@@ -84,7 +84,9 @@ ldd build/fixed_cuda
 | Увидеть размер системы и план памяти | `./bem plan --ka 80 --device cuda` |
 | Получить комплексные амплитуды | `./bem solve --ka 2 --task fixed --incident 52 35 --roll 22 -o runs/one` |
 | Решить сразу для нескольких положений | `./bem solve --ka 2 --task fixed --incident-file examples/beams.txt --keep-members -o runs/views` |
-| Усреднить по ориентациям через T | `./bem solve --ka 2 --task analytic-average -o runs/avg` |
+| Оценить крупную призму по памяти GPU, ОЗУ и SSD | `./bem plan --shape sciice-column --ka 400 --cavity-mu 0.8 --device cuda --task fixed --incident 60 15 --ntheta 181 --economy --lu-scratch runs/ssd` |
+| Усреднить по ориентациям через T-матрицу | `./bem solve --ka 2 --task analytic-average -o runs/avg` |
+| Оценить [хранение T-матрицы D6h и среднего на одном SSD](docs/hollow-column.md#полная-t-матрица-при-ограниченной-памяти) | `./bem plan --shape sciice-column --ka 200 --cavity-mu 0.8 --device cuda --task analytic-average --save-t --L 341 --mmax 341 --ntheta 181 --economy` |
 | Выполнить прямую квадратуру | `./bem solve --ka 2 --task numeric-average --euler 5 11 18 -o runs/num` |
 | Вычислить только обратное рассеяние D6h | `./bem solve --ka 80 --device cuda --task backscatter -o runs/back` |
 | Сопоставить результаты на одних углах | `./bem compare runs/num runs/avg` |
@@ -155,6 +157,8 @@ ldd build/fixed_cuda
 Для отдельной пробы `--krylov --mlfma-compact` нужна та же сборка `make build/facets_mlfma`. Программа проверяет первое произведение и сравнивает время с прямым оператором на текущей карте. Выбор сохраняется на все направления одной задачи. [Условия перехода к прямому оператору](experiments/mlfma/README.md#компактный-режим).
 
 Для экспериментов с дальними взаимодействиями доступен [гибридный CUDA GMRES с pFFT](experiments/pfft/README.md). Он требует отдельной сборки и ключа `--krylov --pfft`. Вариант `--krylov --pfft-bricks` экономит память FFT за счёт дополнительной работы. На трёх проверенных размерах пыли штатный GMRES быстрее. Для серийных расчётов пока оставьте `--krylov` без дополнительных ключей.
+
+Для сплошной или полой призмы [симметричная сетка pFFT](docs/large-particles.md#симметрия-призмы-в-pfft) позволяет хранить один набор ближних коэффициентов для 24 равнозначных участков. Ключ `--pfft-d6h near` работает с `--method facets --krylov --pfft` и с `--pfft-bricks`. Прямой решатель `--method d6h` использует собственное разбиение на системы и подходит для построения T-матрицы.
 
 **Как продолжить после остановки.** Повторите ту же команду с `--resume`. Для этого исходный запуск должен был сохранять частицы через `--keep-members` или `--resume`. Перед продолжением программа проверит параметры, углы, порядок и содержимое файлов форм, сборку и контрольные суммы записанных матриц. Завершённые частицы будут прочитаны по порядку, прерванная частица будет рассчитана заново. Полная T для продолжения не требуется. В сводке `reused_members` и `calculated_members` показывают число прочитанных и заново рассчитанных частиц. Время `wall_s` относится к последнему запуску. Для завершённого ансамбля программа сохранит прежние данные и отклонит повторный запуск в этот каталог.
 

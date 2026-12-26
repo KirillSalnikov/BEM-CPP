@@ -45,11 +45,11 @@ $(1,0,0)$ и $(0,c,-s)$ образуют с ней правую тройку. Д
 вокруг оси $z$ через $\pi/3$. Наклон влияет на фазу, проекции токов и расстояние
 до конечной грани при выборе ближней квадратуры.
 
-- [`column_width`](../surface/geometry.hpp#L199) · `surface/geometry.hpp`, строка 199
-- [`source_frame`](../surface/geometry.hpp#L164) · `surface/geometry.hpp`, строка 164
-- [`dist2`](../surface/geometry.hpp#L186) · `surface/geometry.hpp`, строка 186
+- [`column_width`](../surface/geometry.hpp#L203) · `surface/geometry.hpp`, строка 203
+- [`source_frame`](../surface/geometry.hpp#L168) · `surface/geometry.hpp`, строка 168
+- [`dist2`](../surface/geometry.hpp#L190) · `surface/geometry.hpp`, строка 190
 - [`load_mesh`](../scripts/mesh.py#L362) · `scripts/mesh.py`, строка 362
-- [`Mesh`](../surface/geometry.hpp#L204) · `surface/geometry.hpp`, строка 204
+- [`Mesh`](../surface/geometry.hpp#L208) · `surface/geometry.hpp`, строка 208
 
 ## Два тока на границе
 
@@ -76,7 +76,7 @@ $$
 
 - [`kernel`](../facets/operator.hpp#L114) · `facets/operator.hpp`, строка 114
 - [`put`](../facets/operator.hpp#L192) · `facets/operator.hpp`, строка 192
-- [`incoming`](../facets/solve.cpp#L114) · `facets/solve.cpp`, строка 114
+- [`incoming`](../facets/solve.cpp#L133) · `facets/solve.cpp`, строка 133
 
 ## Квадратура и симметрия
 
@@ -90,8 +90,8 @@ $$
 - [`fan_integral`](../facets/device.cu#L447) · `facets/device.cu`, строка 447
 - [`near_weights`](../facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
 - [`horizontal`](../facets/device.cu#L122) · `facets/device.cu`, строка 122
-- [`Near`](../surface/weights.hpp#L276) · `surface/weights.hpp`, строка 276
-- [`device_product`](../surface/product.cu#L351) · `surface/product.cu`, строка 351
+- [`Near`](../surface/weights.hpp#L282) · `surface/weights.hpp`, строка 282
+- [`device_product`](../surface/product.cu#L352) · `surface/product.cu`, строка 352
 
 У призмы $D_{6h}$ используются проекторы вращений
 $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по высоте. После перехода
@@ -101,7 +101,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 - [`assemble_sector`](../surface/assembly.hpp#L80) · `surface/assembly.hpp`, строка 80
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
-- [`compute`](../facets/solve.cpp#L350) · `facets/solve.cpp`, строка 350
+- [`compute`](../facets/solve.cpp#L369) · `facets/solve.cpp`, строка 369
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -116,8 +116,220 @@ $2048,1024,512,\ldots,1$. Учитываются пик сборки и разм
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
 - [`_device_arrays`](../scripts/facets.py#L354) · `scripts/facets.py`, строка 354
-- [`panel_solve`](../facets/solve.cpp#L223) · `facets/solve.cpp`, строка 223
-- [`contract_panel`](../surface/cuda.hpp#L432) · `surface/cuda.hpp`, строка 432
+- [`panel_solve`](../facets/solve.cpp#L242) · `facets/solve.cpp`, строка 242
+- [`contract_panel`](../surface/cuda.hpp#L429) · `surface/cuda.hpp`, строка 429
+
+## Блочное LU для призмы
+
+В режиме `--block-lu` разбиваем одну систему $A J=B$ на $p$ частей.
+Здесь $A$ — матрица граничного оператора в секторе симметрии, $B$ — набор
+падающих волн, $J$ — искомые следы поля. Для сектора с разбиением
+по зеркалу обычно $p=2$, для остальных $p=4$. Индексы $i,j,k$ нумеруют блоки
+с нуля. На прямом ходе строим скорректированный блок $V_{ij}$, диагональный
+блок $D_i$, нормированный верхний блок $X_{ij}$ и правую часть $Y_i$.
+
+$$
+\begin{aligned}
+V_{ij}&=A_{ij}-\sum_{k<\min(i,j)} V_{ik}X_{kj}, & D_i&=V_{ii},\\
+D_i X_{ij}&=V_{ij}\quad (j>i), &
+D_i Y_i&=B_i-\sum_{k<i}V_{ik}Y_k .
+\end{aligned}
+$$
+
+Факторизуем $P_iD_i=L_iU_i$ с выбором ведущего элемента внутри $D_i$.
+Матрица $P_i$ задаёт перестановку строк, $L_i$ и $U_i$ — нижний
+и верхний треугольные множители. Чтобы получить $Z$ из $D_iZ=F$,
+сначала решаем $L_iW=P_iF$, затем $U_iZ=W$. Здесь $F$ обозначает
+любую из правых частей двух последних уравнений, $W$ — временное решение.
+На обратном ходе вычисляем токи по убыванию $i$.
+
+$$
+J_i=Y_i-\sum_{j>i}X_{ij}J_j.
+$$
+
+Нижняя строка $V_{ik}$ нужна только до окончания шага $i$.
+Блоки $X_{ij}$ нужны до обратного хода. Пока есть свободное место,
+оставляем их и $Y_i$ в видеопамяти. Для широкой панели сначала применяем
+всю перестановку $P_i$. Треугольную задачу рекурсивно делим почти пополам,
+округляя позицию разреза до ближайшего кратного 256. В нижнем треугольнике
+начинаем с верхних строк, в верхнем — с нижних. После решения первой части
+обновляем вторую одним матричным произведением. На малых диагональных
+блоках выполняем прямую треугольную подстановку cuBLAS TRSM.
+
+- [`block_project`](../surface/block_lu.hpp#L29) · `surface/block_lu.hpp`, строка 29
+- [`lu_layout`](../surface/lu_plan.hpp#L62) · `surface/lu_plan.hpp`, строка 62
+- [`LuTransfer`](../surface/lu_transfer.hpp#L13) · `surface/lu_transfer.hpp`, строка 13
+- [`LuTriangular`](../surface/lu_triangular.hpp#L12) · `surface/lu_triangular.hpp`, строка 12
+- [`permute_panel`](../surface/quarters.cu#L84) · `surface/quarters.cu`, строка 84
+
+Пусть $C=C_r+\mathrm{i}C_i$ и $E=E_r+\mathrm{i}E_i$ — произвольные
+совместимые комплексные блоки. Нижние индексы $r,i$ здесь обозначают
+вещественную и мнимую части. Вариант 3M использует тождество
+
+$$
+\begin{aligned}
+R&=C_r E_r,\qquad S=C_i E_i,\qquad H=(C_r+C_i)(E_r+E_i),\\
+CE&=(R-S)+\mathrm{i}(H-R-S).
+\end{aligned}
+$$
+
+Три вещественных произведения $R,S,H$ экономят работу при больших
+размерах. В FP32 порядок округления меняется. Для проверки используйте
+невязку исходного уравнения в FP64 и сравнение с `--lu-gemm standard`.
+
+При восстановлении токов по направлениям 3M применяется к блокам
+$V_{ij}$ и $X_{ij}$. Для вычисления $Y_i$ и $J_i$ оставлены обычные
+комплексные произведения и подстановка GETRS. Один набор факторов
+действует на все направления. Ошибки округления в разных столбцах
+правых частей могут усиливаться при интерполяции. Для каждого сжатого
+кольца проверяем токи обеих поляризаций в независимом направлении.
+При относительном отклонении выше $2\cdot 10^{-4}$ расчёт
+останавливается до публикации пакета.
+
+- [`open`](../surface/stream_traces.hpp#L225) · `surface/stream_traces.hpp`, строка 225
+Проекция на выходные сферические волны сохраняет обычное комплексное
+умножение с эрмитовым сопряжением.
+
+- [`test_lu_wide_pivoted_panels`](../tests/test_gpu.py#L1097) · `tests/test_gpu.py`, строка 1097
+- [`test_device_lu_cached_and_spilled`](../tests/test_gpu.py#L953) · `tests/test_gpu.py`, строка 953
+
+### Распределение ОЗУ для полной T-матрицы
+
+Если веса квадратуры заняли бы весь кэш объёмом $C$ байт, планировщик
+сравнивает частоту чтения весов и блоков $V_{ij}$ на прямом ходе.
+Для полного набора мод восемь зеркальных систем читают веса по одному разу,
+четыре остальные читают их дважды. С учётом записи на SSD перенос весов
+стоит до $(1+8+2\cdot4)C=17C$ байт обмена.
+
+Пусть $c_{ij}$ — число байтов, которое резерв в ОЗУ позволяет сохранить
+из нижнего блока, $r_{ij}$ — оценка числа его чтений, $\mathcal S$ — набор
+четырёх больших систем. Для них код оценивает экономию
+
+$$
+B_{\mathrm{reuse}}=
+\sum_{a\in\mathcal S}\sum_{i>j}c_{ij}^{(a)}\left(1+r_{ij}^{(a)}\right).
+$$
+
+Единица соответствует записи. Первое обращение к блоку может обслужить
+буфер загрузки, следующие возникают в произведениях с $X_{kj}$ и $Y_k$.
+В расчёт экономии входит только первый проход по правым частям.
+При $B_{\mathrm{reuse}}>17C$ место занимают факторы LU. Оценка относится
+к обращениям программы к файлам. Физический обмен с диском зависит также
+от файлового кэша. Математические операции над полями остаются прежними.
+
+- [`lu_lower_savings`](../surface/lu_plan.hpp#L160) · `surface/lu_plan.hpp`, строка 160
+- [`test_spherical_lower_cache_traffic`](../tests/test_gpu.py#L996) · `tests/test_gpu.py`, строка 996
+
+### Предел памяти одной ориентации
+
+Пусть $n$ обозначает число представителей орбит поверхности. Для D6h на полной
+границе $24n$ точек и $96n$ скалярных неизвестных. Большой сектор содержит
+$8n$ строк. В режиме экономии каждую сторону зеркала делим на $u$ частей.
+В большом секторе $p=2u$ блочных строк, в зеркальном $p=u$. На одного
+представителя приходятся четыре компоненты двух касательных токов.
+Максимальная высота блока $d$ и ширина передаваемой панели $w$ равны
+
+$$
+d=4\left\lceil \frac{n}{u}\right\rceil,\qquad
+w=\min(d,2048).
+$$
+
+Задача использует три квадратных буфера и одну узкую панель. Пусть $b=8$
+байт на комплексное число FP32, $q$ — число столбцов падающего поля
+в большом секторе, $G$ — объём геометрии, окон загрузки и резерва GPU.
+Выбираем минимальное $u$ от 2 до 32, при котором оценка $B_{\mathrm{GPU}}$
+вмещается в бюджет. Верхняя оценка $B_{\mathrm{LU}}$ для временных блоков в ОЗУ
+и на SSD включает верхний треугольник, текущую нижнюю строку и правые части.
+
+$$
+\begin{aligned}
+B_{\mathrm{GPU}}&=b\,d(3d+w)+G,\\
+B_{\mathrm{LU}}&\le b\left[\left(\frac{p(p-1)}{2}+p-1\right)d^2+p\,d\,q\right].
+\end{aligned}
+$$
+
+При одной плоской волне $q=4$. Если дополнительно решаются взаимные задачи
+для $N_\theta$ углов, $q=4(1+N_\theta)$. Веса ближней квадратуры учитываются
+отдельно. Они вычисляются полосами по точкам наблюдения и сразу раскладываются
+по группам источников. Исходные номера орбит, симметрии и квадратура
+сохраняются. Дополнительный кэш занимает только свободную часть бюджета.
+
+- [`gpu_bytes`](../surface/fixed.cpp#L108) · `surface/fixed.cpp`, строка 108
+- [`slabs`](../surface/flat.hpp#L81) · `surface/flat.hpp`, строка 81
+- [`paged_weights`](../surface/direct_weights.hpp#L9) · `surface/direct_weights.hpp`, строка 9
+- [`save_band`](../surface/source_panels.hpp#L89) · `surface/source_panels.hpp`, строка 89
+- [`SpillFile`](../surface/staging.hpp#L25) · `surface/staging.hpp`, строка 25
+
+Для проверки строим по одной детерминированной комбинации для каждой из
+двух поляризаций. Для столбцов другой поляризации коэффициент равен нулю,
+для своих — одному из $1,-1,\mathrm{i},-\mathrm{i}$. Пусть $c_\alpha$ —
+вектор этих коэффициентов для поляризации $\alpha$, $R$ — выбор проверяемых
+строк, а $A_{64}$ — заново собранный на CPU граничный оператор в двойной
+точности. Сравниваем найденные токи $J$ с исходной правой частью $B$ до LU.
+
+$$
+\rho_\alpha =
+\frac{\left\|R A_{64}(J c_\alpha)-R(B c_\alpha)\right\|_2}
+     {\left\|R(B c_\alpha)\right\|_2}.
+$$
+
+Максимум по проверенным каналам характеризует решение на этой сетке.
+Изменение диаграммы при сгущении поверхности проверяется отдельным расчётом.
+
+- [`CodedCurrents`](../surface/residual.hpp#L14) · `surface/residual.hpp`, строка 14
+- [`residual_site`](../surface/residual.hpp#L11) · `surface/residual.hpp`, строка 11
+- [`test_fixed_economy_panels`](../tests/test_gpu.py#L1141) · `tests/test_gpu.py`, строка 1141
+
+### Панельная запись T-матрицы
+
+При сферическом падении $q$ равно числу удержанных входных мод конкретного
+сектора. Размер $d$ ограничивает интервал столбцов, решаемых за один проход.
+Если бюджет допускает расширение обоих переставляемых буферов, код обрабатывает
+все $q$ столбцов за один проход. На это требуется дополнительно
+$2bd\max(0,q-d)$ байт. Для сферического режима $2\le u\le16$.
+
+Пусть $B_\sigma$ — блок после проекции найденных токов на выходные волны,
+$\sigma\in\{-1,+1\}$ — чётность при отражении в вертикальном зеркале,
+$U_\sigma$ — вещественная матрица перехода из подпространства этой чётности
+в физический базис. В строке каждой $U_\sigma$ имеется не более одного
+ненулевого коэффициента. Для пары $m,-m$ его модуль равен $1/\sqrt{2}$,
+для разрешённой моды $m=0$ он равен единице. В секторах без разбиения
+по зеркалу используется одно вложение с единичными коэффициентами.
+Элемент исходной T-матрицы $A_{ij}$ и элемент после проекции взаимности
+$T_{ij}$ вычисляются по формулам
+
+$$
+A_{ij}=\sum_\sigma (U_\sigma B_\sigma U_\sigma^{\mathsf T})_{ij},
+\qquad T_{ij}=\tfrac12\bigl(A_{ij}+(-1)^{\ell_i+\ell_j} A_{ji}\bigr).
+$$
+
+Здесь $i,j$ — номера выходной и входной мод, $\ell_i,\ell_j$ — их степени.
+Верхний индекс $\mathsf T$ означает транспонирование. При отключённой
+проекции в файл записывается $A_{ij}$. Две переставленные пары извлекаются
+из одних и тех же подблоков. Для записи нужна только панель столбцов
+объёмом до 32 МиБ. Содержимое файлов сопоставляется с явным раскрытием
+подблоков в тесте с обоими знаками отражения и разными отсечениями $m$.
+
+- [`spherical_span`](../surface/lu_plan.hpp#L42) · `surface/lu_plan.hpp`, строка 42
+- [`SectorPanels`](../surface/sector_panels.hpp#L12) · `surface/sector_panels.hpp`, строка 12
+- [`check_sector_panels`](../tests/check_tiles.cpp#L444) · `tests/check_tiles.cpp`, строка 444
+
+Порядок записи влияет на расход места. Обозначим через $S_j$ сумму
+размеров файлов после записи $j$ секторов, $S_0=0$, через $D_j$ —
+временное место для LU в секторе $j$, через $W$ — объём весов,
+вынесенных на диск. При общей файловой системе достаточно оценить
+
+$$
+B_{\mathrm{SSD}}=W+\max\left(S_8,\max_{1\le j\le 8}
+\{S_{j-1}+D_j\}\right).
+$$
+
+Формула относится к последовательной записи при закрытых файлах LU
+текущего сектора. Сначала обрабатываются большие сектора. Для заголовков,
+диагностики и служебных данных файловой системы оставляют запас.
+
+- [`run`](../surface/main.cpp#L234) · `surface/main.cpp`, строка 234
+- [`run`](../scripts/prism.py#L293) · `scripts/prism.py`, строка 293
 
 ## Ускоренная факторизация для общей формы
 
@@ -215,18 +427,54 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех столбцов
 использует другой режим хранения.
 
-- [`add_codes`](../facets/solve.cpp#L281) · `facets/solve.cpp`, строка 281
+- [`add_codes`](../facets/solve.cpp#L300) · `facets/solve.cpp`, строка 300
 - [`device_radiation_ray`](../surface/radiation.cu#L210) · `surface/radiation.cu`, строка 210
-- [`host_memory`](../scripts/krylov.py#L214) · `scripts/krylov.py`, строка 214
+- [`host_memory`](../scripts/krylov.py#L306) · `scripts/krylov.py`, строка 306
 - [`subdivide_patches`](../scripts/krylov.py#L6) · `scripts/krylov.py`, строка 6
-- [`memory`](../scripts/krylov.py#L79) · `scripts/krylov.py`, строка 79
-- [`bands`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
+- [`memory`](../scripts/krylov.py#L141) · `scripts/krylov.py`, строка 141
+- [`bands`](../scripts/krylov.py#L102) · `scripts/krylov.py`, строка 102
 - [`expand_currents`](../facets/krylov.cuh#L63) · `facets/krylov.cuh`, строка 63
-- [`distant_field`](../facets/krylov.cuh#L95) · `facets/krylov.cuh`, строка 95
-- [`corrected_field`](../facets/krylov.cuh#L210) · `facets/krylov.cuh`, строка 210
-- [`krylov_solve`](../facets/krylov.cuh#L713) · `facets/krylov.cuh`, строка 713
+- [`distant_field`](../facets/krylov.cuh#L108) · `facets/krylov.cuh`, строка 108
+- [`corrected_field`](../facets/krylov.cuh#L235) · `facets/krylov.cuh`, строка 235
+- [`krylov_solve`](../facets/krylov.cuh#L780) · `facets/krylov.cuh`, строка 780
 - [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L447) · `tests/test_gpu.py`, строка 447
 - [`test_gmres_host_bands`](../tests/test_gpu.py#L610) · `tests/test_gpu.py`, строка 610
+
+### Одни ближние интегралы для 24 положений
+
+Ключ `--pfft-d6h` строит квадратуру на четверти боковой грани и половине
+треугольной грани верхнего основания или полости. Для
+$k=0,\ldots,5$ и $s_y,s_z\in\{-1,1\}$ используем матрицу действия
+$Q=R_z(k\pi/3)\operatorname{diag}(1,s_y,s_z)$.
+Здесь $R_z$ задаёт поворот вокруг оси призмы, $s_y$ и $s_z$ задают отражения,
+а $d=\det Q=s_y s_z$. У каждого из 24 образов совпадают порядок квадратуры и
+площадь. При $d=-1$ меняем местами концы основания треугольника, чтобы нормаль
+$\mathbf n'=Q\mathbf n$ осталась наружной. На каждой строке Гаусса меняется
+порядок узлов. Касательные векторы меняются по правилу
+$\mathbf a'=dQ\mathbf a$, $\mathbf b'=Q\mathbf b$.
+
+Электрический ток $\mathbf J$ преобразуется как полярный вектор, магнитный
+$\mathbf K$ как аксиальный. Для четырёх коэффициентов
+$x=(J_a,J_b,K_a,K_b)^\mathsf{T}$ в локальном базисе
+получается $S_d=\operatorname{diag}(d,1,1,d)$. Пусть $B_{ij}$ обозначает
+блок ближнего взаимодействия от источника $j$ к узлу $i$, а $Qi,Qj$ обозначают
+индексы соответствующих образов. Тогда
+$$
+B_{Qi,Qj}=S_d B_{ij}S_d,\qquad
+(Bx)_{Qi}= S_d\sum_{j\in\mathcal N(i)} B_{ij} S_d x_{Qj}.
+$$
+Множество $\mathcal N(i)$ содержит источники на близких треугольниках.
+Токи $x_{Qj}$ берутся из полного вектора решения. Это справедливо и для
+наклонной волны. Вариант `lists` хранит также только исходный список индексов
+поправок pFFT. Для $Qi$ каждый индекс заменяется на $Qj$. Направление смещения,
+вес и поле вычисляются для физических координат пары. Шаг решётки БПФ, её
+декартовы оси и число неизвестных GMRES не меняются. Точное совпадение
+преобразованных углов ограничено в том числе ошибкой переноса на решётку.
+
+- [`column_orbit`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
+- [`NearOrbit`](../facets/near_orbit.hpp#L5) · `facets/near_orbit.hpp`, строка 5
+- [`product`](../facets/near_orbit.hpp#L19) · `facets/near_orbit.hpp`, строка 19
+- [`test_pfft_d6h_equivalence`](../tests/test_gpu.py#L1234) · `tests/test_gpu.py`, строка 1234
 
 ### Дальнее поле при применении матрицы в GMRES
 
@@ -269,7 +517,7 @@ $\Vert Bv-Av\Vert_2/\Vert Av\Vert_2>10^{-4}$ сохраняем прямое п�
 - [`emit`](../experiments/mlfma/waves.cuh#L30) · `experiments/mlfma/waves.cuh`, строка 30
 - [`translate`](../experiments/mlfma/waves.cuh#L124) · `experiments/mlfma/waves.cuh`, строка 124
 - [`receive`](../experiments/mlfma/waves.cuh#L74) · `experiments/mlfma/waves.cuh`, строка 74
-- [`check_wave_field`](../facets/krylov.cuh#L516) · `facets/krylov.cuh`, строка 516
+- [`check_wave_field`](../facets/krylov.cuh#L579) · `facets/krylov.cuh`, строка 579
 
 ## От токов к наблюдаемым величинам
 
@@ -315,7 +563,7 @@ $s=1$ и $s=-1$ по модулю шести. При прямом расчёте
 осевых падений решаем один парный сектор с обеими вертикальными чётностями.
 Для набора с хотя бы одним наклонным падением сохраняются все секторы.
 
-- [`fixed`](../surface/fixed.cpp#L19) · `surface/fixed.cpp`, строка 19
+- [`fixed`](../surface/fixed.cpp#L23) · `surface/fixed.cpp`, строка 23
 - [`incident`](../scripts/project.py#L41) · `scripts/project.py`, строка 41
 - [`_dense_product`](../scripts/project.py#L107) · `scripts/project.py`, строка 107
 - [`apply_columns`](../scripts/project.py#L147) · `scripts/project.py`, строка 147
@@ -367,8 +615,8 @@ $i\exp(+i\widehat{\mathbf d}\cdot\mathbf r)$. Для каждого сектор
 фазы и проекцию. Сходимость по поверхности проверяют отдельно.
 
 - [`AxialReverse`](../surface/axial.hpp#L10) · `surface/axial.hpp`, строка 10
-- [`reciprocal_jones`](../scripts/direct.py#L41) · `scripts/direct.py`, строка 41
-- [`test_axial_reciprocity`](../tests/test_hollow.py#L77) · `tests/test_hollow.py`, строка 77
+- [`reciprocal_jones`](../scripts/direct.py#L43) · `scripts/direct.py`, строка 43
+- [`test_axial_reciprocity`](../tests/test_hollow.py#L82) · `tests/test_hollow.py`, строка 82
 
 При одновременном повороте тела, пучка и плоскости рассеяния компоненты $F$ в сопутствующих базисах сохраняются. После зеркального отражения восстанавливаем правую тройку сменой знака перпендикулярной оси. Если дополнительно увеличить все физические длины и длину волны в $s$ раз при постоянных $ka$ и $m$, то
 
@@ -400,7 +648,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L706) · `scripts/bem_cli.py`, строка 706
+- [`default_euler`](../scripts/bem_cli.py#L779) · `scripts/bem_cli.py`, строка 779
 - [`accumulate`](../facets/directions.hpp#L88) · `facets/directions.hpp`, строка 88
 
 При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
@@ -428,7 +676,7 @@ $C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
 - [`angular_integrals`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
 - [`member_seed`](../scripts/orientation.py#L7) · `scripts/orientation.py`, строка 7
 - [`paired`](../scripts/orientation.py#L188) · `scripts/orientation.py`, строка 188
-- [`ensemble_average`](../scripts/bem_cli.py#L865) · `scripts/bem_cli.py`, строка 865
+- [`ensemble_average`](../scripts/bem_cli.py#L941) · `scripts/bem_cli.py`, строка 941
 - [`test_resume_scrambled_ensemble`](../tests/test_checkpoint.py#L119) · `tests/test_checkpoint.py`, строка 119
 - [`grid`](../scripts/orientation.py#L29) · `scripts/orientation.py`, строка 29
 - [`estimate`](../scripts/orientation.py#L93) · `scripts/orientation.py`, строка 93
@@ -466,15 +714,33 @@ $k\ge 0$. В сжатой таблице для пары $(t,m)$ остаютс�
 $n\ge\max(1,|t|)$ и входные степени $\ell\ge\max(1,|m|)$ до $L$ включительно.
 Перед матричным умножением нули восстанавливаются только в текущей части таблицы.
 
-- [`fold_d6h`](../scripts/direct.py#L24) · `scripts/direct.py`, строка 24
+Для хранимой пары $(t,m)$ определим $r(j)=L+1-\max(1,|j|)$, где $j$
+принимает значения $t$ и $m$. Четыре вещественных канала FP32 требуют
+$16r(t)r(m)$ байт. После проекции взаимности при $v=(t-m)/6\ge0$
+достаточно хранить $t\ge3v$. Остальные элементы восстанавливаются
+с помощью транспонирования, отражения и фазового множителя.
+
+Если сумма этих объёмов превышает доступную память, программа группирует
+последовательные значения $v$ в полосы. Для каждой полосы все восемь
+файлов читаются заново. Полоса в ОЗУ может состоять из нескольких частей
+на GPU. Равенство индексов в интеграле по поворотам позволяет сложить
+результаты независимо от этих границ. Полная таблица на SSD не создаётся.
+
+- [`Bands`](../surface/angular.hpp#L80) · `surface/angular.hpp`, строка 80
+- [`reset_band`](../surface/angular.hpp#L161) · `surface/angular.hpp`, строка 161
+- [`read_sectors`](../surface/main.cpp#L180) · `surface/main.cpp`, строка 180
+- [`band_work`](../scripts/average_t.py#L22) · `scripts/average_t.py`, строка 22
+- [`test_spherical_economy_matches_saved_sectors`](../tests/test_gpu.py#L1022) · `tests/test_gpu.py`, строка 1022
+
+- [`fold_d6h`](../scripts/direct.py#L26) · `scripts/direct.py`, строка 26
 - [`compact_offsets`](../surface/angular.hpp#L45) · `surface/angular.hpp`, строка 45
-- [`add_columns`](../surface/angular.hpp#L154) · `surface/angular.hpp`, строка 154
+- [`add_columns`](../surface/angular.hpp#L208) · `surface/angular.hpp`, строка 208
 - [`SectorReader`](../surface/post.cpp#L23) · `surface/post.cpp`, строка 23
-- [`evaluate`](../surface/angular.cpp#L212) · `surface/angular.cpp`, строка 212
-- [`integrate`](../surface/angular.cpp#L313) · `surface/angular.cpp`, строка 313
+- [`evaluate`](../surface/angular.cpp#L213) · `surface/angular.cpp`, строка 213
+- [`integrate`](../surface/angular.cpp#L315) · `surface/angular.cpp`, строка 315
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1382) · `scripts/bem_cli.py`, строка 1382
+- [`resample`](../scripts/bem_cli.py#L1472) · `scripts/bem_cli.py`, строка 1472
 
 ## Независимое усреднение по направлениям у призмы
 
@@ -510,8 +776,8 @@ $\max_{i,j,\theta}|C_{ij}-F_{ij}|/F_{11}(\theta)$. Проверяем отдел
 - [`plane_rhs`](../surface/stream_traces.cu#L8) · `surface/stream_traces.cu`, строка 8
 - [`unfold_rhs`](../surface/stream_traces.cu#L43) · `surface/stream_traces.cu`, строка 43
 - [`ring_weights`](../scripts/direct_orientations.py#L26) · `scripts/direct_orientations.py`, строка 26
-- [`double_rolls`](../scripts/direct_orientations.py#L352) · `scripts/direct_orientations.py`, строка 352
-- [`reduce_level`](../scripts/direct_orientations.py#L557) · `scripts/direct_orientations.py`, строка 557
+- [`double_rolls`](../scripts/direct_orientations.py#L361) · `scripts/direct_orientations.py`, строка 361
+- [`reduce_level`](../scripts/direct_orientations.py#L568) · `scripts/direct_orientations.py`, строка 568
 
 ### Восстановление комплексных токов по азимуту
 
@@ -579,7 +845,7 @@ $\Vert X_{\mathrm{rec}}-X_{\mathrm{dir}}\Vert_F/\Vert X_{\mathrm{dir}}\Vert_F\le
 - [`samples`](../surface/azimuth.hpp#L26) · `surface/azimuth.hpp`, строка 26
 - [`kernel`](../surface/azimuth.hpp#L101) · `surface/azimuth.hpp`, строка 101
 - [`weights`](../surface/azimuth.hpp#L108) · `surface/azimuth.hpp`, строка 108
-- [`load`](../surface/stream_traces.hpp#L274) · `surface/stream_traces.hpp`, строка 274
+- [`load`](../surface/stream_traces.hpp#L276) · `surface/stream_traces.hpp`, строка 276
 - [`ring_intervals`](../scripts/direct_orientations.py#L48) · `scripts/direct_orientations.py`, строка 48
 
 ### Восстановление токов по полярному углу
@@ -662,7 +928,7 @@ $$
 - [`design`](../surface/polar.hpp#L19) · `surface/polar.hpp`, строка 19
 - [`error`](../surface/polar.hpp#L46) · `surface/polar.hpp`, строка 46
 - [`neighbors`](../surface/polar.hpp#L85) · `surface/polar.hpp`, строка 85
-- [`ring_window`](../surface/stream_traces.hpp#L122) · `surface/stream_traces.hpp`, строка 122
+- [`ring_window`](../surface/stream_traces.hpp#L123) · `surface/stream_traces.hpp`, строка 123
 - [`polar_sum`](../surface/stream_traces.cu#L63) · `surface/stream_traces.cu`, строка 63
 
 ### Поле на плоских гранях через БПФ
@@ -726,11 +992,39 @@ $$
 В $D_{6h}$ оцениваются две фазовые комбинации правых частей каждого блока.
 Число узлов относится к представителям орбит.
 
-- [`Residual`](../surface/residual.hpp#L73) · `surface/residual.hpp`, строка 73
-- [`residual`](../facets/solve.cpp#L304) · `facets/solve.cpp`, строка 304
-- [`incoming_device`](../facets/solve.cpp#L194) · `facets/solve.cpp`, строка 194
+В задаче с фиксированным падением поляризации проверяются раздельно.
+Пусть $A$ — матрица сектора, $P$ выбирает проверяемые строки,
+$b_j$ — исходный столбец падающего поля, $x_j$ — найденные токи,
+$j=1,\ldots,q$ нумерует столбцы одной поляризации.
+Коэффициенты $c_j$ имеют модуль один. Для вычисления относительной невязки берём
+
+$$
+B=\sum_{j=1}^q c_jP b_j,\qquad
+X=\sum_{j=1}^q c_j x_j,\qquad
+\rho=\frac{\lVert P A X-B\rVert_2}{\lVert B\rVert_2}.
+$$
+
+Если $\lVert B\rVert_2^2 < q^{-1}\sum_j\lVert P b_j\rVert_2^2$,
+знаки коэффициентов уточняются до решения. Начиная с $B_0=0$,
+для $v_j=c_jP b_j$ выбираем из $B_{j-1}+v_j$ и $B_{j-1}-v_j$
+вектор $B_j$ с большей нормой. Тогда
+
+$$
+\lVert B_j\rVert_2^2=\lVert B_{j-1}\rVert_2^2+\lVert v_j\rVert_2^2
++2\left|\operatorname{Re}\langle B_{j-1},v_j\rangle\right|.
+$$
+
+При такой замене встречные моды не могут взаимно обнулить контрольную сумму.
+Те же знаки используются при формировании $X$. Изменение касается только
+проверки. Даже при проверке всех строк сохраняется объединение столбцов
+внутри каждой поляризации.
+
+- [`CodedCurrents`](../surface/residual.hpp#L14) · `surface/residual.hpp`, строка 14
+- [`Residual`](../surface/residual.hpp#L129) · `surface/residual.hpp`, строка 129
+- [`residual`](../facets/solve.cpp#L323) · `facets/solve.cpp`, строка 323
+- [`incoming_device`](../facets/solve.cpp#L213) · `facets/solve.cpp`, строка 213
 - [`regular_columns`](../facets/device.cu#L598) · `facets/device.cu`, строка 598
 - [`iter_results`](../scripts/ensemble.py#L120) · `scripts/ensemble.py`, строка 120
-- [`per_shape_change`](../scripts/bem_cli.py#L1471) · `scripts/bem_cli.py`, строка 1471
-- [`compare`](../scripts/bem_cli.py#L1551) · `scripts/bem_cli.py`, строка 1551
+- [`per_shape_change`](../scripts/bem_cli.py#L1561) · `scripts/bem_cli.py`, строка 1561
+- [`compare`](../scripts/bem_cli.py#L1641) · `scripts/bem_cli.py`, строка 1641
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

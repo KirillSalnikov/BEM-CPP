@@ -76,7 +76,7 @@ int main(int argc,char** argv) {
         if(argc!=5 && argc!=6)throw std::invalid_argument("usage: far directory L threads count [beams]");
         const int L=std::stoi(argv[2]),threads=std::stoi(argv[3]),count=std::stoi(argv[4]);
         const int beams=argc==6?std::stoi(argv[5]):1;
-        if(L<1||L>440||threads<1||threads>1024||count<1||count>100000||beams<1||beams>16)
+        if(L<1||L>prism::native_max_degree||threads<1||threads>1024||count<1||count>100000||beams<1||beams>16)
             throw std::invalid_argument("invalid angular data size");
         prism::evaluate(argv[1],L,threads,count,beams);
     } catch (const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}

@@ -10,13 +10,48 @@
 #include <vector>
 #include <unistd.h>
 
-// Column-major blocks for the optional four-way elimination. With no
+// Column-major blocks for the optional tiled elimination. With no
 // scratch directory all blocks reside in RAM. Each optional spill file
 // is unlinked at creation, before the first byte is written. Closing its
 // last descriptor, also on process termination, releases the space.
 namespace prism {
+struct ScratchVolume {
+    std::string path;
+    size_t limit,used=0,peak=0;
+};
+
+// A single saved block can cross a disk boundary. Each portion has its
+// own anonymous file. Live weights and LU factors share the same quotas.
+struct SpillFile {
+    const size_t first,last;
+    ScratchVolume* volume;
+    int fd=-1;
+    SpillFile(const std::string& path,size_t begin,size_t end,ScratchVolume* disk)
+        : first(begin),last(end),volume(disk) {
+        std::string file=path+"/prism-lu-XXXXXX";
+        fd=::mkstemp(file.data());
+        if(fd<0) throw std::system_error(errno,std::generic_category(),"create LU scratch");
+        if(::unlink(file.c_str())<0) {
+            int err=errno;
+            ::close(fd);
+            throw std::system_error(err,std::generic_category(),"unlink LU scratch");
+        }
+        if(volume) {
+            volume->used+=last-first;
+            volume->peak=std::max(volume->peak,volume->used);
+        }
+    }
+    SpillFile(const SpillFile&)=delete;
+    SpillFile& operator=(const SpillFile&)=delete;
+    ~SpillFile() {
+        if(fd>=0) ::close(fd);
+        if(volume) volume->used-=last-first;
+    }
+};
+
 struct Staging {
     std::string scratch;
+    std::vector<ScratchVolume>* volumes=nullptr;
     size_t limit,used=0,peak=0,disk=0,disk_peak=0,written=0,read=0;
     explicit Staging(std::string path="",size_t budget=0):
         scratch(std::move(path)),limit(scratch.empty()?size_t(-1):budget) {}
@@ -28,17 +63,23 @@ template<class T> struct Saved {
     const size_t count;
     size_t cached;
     std::vector<T> host;
-    int fd=-1;
-    Saved(Staging& shared,size_t n):pool(shared),count(n),
-            cached(std::min(n,(pool.limit-pool.used)/sizeof(T))),host(cached) {
+    std::vector<std::unique_ptr<SpillFile>> files;
+    Saved(Staging& shared,size_t n,size_t reserve=0):pool(shared),count(n),
+            cached(std::min(n,(pool.limit-pool.used-std::min(reserve,pool.limit-pool.used))/sizeof(T))),
+            host(cached) {
         if(cached<count) {
-            std::string file=pool.scratch+"/prism-lu-XXXXXX";
-            fd=::mkstemp(file.data());
-            if(fd<0) throw std::system_error(errno,std::generic_category(),"create LU scratch");
-            if(::unlink(file.c_str())<0) {
-                int err=errno;
-                ::close(fd);
-                throw std::system_error(err,std::generic_category(),"unlink LU scratch");
+            const size_t bytes=(count-cached)*sizeof(T);
+            if(!pool.volumes) files.push_back(std::make_unique<SpillFile>(pool.scratch,0,bytes,nullptr));
+            else {
+                size_t start=0;
+                for(auto& volume:*pool.volumes) {
+                    if(start==bytes) break;
+                    const size_t size=std::min(bytes-start,volume.limit-volume.used);
+                    if(!size) continue;
+                    files.push_back(std::make_unique<SpillFile>(volume.path,start,start+size,&volume));
+                    start+=size;
+                }
+                if(start!=bytes) throw std::runtime_error("insufficient combined LU scratch space");
             }
         }
         pool.used+=cached*sizeof(T);
@@ -49,7 +90,6 @@ template<class T> struct Saved {
     Saved(const Saved&)=delete;
     Saved& operator=(const Saved&)=delete;
     ~Saved() {
-        if(fd>=0) ::close(fd);
         pool.disk-=(count-cached)*sizeof(T);
         pool.used-=cached*sizeof(T);
     }
@@ -70,10 +110,15 @@ template<class T> struct Saved {
                 if constexpr(store) process(buffer.data(),offset,now);
                 const size_t bytes=now*sizeof(T);
                 auto* data=reinterpret_cast<unsigned char*>(buffer.data());
+                size_t index=0;
                 for(size_t done=0;done<bytes;) {
-                    const off_t pos=off_t((j-cached)*sizeof(T)+done);
-                    const auto n=store ? ::pwrite(fd,data+done,bytes-done,pos) :
-                                         ::pread(fd,data+done,bytes-done,pos);
+                    const size_t pos=(j-cached)*sizeof(T)+done;
+                    while(files.at(index)->last<=pos) ++index;
+                    const auto& file=*files[index];
+                    const auto offset_file=off_t(pos-file.first);
+                    const auto size=std::min(bytes-done,file.last-pos);
+                    const auto n=store ? ::pwrite(file.fd,data+done,size,offset_file) :
+                                         ::pread(file.fd,data+done,size,offset_file);
                     if(n<0 && errno==EINTR) continue;
                     if(n<=0) throw std::system_error(n<0?errno:EIO,std::generic_category(),
                                                     store?"write LU scratch":"read LU scratch");

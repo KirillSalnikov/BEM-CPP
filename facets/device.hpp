@@ -21,12 +21,18 @@ void pack_rows(const C*,unsigned char*,int,int*);
 void unpack_rows(const unsigned char*,C*,int);
 struct KrylovOptions {
     bool compact_waves=false;
+    bool near_orbits=false,correction_orbits=false;
     int restart=0,limit=0;
     double tolerance=0.;
-    size_t budget=0,window=0;
+    size_t budget=0,window=0,fft_reserve=0;
     std::vector<int> parent;
 };
-struct Correction {int source;float weight;};
+// For pFFT the distance is already available in the CUDA kernel. Source j
+// adds the complement of the smooth split. ~j removes the split on a near panel.
+struct Correction {
+    int code;
+    static constexpr int radius=14;
+};
 struct KrylovStats {
     size_t ml_bytes=0,ml_direct=0;
     double ml_gap=-1.;

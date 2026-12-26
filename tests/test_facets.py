@@ -450,9 +450,10 @@ def test_gmres_band_boundaries():
         bands(row, 10, 4)
 
 
-def test_gmres_window_planning():
+@pytest.mark.parametrize("pfft", [False, True, "bricks"])
+def test_gmres_window_planning(pfft):
     body = mesh.load_mesh("sphere", 6.4, ref=0)
-    opts = dict(device="cuda", density=0.58, reach=2.7, task="fixed", krylov=True)
+    opts = dict(device="cuda", density=0.58, reach=2.7, task="fixed", krylov=True, pfft=pfft)
     full = facets.solve(body, **opts, plan=True).report["resources"]
     fixed = full["gmres_fixed_gib"]
     assert full["gmres_host_near_gib"] == full["gmres_windows"] == 0
@@ -531,9 +532,62 @@ def test_pfft_planning_preserves_native_interactions():
     assert bricks["gmres_near_pairs"] == direct["gmres_near_pairs"]
 
 
+@pytest.mark.parametrize("pfft", [True, "bricks"])
+def test_pfft_grid_index_limit(pfft):
+    from scripts.krylov import memory
+
+    # Four sites suffice to exercise the padded-grid limit. Do not allocate it.
+    corners = np.array([[[0., 0., 0.], [4000., 1000., 0.], [0., 4000., 4000.]]])
+    with pytest.raises(MemoryError, match="pFFT indexing limit"):
+        memory(corners, "4 8 0\n2 2 2\n", 8., 4.7, 96, [0], pfft=pfft)
+
+
 def test_surface_bricks():
     from scripts.krylov import surface_bricks
 
     origins = np.array([[0, 0, 0], [1, 4, 3], [1, 4, 3], [8, 8, 16]])
     cells = {tuple((p + t) // 4) for p in origins for t in np.ndindex(12, 12, 12)}
     assert surface_bricks(origins * 1.18, (20, 20, 28)) == (len(cells), 175)
+
+
+@pytest.mark.parametrize("shape,aspect,mu", [
+    ("prism", 10/7, 0.), ("sciice-column", 1.6495721976846454, .8), ("prism", .32, .55)
+])
+def test_pfft_d6h_plan(shape, aspect, mu):
+    from scripts.krylov import column_orbit
+
+    body = mesh.load_mesh(shape, 8.5, aspect=aspect, cavity_mu=mu)
+    face, parents, n, layout, dims = column_orbit(body, .91, 1., 6., 1.3116, 9.)
+    assert n % 24 == 0 and len(face) % 24 == 0
+    assert len(set(parents)) == (18 if mu else 8)
+    assert np.all(parents[:-1] <= parents[1:])
+    assert len(layout.splitlines()) == len(face) + 1 and int(layout.split()[0]) == n
+    assert dims[0] <= 32 and dims[1] <= 128
+    normal = np.cross(face[:, 1]-face[:, 0], face[:, 2]-face[:, 0])
+    assert np.linalg.norm(normal, axis=1).sum() / 2 == pytest.approx(body.report["area_k2"])
+    assert np.sum(face[:, 0] * normal) / 6 == pytest.approx(4 * np.pi * 8.5**3 / 3)
+    opts = dict(device="cuda", density=.91, edge=6., max_patch_edge=9., task="fixed",
+                krylov=True, pfft=True, plan=True, gmres_window_mib=1, gpu_arrays_gib=3.)
+    plans = [facets.solve(body, pfft_d6h=mode, **opts).report for mode in ("mesh","near","lists")]
+    assert all(r["points"] == n for r in plans)
+    raw, near, lists = [r["resources"] for r in plans]
+    for r in (near, lists):
+        assert r["gmres_near_pairs"] == raw["gmres_near_pairs"]
+        assert r["gmres_near_gib"] * 24 == raw["gmres_near_gib"]
+        assert r["gmres_host_near_gib"] == 0 and r["gmres_windows"] == 0
+        assert r["pfft_grid"] == raw["pfft_grid"]
+    assert near["d6h_map_bytes"] == 4*n
+    assert lists["d6h_map_bytes"] == 104*n
+    assert lists["pfft_gpu_gib"] < near["pfft_gpu_gib"]
+
+
+def test_pfft_d6h_rejects_incompatible_inputs():
+    opts = dict(device="cuda", density=.91, task="fixed", krylov=True, plan=True)
+    column = mesh.load_mesh("prism", 6.)
+    with pytest.raises(ValueError, match="pfft-d6h"):
+        facets.solve(column, pfft_d6h="near", **opts)
+    with pytest.raises(ValueError, match="pfft-d6h"):
+        facets.solve(column, pfft_d6h="invalid", pfft=True, **opts)
+    for obj in [mesh.load_mesh("prism", 6., ref=1), mesh.load_mesh("sphere", 6.)]:
+        with pytest.raises(ValueError, match="pfft-d6h"):
+            facets.solve(obj, pfft_d6h="near", pfft=True, **opts)

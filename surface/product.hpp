@@ -13,5 +13,5 @@ struct ProductInfo {
 // buffer at the offsets of the corresponding PackedGeometry. Otherwise
 // return individual weights in the standard host representation.
 ProductInfo device_product(Near&,double reach,int margin,bool reduced,cublasHandle_t,
-                           void* destination=nullptr);
+                           void* destination=nullptr,int first=0,int last=-1);
 } // namespace prism

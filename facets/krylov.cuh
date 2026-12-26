@@ -89,11 +89,24 @@ __global__ void expand_currents(Layout g,const F* y) {
     }
 }
 
+// Same I_x(8,8) as the FFT spectrum. Reflect first to avoid subtracting
+// a nearly unit value in the tail. The coefficients are binom(7+k,k).
+__device__ __forceinline__ float split_correction(float r,bool near) {
+    const float x=fminf(r*(1.f/Correction::radius),1.f);
+    const float a=fminf(x,1.f-x),t=1.f-a;
+    float p=fmaf(3432.f,t,1716.f);
+    p=fmaf(p,t,792.f); p=fmaf(p,t,330.f); p=fmaf(p,t,120.f);
+    p=fmaf(p,t,36.f);  p=fmaf(p,t,8.f);   p=fmaf(p,t,1.f);
+    const float a2=a*a,a4=a2*a2,tail=(a4*a4)*p;
+    const float w=(near==(x<=.5f))?tail:1.f-tail;
+    return near?-w:w;
+}
+
 // One warp per target. Each thread carries its own position in the short
 // sorted list of corrected source intervals. There is no dense mask.
-template<bool split,bool correction=false,bool local=false>
+template<bool split,bool correction=false,bool local=false,class Offset=int,bool orbit=false>
 __global__ void distant_field(Layout g,F* result,int first=0,
-                              const int* offsets=nullptr,const Correction* pairs=nullptr,
+                              const Offset* offsets=nullptr,const Correction* pairs=nullptr,
                               const int* ids=nullptr,const int* owner=nullptr,const int* order=nullptr) {
     const int target=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(target>=g.nodes)return;
@@ -107,15 +120,25 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     // Each lane adds at most 256 source fields before starting a new
     // partial sum. This limits cancellation on very large surfaces.
     constexpr int stride=8192;
-    const int box=local?owner[i]:i;
-    const int begin=(correction||local)?offsets[box]:0;
-    const int count=(correction||local)?offsets[box+1]-begin:g.nodes;
+    // With D6h lists, one row is shared. Only source indices change.
+    // Use the physical coordinates and currents at the mapped indices.
+    const int image=orbit?owner[i]:0;
+    const int box=orbit?image%g.nodes:(local?owner[i]:i);
+    const Offset begin=(correction||local)?offsets[box]:0;
+    // The global pFFT pair index is wide. A single row still fits in int.
+    const int count=(correction||local)?int(offsets[box+1]-begin):g.nodes;
     for(int base=0;base<count;base+=stride) {
         const int stop=min(count,base+stride);
         Currents part{};
         for(int idx=base+lane;idx<stop;idx+=32) {
             int j=idx;
-            if constexpr(correction)j=pairs[begin+idx].source;
+            bool corrected_panel=false;
+            if constexpr(correction) {
+                const int code=pairs[begin+idx].code;
+                corrected_panel=code<0;
+                j=corrected_panel?~code:code;
+                if constexpr(orbit)j=ids[(image-box)+j];
+            }
             else {
                 if constexpr(local)j=ids[begin+idx];
                 while(j>=next.end) {
@@ -155,7 +178,7 @@ __global__ void distant_field(Layout g,F* result,int first=0,
                 r=float(phase_r);r2=float(z2);w=src.area*ri*ri*ri;
                 u=phase(phase_r);v=phase(phase_r*mat.real);
             }
-            if constexpr(correction)w*=pairs[begin+idx].weight;
+            if constexpr(correction)w*=split_correction(r,corrected_panel);
             if(mat.m.y!=0.f)v=v*__expf(-r*mat.m.y);
             const auto c0=F{-1.f,r}*u,cm=F{-1.f-r*mat.m.y,r*mat.m.x}*v;
             const F c=(c0-cm)*w,cc=(c0-mat.eps*cm)*w;
@@ -207,10 +230,14 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     }
 }
 
-__global__ void corrected_field(Layout g,const F* in,F* out,int first,int end) {
+#include "near_orbit.hpp"
+template<bool reuse=false>
+__global__ void corrected_field(Layout g,const F* in,F* out,int first,int end,const unsigned* rev=nullptr) {
     const int i=first+blockDim.y*blockIdx.x+threadIdx.y,lane=threadIdx.x;
     if(i>=end)return;
     const auto t=g.sites[i];
+    const bool reflected=reuse && (rev[i]&NearOrbit::flip);
+    const float sign=reflected?-1.f:1.f;
     F val[2][4]{};
     for(int p=t.start;p<t.end;++p) {
         const auto s=g.intervals[p];
@@ -226,9 +253,15 @@ __global__ void corrected_field(Layout g,const F* in,F* out,int first,int end) {
                     const F c=self?F{}:row[o],cc=self?F{}:row[4+o],a=row[(self?0:8)+o].times_i();
                     #pragma unroll
                     for(int h=0;h<2;++h) {
-                        const F* input=in+4*(j+h*g.nodes);
-                        val[h][u]=val[h][u]-c*input[v]-a*input[v+2];
-                        val[h][u+2]=val[h][u+2]-cc*input[v+2]+a*input[v];
+                        // Pull the four current components into the representative
+                        // basis. J is polar, K axial. Their local parities are
+                        // (det Q,1) and (1,det Q), respectively.
+                        const int l=reflected?int(rev[j]&~NearOrbit::flip):j;
+                        const F* input=in+4*(l+h*g.nodes);
+                        const F electric=reuse && !v ? input[v]*sign : input[v];
+                        const F magnetic=reuse && v ? input[v+2]*sign : input[v+2];
+                        val[h][u]=val[h][u]-c*electric-a*magnetic;
+                        val[h][u+2]=val[h][u+2]-cc*magnetic+a*electric;
                     }
                 }
             }
@@ -241,7 +274,7 @@ __global__ void corrected_field(Layout g,const F* in,F* out,int first,int end) {
         for(int u=0;u<4;++u) {
             const F total=sum(val[h][u]);
             if(!lane) {
-                const auto f=out[addr+u]+total;
+                const auto f=out[addr+u]+(reuse && (u==0||u==3)?total*sign:total);
                 out[addr+u]=in[addr+u]+(u>=2?g.mat.scale*f:f);
             }
         }
@@ -285,13 +318,15 @@ struct Operator {
 #endif
 #ifdef PRISM_PFFT
     std::unique_ptr<DeviceFFT> fft;
-    DeviceBuffer<int> offsets_fft;
+    DeviceBuffer<NativeGrid::Offset> offsets_fft;
     DeviceBuffer<Correction> corrections;
 #endif
     Layout view{};
     DeviceBuffer<PointData> sites;
     DeviceBuffer<Plane> planes;
     DeviceBuffer<Range> intervals;
+    DeviceBuffer<unsigned> rev;
+    DeviceBuffer<int> target_row,source_image;
     DeviceBuffer<float4> source;
     bool fast=false;
     DeviceBuffer<float2> saved;
@@ -367,8 +402,18 @@ struct Operator {
         }
         if(nranges>2147483647ULL)
             throw std::runtime_error("too many near intervals for GMRES");
+        NearOrbit orbit;
+        const bool shared=opts.near_orbits;
+        if(shared) {
+            const size_t uncompressed=used;
+            used=orbit.build(g,opts.parent,near,uncompressed,opts.correction_orbits);
+            std::cerr<<"D6h near "<<uncompressed*unit<<" -> "<<used*unit<<" + "
+                <<orbit.reverse.size()*sizeof(unsigned)<<" bytes for maps"<<std::endl;
+        }
         stats.storage=used*unit;
-        const size_t metadata=size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range);
+        const size_t metadata=size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range)
+                             +orbit.reverse.size()*sizeof(unsigned)
+                             +(orbit.target_row.size()+orbit.source_image.size())*sizeof(int);
         const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+size_t(np)*8*sizeof(float4);
         const size_t scratch=std::max(arnoldi,(size_t(256)<<20)+maps);
         size_t available,total;
@@ -386,13 +431,20 @@ struct Operator {
         std::cerr<<"MLFMA "<<stats.ml_levels<<" levels, "<<stats.ml_bytes
                  <<" bytes, "<<tree.direct<<" local pairs\n";
 #endif
+        // The pFFT grid is allocated after near assembly. Leave its planned
+        // space free now. Count the measured allocation only once in peak.
         const size_t fixed=metadata+scratch+stats.ml_bytes;
+        if(opts.fft_reserve>=opts.budget)throw std::runtime_error("insufficient memory for pFFT");
+        const size_t near_budget=opts.budget-opts.fft_reserve;
         size_t limit=used;
-        if(opts.window && fixed+stats.storage>opts.budget) {
-            limit=opts.budget>fixed+opts.window?(opts.budget-fixed-opts.window)/unit:0;
+        if(opts.window && fixed+stats.storage>near_budget) {
+            limit=near_budget>fixed+opts.window?(near_budget-fixed-opts.window)/unit:0;
         }
         int first=0;
-        while(first<np && resident+lengths[first]<=limit)resident+=lengths[first++];
+        if(shared) {
+            if(used>limit)throw std::runtime_error("D6h near corrections must fit GPU budget");
+            first=np;resident=used;
+        } else while(first<np && resident+lengths[first]<=limit)resident+=lengths[first++];
         if(resident)bands.push_back({0,first,0,resident});
         size_t offset=resident;
         while(first<np) {
@@ -410,7 +462,7 @@ struct Operator {
         const size_t need=tables+scratch;
         std::cerr<<"packed "<<stats.near<<" corrected pairs, "<<stats.storage<<" bytes, "
                  <<stats.host<<" on host, "<<need<<" total required on GPU\n";
-        if(need>opts.budget || need+(128ULL<<20)>available)
+        if(need>near_budget || need+opts.fft_reserve+(128ULL<<20)>available)
             throw std::runtime_error("insufficient GPU memory for near interactions and GMRES basis");
         std::vector<Range> offsets;
         std::vector<PointData> coordinates;
@@ -426,10 +478,10 @@ struct Operator {
                 for(auto& k:near[i]) {
                     const auto& s=g.triangles[k.patch];
                     const bool flat=parent[i]==opts.parent[k.patch];
-                    k.slot=flat?-1-int(slot):int(slot);
+                    if(!shared)k.slot=flat?-1-int(slot):int(slot);
                     diagonal|=k.self;
                     offsets.push_back({s.first,s.first+s.count,k.slot});
-                    slot+=(flat?1:3)*s.count;
+                    if(!shared||orbit.owner[i])slot+=(flat?1:3)*s.count;
                 }
                 if(!diagonal)throw std::runtime_error("missing self interaction");
                 coordinates.push_back({p.r.x,p.r.y,p.r.z,float(p.area/(4*pi)),start,int(offsets.size())});
@@ -438,6 +490,7 @@ struct Operator {
             }
             if(slot!=band.items)throw std::logic_error("inconsistent GMRES near band");
         }
+        if(shared)rev.put(orbit.reverse.data(),orbit.reverse.size());
         mapped::upload(sites,coordinates);mapped::upload(planes,frames);mapped::upload(intervals,offsets);
         std::vector<Range>().swap(offsets);
         std::vector<Plane>().swap(frames);
@@ -455,9 +508,11 @@ struct Operator {
                 jobs.clear();
             };
             for(int i=band.first;i<band.end;++i) {
-                for(const auto& job:near[i]) {
-                    jobs.push_back(job);
-                    if(jobs.size()>=2048)flush();
+                if(!shared || orbit.owner[i]) {
+                    for(const auto& job:near[i]) {
+                        jobs.push_back(job);
+                        if(jobs.size()>=2048)flush();
+                    }
                 }
                 std::vector<mapped::JobPair>().swap(near[i]);
             }
@@ -467,12 +522,20 @@ struct Operator {
         stats.peak=tables+std::max(info.temporary_bytes,arnoldi);
         if(stats.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget");
 #ifdef PRISM_PFFT
-        NativeGrid grid(g,std::min<size_t>(opts.budget,available-(128ULL<<20))-stats.peak);
+        const size_t fft_cap=std::min<size_t>(opts.budget,available-(128ULL<<20));
+        if(stats.peak>=fft_cap)throw std::runtime_error("insufficient GPU memory for pFFT");
+        if(opts.correction_orbits) {
+            target_row.put(orbit.target_row.data(),orbit.target_row.size());
+            source_image.put(orbit.source_image.data(),orbit.source_image.size());
+            std::vector<int>().swap(orbit.source_image);
+        }
+        NativeGrid grid(g,fft_cap-stats.peak,opts.correction_orbits?orbit.owner.data():nullptr);
+        if(opts.correction_orbits)std::cerr<<"D6h pFFT stored "<<grid.pairs.size()<<" corrections"<<std::endl;
         fft=std::move(grid.fft);
         offsets_fft.put(grid.offsets.data(),grid.offsets.size());
         if(!grid.pairs.empty())corrections.put(grid.pairs.data(),grid.pairs.size());
         stats.fft_pairs=grid.pairs.size();
-        stats.fft_bytes=fft->bytes()+grid.pairs.size()*sizeof(Correction)+grid.offsets.size()*sizeof(int);
+        stats.fft_bytes=fft->bytes()+grid.pairs.size()*sizeof(Correction)+grid.offsets.size()*sizeof(NativeGrid::Offset);
         stats.peak+=stats.fft_bytes;
         tables+=stats.fft_bytes;
 #endif
@@ -579,7 +642,10 @@ struct Operator {
             fft->convolve();
             unpack_fft<<<(n+127)/128,128>>>(view,fields,b);
             const dim3 threads(32,4);
-            if(fast)distant_field<true,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
+            if(target_row.ptr) {
+                if(fast)distant_field<true,true,false,NativeGrid::Offset,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr,source_image.ptr,target_row.ptr);
+                else distant_field<false,true,false,NativeGrid::Offset,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr,source_image.ptr,target_row.ptr);
+            } else if(fast)distant_field<true,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
             else distant_field<false,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
             ++stats.fft_applications;
         } else
@@ -600,7 +666,8 @@ struct Operator {
                 local.saved=reinterpret_cast<F*>(dst);
             }
             const int blocks=(band.end-band.first+3)/4;
-            corrected_field<<<blocks,dim3(32,4)>>>(local,a,b,band.first,band.end);
+            if(rev.ptr)corrected_field<true><<<blocks,dim3(32,4)>>>(local,a,b,band.first,band.end,rev.ptr);
+            else corrected_field<false><<<blocks,dim3(32,4)>>>(local,a,b,band.first,band.end);
         }
         checked(cudaGetLastError(),"matrix-free surface operator");
         checked(cudaDeviceSynchronize(),"matrix-free evaluation");

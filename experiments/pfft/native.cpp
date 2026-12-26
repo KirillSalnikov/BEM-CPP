@@ -14,7 +14,7 @@ using Tensor=std::array<F,12>;
 
 // Same integrated plane-wave least squares as trial.stencil.
 constexpr int width=12;
-constexpr double step=1.18,cutoff=14.,band=2.26;
+constexpr double step=1.18,cutoff=Correction::radius,band=2.26;
 double sinc(double x){return x==0 ? 1. : std::sin(x*band)/(x*band);}
 struct Stencil {
     double L[width][width]{};
@@ -47,7 +47,7 @@ int smooth(int n){
     }
 }
 }
-NativeGrid::NativeGrid(const Products& g,size_t budget) {
+NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* active) {
     const int n=g.points.size();
     auto xyz=[](V r){return std::array<double,3>{r.x,r.y,r.z};};
     auto low=xyz(g.points.front().r);
@@ -85,6 +85,7 @@ NativeGrid::NativeGrid(const Products& g,size_t budget) {
     std::vector<std::vector<Correction>> rows(n);
 #pragma omp parallel for schedule(dynamic,32)
     for(int i=0;i<n;i++){
+        if(active && !active[i])continue;
         const V r=g.points[i].r;
         for(const auto& s:g.triangles){
             if(length(r-s.a)>s.longest+std::max(g.reach,cutoff))continue;
@@ -97,19 +98,19 @@ NativeGrid::NativeGrid(const Products& g,size_t budget) {
                 double d=length(r-g.points[j].r);
                 if(!near && d>=cutoff)continue;
                 double f=(near?0.:1.)-split(d,cutoff);
-                if(f!=0)rows[i].push_back({j,float(f)});
+                if(f!=0)rows[i].push_back({near ? ~j : j});
             }
         }
     }
     size_t count=0;
     for(const auto& row:rows)count+=row.size();
-    size_t extra=count*sizeof(Correction)+(n+1)*sizeof(int);
-    if(count>INT_MAX||bytes+extra>budget)throw std::runtime_error("GMRES arrays exceed budget for pFFT corrections");
+    const size_t extra=count*sizeof(Correction)+(n+1)*sizeof(Offset);
+    if(extra>budget-bytes)throw std::runtime_error("GMRES arrays exceed budget for pFFT corrections");
     pairs.reserve(count);
     offsets.reserve(n+1);offsets.push_back(0);
     for(auto& row:rows){
         pairs.insert(pairs.end(),row.begin(),row.end());
-        offsets.push_back(int(pairs.size()));
+        offsets.push_back(pairs.size());
         std::vector<Correction>().swap(row);
     }
     std::vector<Tensor> kernel;

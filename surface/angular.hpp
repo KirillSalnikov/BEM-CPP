@@ -1,6 +1,7 @@
 #pragma once
 #include "waves.hpp"
 #include <fstream>
+#include <functional>
 #include <limits>
 
 // Analytic Fourier reduction of the two azimuths of SO(3), with exact
@@ -20,10 +21,9 @@ struct Layout {
     Layout(int order,int maximum,int count):
         L(order),M(maximum),N(padded(L+1)),K(padded(2*L+1)),E(padded(2*M+1)),
         V(M/3+1),P(V*(2*M+1-3*(V-1))),batch(std::min(count,L+1)) {
-        if(L<1 || L>440 || M<1 || M>L || batch<=0 || batch>64)
+        if(L<1 || L>native_max_degree || M<1 || M>L || batch<=0 || batch>64)
             throw std::invalid_argument("invalid angular quadrature layout");
-        if(std::max({size_t(batch)*N*K*E,size_t(batch)*K*K*8*V,
-                     size_t(K)*N*2*K})>std::numeric_limits<int>::max())
+        if(std::max(size_t(batch)*N*K*E,size_t(K)*N*2*K)>std::numeric_limits<int>::max())
             throw std::invalid_argument("decrease the angular batch size");
     }
     // A nonnegative Fourier character v represents t-m=6v. The m≤t
@@ -42,11 +42,14 @@ struct Layout {
     size_t coefficients() const {return size_t(P)*4*N*N;}
     // Omit all impossible l<|m| and n<|t| rows and columns. Use the
     // original rectangular layout only immediately before the GEMMs.
-    size_t compact_offsets(std::vector<size_t>* dst=nullptr,bool reciprocal=false) const {
+    size_t compact_offsets(std::vector<size_t>* dst=nullptr,bool reciprocal=false,
+                           int first=0,int last=-1) const {
         if(v0!=0 || base!=0) throw std::invalid_argument("offsets require a whole angular table");
+        if(last<0) last=V;
+        if(first<0 || last>V || first>=last) throw std::invalid_argument("invalid angular host band");
         size_t count=0;
-        if(dst) dst->resize(P+1);
-        for(int v=0;v<V;++v) for(int t=6*v-M;t<=M;++t) {
+        if(dst) dst->assign(P+1,size_t(-1));
+        for(int v=first;v<last;++v) for(int t=6*v-M;t<=M;++t) {
             if(reciprocal && t<3*v) {
                 if(dst) (*dst)[pair(v,t)]=size_t(-1);
                 continue;
@@ -59,11 +62,42 @@ struct Layout {
     }
     size_t rotation() const {return size_t(batch)*N*K*E;}
     size_t observation() const {return size_t(K)*2*K*N;}
-    size_t scratch1() const {return size_t(batch)*std::max({2*P*N,8*V*K*N,8*V*E*N});}
-    size_t scratch2() const {return size_t(batch)*std::max({8*P*N,8*V*K*N,8*V*K*K});}
+    size_t scratch1() const {return size_t(batch)*std::max({2UL*P*N,8UL*V*K*N,8UL*V*E*N});}
+    size_t scratch2() const {return size_t(batch)*std::max({8UL*P*N,8UL*V*K*N,8UL*V*K*K});}
+    bool kernel_indices_fit() const {
+        return std::max({rotation(),observation(),scratch1(),scratch2()})<=
+               size_t(std::numeric_limits<int>::max()) && 8*batch*V<=65535;
+    }
     size_t bytes() const {
         return 4*(coefficients()+rotation()+observation()+scratch1()+scratch2())
                 +8*(size_t(batch)*V*K*8+8*K+4*(K+N)+2*N*K)+4*P;
+    }
+};
+
+// Different Fourier characters do not interfere after the two azimuthal
+// integrals. Keep one contiguous band in RAM, even if a single complete
+// compact table would be too large. A device slice lies within a host band.
+struct Bands {
+    std::vector<int> ends;
+    size_t words=0;
+    Bands(const Layout& d,bool reciprocal,size_t cap) {
+        if(!cap) {
+            words=d.compact_offsets(nullptr,reciprocal);
+            ends.push_back(d.V);
+            return;
+        }
+        size_t used=0;
+        for(int v=0;v<d.V;++v) {
+            const auto part=d.compact_offsets(nullptr,reciprocal,v,v+1);
+            if(part>cap/sizeof(float)) throw std::invalid_argument("RAM limit below one Fourier character");
+            if(part+used>cap/sizeof(float)) {
+                ends.push_back(v);
+                used=0;
+            }
+            used+=part;
+            words=std::max(words,used);
+        }
+        ends.push_back(d.V);
     }
 };
 
@@ -108,10 +142,29 @@ struct Coefficients {
     std::vector<float> entries;
     float* device=nullptr;     // optional device allocation owned by the caller
     int mask=0;
+    std::vector<int> band_ends;
+    bool reciprocal=false;
     explicit Coefficients(int order,int m,int batch,float* gpu=nullptr,bool compact=false,
-                          bool reciprocal=false):
-        layout(order,m,batch),entries(gpu?0:compact?layout.compact_offsets(&offsets,reciprocal):layout.coefficients()),
-        device(gpu) {}
+                          bool projected=false,size_t cap=0):
+        layout(order,m,batch),device(gpu),reciprocal(projected) {
+        if(cap && (gpu || !compact)) throw std::invalid_argument("host bands need compact coefficients");
+        band_ends.push_back(layout.V);
+        if(!gpu && compact && cap) {
+            Bands bands(layout,projected,cap);
+            band_ends=std::move(bands.ends);
+            entries.resize(bands.words);
+            layout.compact_offsets(&offsets,projected,0,band_ends.front());
+        } else if(!gpu) {
+            entries.resize(compact?layout.compact_offsets(&offsets,projected):layout.coefficients());
+        }
+    }
+    void reset_band(size_t i) {
+        if(!i || i>=band_ends.size()) throw std::invalid_argument("invalid angular band");
+        const auto n=layout.compact_offsets(&offsets,reciprocal,band_ends[i-1],band_ends[i]);
+        if(n>entries.size())throw std::logic_error("compact angular host buffer too short");
+        std::fill_n(entries.data(),n,0.f);
+        mask=0;
+    }
     const size_t* indices() const {return offsets.empty()?nullptr:offsets.data();}
     // The pair is numbered globally even while we integrate one slice.
     void unpack(int pair,int out_m,int in_m,float* dest) const {
@@ -124,6 +177,7 @@ struct Coefficients {
             // gives T(l,-m;n,-t)=T(n,t;l,m). The degree phase changes by
             // (-1)^(l+n), cancelled in the last two channels by output parity.
             const int v=(out_m-in_m)/6,other=d.pair(v,-in_m);
+            if(offsets[other]==size_t(-1))throw std::logic_error("angular pair outside host band");
             const int ld=d.L+1-l0;
             const float* src=entries.data()+offsets[other];
             for(int n=n0;n<=d.L;++n) for(int c=0;c<4;++c) {
@@ -255,6 +309,8 @@ struct RotationConstants {
 struct Integration {
     int width=0,passes=0;
     size_t peak=0; // arrays on the processor performing the contraction
+    double refill_s=0.;
 };
-Integration integrate(Coefficients& coefficients,const std::string& path,int groups=0);
+Integration integrate(Coefficients& coefficients,const std::string& path,int groups=0,
+                      size_t gpu_limit=0,const std::function<void(Coefficients&)>& refill={});
 } // namespace prism::angular

@@ -2,6 +2,8 @@
 
 import json
 import math
+import os
+import shutil
 from pathlib import Path
 import tempfile
 import subprocess
@@ -51,6 +53,28 @@ def reciprocal_jones(forward, reverse):
     return 0.5 * (forward + dual), float(gap)
 
 
+def _scratch_volumes(scratch, overflow, scratch_gib):
+    """Quota shared by LU and near-field weights, in the requested disk order."""
+    volumes = []
+    seen = set()
+    remaining = None if scratch_gib is None else int(scratch_gib * facets.GIB)
+    for path in [Path(scratch), *(Path(p) for p in (overflow or ()))]:
+        if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
+            raise ValueError(f"unavailable scratch directory {path}")
+        filesystem = path.stat().st_dev
+        if filesystem in seen:
+            raise ValueError("--lu-overflow requires distinct filesystems")
+        seen.add(filesystem)
+        free = shutil.disk_usage(path).free
+        reserve = max(256 << 20, free // 20 if overflow else 0)
+        limit = max(0, free - reserve)
+        if remaining is not None:
+            limit = min(limit, remaining)
+            remaining -= limit
+        volumes.append(dict(path=str(path.resolve()), free_bytes=free, budget_bytes=limit))
+    return volumes
+
+
 def column(
     ka,
     *,
@@ -76,6 +100,12 @@ def column(
     mixed_assembly=False,
     pinned_transfer=False,
     lu_cache_gib=None,
+    lu_vram_gib=None,
+    lu_gemm=None,
+    economy_gpu_gib=None,
+    overflow=None,
+    scratch_gib=None,
+    checks=None,
     gpu_weights=False,
     fold=True,
     low_memory=False,
@@ -93,6 +123,22 @@ def column(
     panel_fft = panel_fft or fast_panel or spectral_azimuth
     if panel_fft and (device != "cuda" or bits != 32 or euler is None):
         raise ValueError("--panel-fft requires a CUDA FP32 numeric average")
+    lu = prism.lu_options(block_lu, bits, lu_vram_gib, lu_gemm)
+    if (overflow or scratch_gib is not None) and economy_gpu_gib is None:
+        raise ValueError("additional scratch volumes and disk limits need economy mode")
+    if scratch_gib is not None and not 0 <= scratch_gib < 2**34:
+        raise ValueError("--lu-scratch-gib requires a nonnegative disk limit")
+    if checks is None:
+        checks = 32 if economy_gpu_gib is not None else 0
+    if checks:
+        if not block_lu or euler is not None or not isinstance(checks, int) or not 1 <= checks < 2**31:
+            raise ValueError("direct residual needs fixed block LU and a positive site count")
+        lu.extend(["--residual-sites", str(checks)])
+    if economy_gpu_gib is not None:
+        if (not block_lu or not mixed_assembly or not gpu_weights or not low_memory
+                or euler is not None or scratch is None or not 0 < economy_gpu_gib < 2**30):
+            raise ValueError("economy needs fixed CUDA mixed block LU, scratch and a positive GPU budget")
+        lu.extend(["--economy-gpu-bytes", str(int(economy_gpu_gib * facets.GIB))])
     if block_lu and (device != "cuda" or paired or bits != 32):
         raise ValueError("plane-wave --block-lu requires CUDA FP32 without paired assembly")
     if (mixed_assembly or pinned_transfer) and not block_lu:
@@ -134,6 +180,8 @@ def column(
         budget = min(free / facets.GIB, budget)
     if spectral_azimuth and lu_cache_gib is None:
         lu_cache_gib = max(0.0, 0.8 * (budget or 0.0) - 0.5)
+    if economy_gpu_gib is not None and lu_cache_gib is None:
+        lu_cache_gib = min(32.0, max(0.0, 0.70 * (budget or 0.0) - 1.0))
     if scratch is not None:
         Path(scratch).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bem-direct-", dir=scratch) as name:
@@ -141,6 +189,12 @@ def column(
         facets.save_grid(
             work / "directions", theta, rays, rolls, explicit=euler is None, members=members
         )
+        if economy_gpu_gib is not None:
+            # Use identical limits in the native plan and the solve, even on
+            # a single SSD. The native solver also rechecks actual free space.
+            volumes = _scratch_volumes(scratch, overflow, scratch_gib)
+            for v in volumes:
+                lu.extend(["--scratch-volume", v["path"], str(v["budget_bytes"])])
         params = [
             ka,
             index,
@@ -164,7 +218,7 @@ def column(
             cmd = [binary, *map(str, params), str(flags), work, str(cavity_mu)]
             if block_lu and scratch is not None:
                 cmd.append(str(int((lu_cache_gib or 0) * facets.GIB)))
-            return cmd
+            return cmd + lu
 
         while True:
             sizes = json.loads(subprocess.check_output(command(True), env=env))
@@ -176,6 +230,7 @@ def column(
             approx_ram_gib=peak,
             host_budget_gib=budget,
             gpu_min_gib=sizes["gpu_solver_bytes_min"] / facets.GIB,
+            lu_preferred_gpu_gib=sizes.get("lu_preferred_gpu_bytes", 0) / facets.GIB,
             gpu_panel_estimate_gib=sizes.get("gpu_panel_bytes_estimate", 0) / facets.GIB,
             far_field_site_visits=len(rays) * len(rolls) * len(theta) * sizes["points"],
         )
@@ -210,6 +265,22 @@ def column(
             orientations=len(rays) * len(rolls),
             theta_count=len(theta),
         )
+        if economy_gpu_gib is not None:
+            if (sizes.get("economy_gpu_budget_bytes") != int(economy_gpu_gib * facets.GIB)
+                    or "lu_gpu_only_parts" not in sizes):
+                raise RuntimeError("rebuild fixed and fixed_cuda to enable --economy")
+            usable = sum(v["budget_bytes"] for v in volumes)
+            required = sizes["block_scratch_bytes"] + sizes["weight_scratch_bytes"]
+            space = sum(d["free_bytes"] for d in volumes)
+            sizes.update(temporary_gib=required / facets.GIB, scratch_free_gib=space / facets.GIB,
+                         lu_gpu_only_scratch_gib=sizes["lu_gpu_only_scratch_bytes"] / facets.GIB,
+                         scratch_usable_gib=usable / facets.GIB, scratch_volumes=volumes,
+                         scratch_fits=usable >= required)
+            report.update(economy=True, lu_cache_gib=lu_cache_gib, gpu_arrays_gib=economy_gpu_gib,
+                          lu_scratch=str(scratch), lu_scratch_gib=scratch_gib)
+            if not plan and not sizes["scratch_fits"]:
+                raise OSError(f"economy needs {required/facets.GIB:.2f} GiB of scratch "
+                              f"space, usable {usable/facets.GIB:.2f} GiB")
         if euler:
             report.update(
                 euler=list(euler),
@@ -251,6 +322,21 @@ def column(
             )
         subprocess.run(command(False), env=env, check=True)
         meta = json.loads((work / "surface.json").read_text())
+        if block_lu:
+            report.update(prism.lu_report(meta))
+            report["gpu_array_bytes"] = meta.get("gpu_array_bytes")
+        if checks:
+            residual = json.loads((work / "residual.json").read_text())
+            if (residual["sites"] != sizes["residual_sites"]
+                    or len(residual["systems"]) != meta["lu_systems"]
+                    or not math.isfinite(residual["max_relative"])):
+                raise ArithmeticError("invalid plane-wave residual check")
+            report.update(residual=residual, residual_sites=residual["sites"],
+                          residual_max=residual["max_relative"], residual_s=meta["residual_s"])
+        if economy_gpu_gib is not None:
+            if meta.get("lu_parts") != sizes["lu_parts"]:
+                raise RuntimeError("LU partition does not match the plan")
+            report.update({k: v for k, v in meta.items() if k.startswith("weight_")})
         if spectral_azimuth:
             if (
                 meta.get("solved_rays") != sizes["solved_rays"]
@@ -303,7 +389,7 @@ def column(
             radiation_device=device,
             initial_s=meta["initial_s"],
             currents_s=meta["currents_s"],
-            radiation_s=meta["total_s"] - meta["currents_s"],
+            radiation_s=meta["total_s"] - meta["currents_s"] - meta.get("residual_s", 0.0),
             total_s=meta["total_s"],
             wall_s=time.monotonic() - start,
         )

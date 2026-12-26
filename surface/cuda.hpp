@@ -25,9 +25,9 @@ inline void checked(cublasStatus_t status,const char* op) {
         throw std::runtime_error(std::string(op)+": cuBLAS "+std::to_string(int(status)));
 }
 
-// A single optional pinned window for transfers between the GPU and
-// pageable or file-backed LU panels. The same bytes back pread/pwrite.
-// Never pin the large panel arrays themselves.
+// One optional pinned window for overlapped uploads and pread/pwrite.
+// For synchronous transfers CUDA can use the final host buffer directly.
+// Copying each resident chunk through this window adds an extra CPU pass.
 template<class T> struct HostWindow {
     T* pinned=nullptr;
     std::vector<T> spare;
@@ -49,23 +49,11 @@ template<class T> struct HostWindow {
     }
     void send(T* gpu,const T* host,size_t n) {
         sent+=n*sizeof(T);
-        while(n) {
-            const size_t count=pinned?std::min(n,capacity):n;
-            if(pinned && host!=pinned) std::memcpy(pinned,host,count*sizeof(T));
-            checked(cudaMemcpy(gpu,pinned?pinned:host,count*sizeof(T),cudaMemcpyHostToDevice),
-                    "upload LU data");
-            gpu+=count;host+=count;n-=count;
-        }
+        if(n) checked(cudaMemcpy(gpu,host,n*sizeof(T),cudaMemcpyHostToDevice),"upload LU data");
     }
     void get(T* host,const T* gpu,size_t n) {
         received+=n*sizeof(T);
-        while(n) {
-            const size_t count=pinned?std::min(n,capacity):n;
-            checked(cudaMemcpy(pinned?pinned:host,gpu,count*sizeof(T),cudaMemcpyDeviceToHost),
-                    "download LU data");
-            if(pinned && host!=pinned) std::memcpy(host,pinned,count*sizeof(T));
-            gpu+=count;host+=count;n-=count;
-        }
+        if(n) checked(cudaMemcpy(host,gpu,n*sizeof(T),cudaMemcpyDeviceToHost),"download LU data");
     }
 };
 
@@ -245,8 +233,13 @@ template<class T> struct CudaSolver {
             dst.reserve(length*signs);
             for(int f=0;f<signs;++f) {
                 const int index=mirror?f:int(rows.side!=cols.side);
-                checked(cudaMemcpy(dst.ptr+length*f,src[index].data()+offset,length*sizeof(*dst.ptr),
-                                   cudaMemcpyHostToDevice),"upload source panel");
+                auto upload=[&](const auto* data,size_t off,size_t words) {
+                    checked(cudaMemcpy(dst.ptr+length*f+off,data,words*sizeof(*dst.ptr),
+                                       cudaMemcpyHostToDevice),"upload source panel");
+                };
+                if(group.backing[index])
+                    group.backing[index]->transfer<false>(offset,length,groups->io,upload);
+                else upload(src[index].data()+offset,0,length);
             }
         };
         if(group.compact) send(reduced,group.reduced);
@@ -412,10 +405,14 @@ template<class T> struct CudaSolver {
     }
     void substitute(int n,int k) {
         if(b.capacity<size_t(n)*k) throw std::runtime_error("missing incident vectors");
+        substitute(n,k,b.ptr);
+    }
+    void substitute(int n,int k,T* rhs) {
+        auto dst=reinterpret_cast<G*>(rhs);
         if constexpr(single)
-            checked(cusolverDnCgetrs(ctx.solver,CUBLAS_OP_N,n,k,raw(a),n,piv.ptr,raw(b),n,info.ptr),"Cgetrs");
+            checked(cusolverDnCgetrs(ctx.solver,CUBLAS_OP_N,n,k,raw(a),n,piv.ptr,dst,n,info.ptr),"Cgetrs");
         else
-            checked(cusolverDnZgetrs(ctx.solver,CUBLAS_OP_N,n,k,raw(a),n,piv.ptr,raw(b),n,info.ptr),"Zgetrs");
+            checked(cusolverDnZgetrs(ctx.solver,CUBLAS_OP_N,n,k,raw(a),n,piv.ptr,dst,n,info.ptr),"Zgetrs");
         status("getrs");
     }
     static size_t available_bytes() {
@@ -423,8 +420,8 @@ template<class T> struct CudaSolver {
         checked(cudaMemGetInfo(&free_bytes,&total),"query CUDA memory");
         return free_bytes;
     }
-    void record_peak() {
-        peak=std::max(peak,geometry_bytes()+sizeof(T)*(a.capacity+b.capacity+workspace.capacity+obs.capacity+t.capacity+companion.capacity)
+    void record_peak(size_t auxiliary=0) {
+        peak=std::max(peak,auxiliary+geometry_bytes()+sizeof(T)*(a.capacity+b.capacity+workspace.capacity+obs.capacity+t.capacity+companion.capacity)
                       +sizeof(int)*(piv.capacity+info.capacity));
     }
     // Contract one incoming and one outgoing wave panel. Both operands

@@ -3,6 +3,12 @@
 #include <iostream>
 
 namespace prism {
+// The horizontal kernel assigns one lane per node. The vertical recurrence
+// is strided and has no warp-size restriction. Bound both at plan time too.
+inline void check_product_size(const Patch& panel) {
+    if(panel.max_u>256 || panel.v.n>1024)
+        throw std::invalid_argument("GPU quadrature needs <=256 x 1024 nodes per patch");
+}
 // Three two-by-two tangential tensors. First two are N curl(S1-aSm).
 // The third is N ((I+grad grad)S1 - (m^2 I+grad grad)Sm).
 // N is left cross multiplication by the normal of the observation face.
@@ -279,11 +285,13 @@ struct Near {
     std::vector<std::vector<Image>> rows;
     bool reduced=false;
     Near(const Mesh& mesh,double m):mesh(mesh),m(m),rows(mesh.n) {
-        for(int i=0;i<mesh.n;++i)
+        for(int i=0;i<mesh.n;++i) {
+            rows[i].reserve(18);
             for(int g=0;g<6;++g) {
                 rows[i].emplace_back(mesh.points[i],mesh.patches[0],g,1);
                 for(int s:{1,-1}) rows[i].emplace_back(mesh.points[i],mesh.patches[1],g,s);
             }
+        }
     }
     void prepare(double reach,int margin,bool compact=false) {
         reduced=compact;

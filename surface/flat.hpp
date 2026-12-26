@@ -78,12 +78,19 @@ struct Slab {
     PRISM_HD int rows() const {return 4*count;}
 };
 
-inline std::vector<Slab> slabs(int n,int mirror) {
+inline std::vector<Slab> slabs(int n,int mirror,int divisions=2) {
+    if(n<1 || divisions<1) throw std::invalid_argument("invalid surface partition");
+    const int pieces=std::min(n,divisions);
     std::vector<Slab> list;
     for(int s=0;s<(mirror?1:2);++s) {
-        const int half=(n+1)/2;
-        list.push_back({0,half,s});
-        if(half<n) list.push_back({half,n-half,s});
+        // The global numbering and reflection never change. The larger
+        // pieces come first so the first slab bounds every allocation.
+        int first=0;
+        for(int p=0;p<pieces;++p) {
+            const int count=n/pieces+int(p<n%pieces);
+            list.push_back({first,count,s});
+            first+=count;
+        }
     }
     return list;
 }

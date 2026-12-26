@@ -73,13 +73,25 @@ struct Moments {
 };
 
 void post(int argc,char** argv) {
-    if(argc!=8 && argc!=9) throw std::invalid_argument("usage: post source output L M batch threads groups [auto|host|device|panels]");
+    if(argc<8)
+        throw std::invalid_argument("usage: post source output L M batch threads groups [auto|host|device|panels [--reciprocal] [--angular-host-bytes n]]");
+    bool reciprocal=false;
+    size_t host_cap=0;
+    for(int i=9;i<argc;++i) {
+        std::string key=argv[i];
+        if(key=="--reciprocal" && !reciprocal) reciprocal=true;
+        else if(key=="--angular-host-bytes" && !host_cap && i+1<argc) {
+            host_cap=std::stoull(argv[++i]);
+            if(!host_cap || host_cap>(1ULL<<60)) throw std::invalid_argument("invalid angular host budget");
+        } else throw std::invalid_argument("invalid post option");
+    }
     const std::string source=argv[1],out=argv[2];
     const int L=std::stoi(argv[3]),M=std::stoi(argv[4]),batch=std::stoi(argv[5]),
               threads=std::stoi(argv[6]);
     int groups=std::stoi(argv[7]);
-    const std::string mode=argc==9?argv[8]:"auto";
+    const std::string mode=argc>=9?argv[8]:"auto";
     const bool panels=mode=="panels";
+    if(host_cap && (mode!="host" || groups<1)) throw std::invalid_argument("host bands need compact host packing");
     if(mode!="auto" && mode!="host" && mode!="device" && !panels) throw std::invalid_argument("unknown packing mode");
     if(threads<1 || threads>1024 || groups<0) throw std::invalid_argument("invalid thread or group count");
     if(std::filesystem::equivalent(source,out))
@@ -115,103 +127,108 @@ void post(int argc,char** argv) {
 #else
     if(mode=="device" || panels) throw std::invalid_argument("device packing requires CUDA");
 #endif
-    angular::Coefficients table(L,M,batch,dest,groups!=0);
+    angular::Coefficients table(L,M,batch,dest,groups!=0,reciprocal,host_cap);
     double read_s=0.;
     Moments stats;
     std::string identity;
-    for(int s=0;s<4;++s) for(int h=0;h<2;++h) {
-        const double before=omp_get_wtime();
-        std::string path=source+"/s"+std::to_string(s)+"p"+std::to_string(h)+".bin";
-        std::ifstream in(path,std::ios::binary);
-        in.exceptions(std::ios::failbit|std::ios::badbit);
-        std::string line,magic,x,m,aspect;
-        std::getline(in,line);
-        std::istringstream parser(line);
-        int l,nr,nt,sector,parity_z,n;
-        if(!(parser>>magic>>x>>m>>aspect>>l>>nr>>nt>>sector>>parity_z>>n) ||
-           l<L || l>440 || sector!=s || parity_z!=h || n!=int(Basis(l,s,h).waves.size()))
-            throw std::invalid_argument("unexpected native T block "+path);
-        column_cavity(magic);
-        std::string tag=magic+" "+x+" "+m+" "+aspect+" "+std::to_string(l)+" "+
-                        std::to_string(nr)+" "+std::to_string(nt);
-        if(!identity.empty() && identity!=tag) throw std::invalid_argument("inconsistent block headers");
-        identity=tag;
-        std::getline(in,line);
-        if(std::stoi(line)!=nr || std::filesystem::file_size(path)!=
-             size_t(in.tellg())+sizeof(Z)*n*n)
-            throw std::invalid_argument("unfinished T block "+path);
-        Basis b(L,s,h);
-        int k=b.waves.size();
-        read_s+=omp_get_wtime()-before;
-        int step=k;
-        Z* buffer=nullptr;
-        // The compact host table is accumulated a few columns at a time.
-        // No resident full complex T block is needed during this pass.
-        if(table.indices())step=std::min<size_t>(k,(32ULL<<20)/(sizeof(Z)*k));
-        table.accept(b);
-#ifdef PRISM_CUDA
-        if(dest) {
-            gpu_modes.put(b.waves.data(),size_t(k));
-            if(panels) {
-                step=int(std::min<size_t>(k,pinned.size()/k));
-                buffer=pinned.data();
-            }
-        }
-#endif
-        if(step<1) throw std::runtime_error("empty input panel");
-        const double allocated=omp_get_wtime();
-        Matrix<Z> t(k,buffer?0:step);
-        if(!buffer) buffer=t.raw();
-        input_bytes=std::max(input_bytes,sizeof(Z)*step*k);
-#ifdef __linux__
-        const auto data_start=size_t(in.tellg());
-        SectorReader reader(path,n==k && threads>1 && sizeof(Z)*step*k>=(4ULL<<20));
-#endif
-        read_s+=omp_get_wtime()-allocated;
-        for(int first=0;first<k;first+=step) {
-            const int count=std::min(step,k-first);
-            const double reading=omp_get_wtime();
-            // Degrees grow monotonically in both indices. No repacked T on disk.
-            const size_t bytes=size_t(k)*count*sizeof(Z);
-#ifdef __linux__
-            if(reader.fd>=0){
-                reader.read(data_start+size_t(first)*k*sizeof(Z),buffer,bytes);
-                parallel_bytes+=bytes;
-            } else
-#endif
-            if(n==k) in.read(reinterpret_cast<char*>(buffer),bytes);
-            else for(int j=0;j<count;++j) {
-                in.read(reinterpret_cast<char*>(buffer+size_t(j)*k),k*sizeof(Z));
-                if(first+j+1<k) in.seekg((n-k)*sizeof(Z),std::ios::cur);
-            }
-            read_s+=omp_get_wtime()-reading;
-            if(M<L) {
-                #pragma omp parallel for
-                for(int j=0;j<count;++j) {
-                    Z* col=buffer+size_t(k)*j;
-                    if(std::abs(b.waves[first+j].m)>M) std::fill_n(col,k,Z{});
-                    else for(int i=0;i<k;++i) if(std::abs(b.waves[i].m)>M) col[i]={};
-                }
-            }
-            stats.add(b,buffer,first,count);
+    bool first_band=true;
+    auto read_band=[&](angular::Coefficients& table) {
+        for(int s=0;s<4;++s) for(int h=0;h<2;++h) {
+            const double before=omp_get_wtime();
+            std::string path=source+"/s"+std::to_string(s)+"p"+std::to_string(h)+".bin";
+            std::ifstream in(path,std::ios::binary);
+            in.exceptions(std::ios::failbit|std::ios::badbit);
+            std::string line,magic,x,m,aspect;
+            std::getline(in,line);
+            std::istringstream parser(line);
+            int l,nr,nt,sector,parity_z,n;
+            if(!(parser>>magic>>x>>m>>aspect>>l>>nr>>nt>>sector>>parity_z>>n) ||
+               l<L || l>native_max_degree || sector!=s || parity_z!=h || n!=int(Basis(l,s,h).waves.size()))
+                throw std::invalid_argument("unexpected native T block "+path);
+            column_cavity(magic);
+            std::string tag=magic+" "+x+" "+m+" "+aspect+" "+std::to_string(l)+" "+
+                            std::to_string(nr)+" "+std::to_string(nt);
+            if(!identity.empty() && identity!=tag) throw std::invalid_argument("inconsistent block headers");
+            identity=tag;
+            std::getline(in,line);
+            if(std::stoi(line)!=nr || std::filesystem::file_size(path)!=
+                 size_t(in.tellg())+sizeof(Z)*n*n)
+                throw std::invalid_argument("unfinished T block "+path);
+            Basis b(L,s,h);
+            int k=b.waves.size();
+            read_s+=omp_get_wtime()-before;
+            int step=k;
+            Z* buffer=nullptr;
+            // The compact host table is accumulated a few columns at a time.
+            // No resident full complex T block is needed during this pass.
+            if(table.indices())step=std::min<size_t>(k,(32ULL<<20)/(sizeof(Z)*k));
+            table.accept(b);
 #ifdef PRISM_CUDA
             if(dest) {
-                upload.put(buffer,size_t(k)*count);
-                angular::launch_full_block(dest,table.layout,gpu_modes.ptr,s==1||s==2,k,
-                                           reinterpret_cast<const ComplexPair<double>*>(upload.ptr),first,count);
-                checked(cudaGetLastError(),"pack full angular block");
-                continue;
+                gpu_modes.put(b.waves.data(),size_t(k));
+                if(panels) {
+                    step=int(std::min<size_t>(k,pinned.size()/k));
+                    buffer=pinned.data();
+                }
             }
 #endif
-            table.add_columns(b,buffer,first,count);
+            if(step<1) throw std::runtime_error("empty input panel");
+            const double allocated=omp_get_wtime();
+            Matrix<Z> t(k,buffer?0:step);
+            if(!buffer) buffer=t.raw();
+            input_bytes=std::max(input_bytes,sizeof(Z)*step*k);
+#ifdef __linux__
+            const auto data_start=size_t(in.tellg());
+            SectorReader reader(path,n==k && threads>1 && sizeof(Z)*step*k>=(4ULL<<20));
+#endif
+            read_s+=omp_get_wtime()-allocated;
+            for(int first=0;first<k;first+=step) {
+                const int count=std::min(step,k-first);
+                const double reading=omp_get_wtime();
+                // Degrees grow monotonically in both indices. No repacked T on disk.
+                const size_t bytes=size_t(k)*count*sizeof(Z);
+#ifdef __linux__
+                if(reader.fd>=0){
+                    reader.read(data_start+size_t(first)*k*sizeof(Z),buffer,bytes);
+                    parallel_bytes+=bytes;
+                } else
+#endif
+                if(n==k) in.read(reinterpret_cast<char*>(buffer),bytes);
+                else for(int j=0;j<count;++j) {
+                    in.read(reinterpret_cast<char*>(buffer+size_t(j)*k),k*sizeof(Z));
+                    if(first+j+1<k) in.seekg((n-k)*sizeof(Z),std::ios::cur);
+                }
+                read_s+=omp_get_wtime()-reading;
+                if(M<L) {
+                    #pragma omp parallel for
+                    for(int j=0;j<count;++j) {
+                        Z* col=buffer+size_t(k)*j;
+                        if(std::abs(b.waves[first+j].m)>M) std::fill_n(col,k,Z{});
+                        else for(int i=0;i<k;++i) if(std::abs(b.waves[i].m)>M) col[i]={};
+                    }
+                }
+                if(first_band) stats.add(b,buffer,first,count);
+#ifdef PRISM_CUDA
+                if(dest) {
+                    upload.put(buffer,size_t(k)*count);
+                    angular::launch_full_block(dest,table.layout,gpu_modes.ptr,s==1||s==2,k,
+                                               reinterpret_cast<const ComplexPair<double>*>(upload.ptr),first,count);
+                    checked(cudaGetLastError(),"pack full angular block");
+                    continue;
+                }
+#endif
+                table.add_columns(b,buffer,first,count);
+            }
         }
-    }
+    };
+    read_band(table);
+    first_band=false;
 #ifdef PRISM_CUDA
     upload.release();gpu_modes.release();
 #endif
     const double packed=omp_get_wtime();
     auto& d=table.layout;
-    const auto integration=angular::integrate(table,out,groups);
+    const auto integration=angular::integrate(table,out,groups,0,read_band);
     const double stop=omp_get_wtime();
     std::ofstream info(out+"/post.json");
     info.exceptions(std::ios::failbit|std::ios::badbit);
@@ -220,14 +237,16 @@ void post(int argc,char** argv) {
     field("power",stats.power);field("extinction",stats.extinction);field("column_defect",stats.defect);
     field("gpu_pack",int(dest!=nullptr));field("read_s",read_s);
     field("compact_angular",int(table.indices()!=nullptr));
+    field("reciprocal_storage",int(table.indices() && reciprocal));
     field("parallel_read_bytes",parallel_bytes);
     field("host_coefficient_bytes",sizeof(float)*table.entries.size());
+    field("host_bands",table.band_ends.size());
     field("panel_pack",int(panels));field("input_buffer_bytes",input_bytes);
     field("angular_batch",d.batch);field("azimuth_batch",integration.width);
     field("angular_passes",integration.passes);field("angular_bytes",integration.peak);
-    field("pack_s",packed-start);
-    info<<"  \"angular_s\": "<<stop-packed<<"\n}\n";
-    std::cout<<"pack "<<packed-start<<" angular "<<stop-packed<<std::endl;
+    field("pack_s",packed-start+integration.refill_s);
+    info<<"  \"angular_s\": "<<stop-packed-integration.refill_s<<"\n}\n";
+    std::cout<<"pack "<<packed-start+integration.refill_s<<" angular "<<stop-packed-integration.refill_s<<std::endl;
 }
 } // namespace prism
 

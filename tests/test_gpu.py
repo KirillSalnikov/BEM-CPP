@@ -864,6 +864,31 @@ def test_panel_weighted_gauss_legendre(tmp_path, euler, spectral, fast, fold):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("pfft", [True, "bricks"])
+def test_pfft_with_host_window(tmp_path, pfft):
+    """Reserve the FFT workspace before picking the GPU prefix of corrected targets."""
+    from scripts import facets, mesh
+
+    binary = facets.solver_binary("cuda", pfft=pfft)
+    if not binary.is_file():
+        pytest.skip(f"make build/{binary.name}")
+    body = mesh.load_mesh("sphere", 5.7, ref=0)
+    opts = dict(device="cuda", task="fixed", density=.58, reach=2.7, quad=6,
+                check=32, max_patch_edge=4., krylov=True, gmres_restart=24,
+                theta=[0., 25., 71., 177., 180.], scratch=tmp_path, threads=2)
+    ref = facets.solve(body, **opts)
+    meta = facets.solve(body, pfft=pfft, plan=True, **opts).report["resources"]
+    budget = meta["gmres_fixed_gib"] + 1.7 / 1024
+    result = facets.solve(body, pfft=pfft, gmres_window_mib=1, gpu_arrays_gib=budget, **opts)
+    r = result.report
+    assert r["pfft_applications"] and r["gmres_windows"] > 1
+    assert 0 < r["gmres_host_bytes"] < r["gmres_storage_bytes"]
+    assert r["gmres_upload_bytes"] == r["gmres_applications"] * r["gmres_host_bytes"]
+    assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB <= budget * facets.GIB
+    assert r["gmres_residual"] <= 3.e-6 and r["residual_max"] < 5.e-5
+    assert np.max(abs(result.matrix-ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
+
+
 def test_compact_mlfma_with_host_window(tmp_path):
     from scripts import facets, mesh
 
@@ -922,3 +947,315 @@ def test_spectral_polar_interleaved_currents(tmp_path, ka, mu, intervals, cache)
         assert np.max(abs(x - y) / y[..., :1, :1]) < 3e-4
         np.testing.assert_array_equal(trial["rays"], ref["rays"])
     assert not list(tmp_path.rglob("stage-*"))
+
+
+@pytest.mark.parametrize("fp64", [False, True])
+def test_device_lu_cached_and_spilled(tmp_path, fp64):
+    """Split and unsplit sectors, odd slab sizes, both upload buffers and the tail."""
+    common = ["solve", "--device", "cuda", "--shape", "sciice-column", "--ka", 3.2,
+              "--cavity-mu", .8, "--preset", "standard", "--block-lu", "--low-memory",
+              "--gpu-tile", 17, "--ntheta", 37, "--batch", 3, "--check", "all",
+              "--pinned-transfer", "--weight-storage", "grouped", "--lu-scratch", tmp_path,
+              "--lu-cache-gib", 0, "--engine", "gauss", "-j", 2]
+    common += ["--fp64"] if fp64 else ["--mixed-assembly"]
+    outputs = []
+    runs = []
+    unit = 2 if fp64 else 1
+    for name, cap in [("none", 0), ("one", unit * .00005), ("reuse", unit * .00009), ("full", .5)]:
+        path = tmp_path / name
+        args = [*common, "--lu-vram-gib", cap, "--lu-gemm", "standard", "-o", path]
+        bem_cli.main(list(map(str, args)))
+        meta = bem_cli.read(path / "surface.json")
+        assert meta["lu_extra_gpu_bytes"] <= cap * 2**30
+        assert meta["lu_systems"] == 12 and meta["lu_3m_systems"] == 0
+        if name != "full":
+            assert meta["block_spill_bytes"] and meta["block_read_bytes"] and meta["block_written_bytes"]
+        else:
+            assert meta["block_spill_bytes"] == meta["lu_transfer_to_gpu_bytes"] == 0
+            assert meta["lu_cached_upper_tiles"] == 32
+            assert meta["max_schur_cross"] == pytest.approx(runs[0]["max_schur_cross"], rel=2e-6)
+        assert meta["residual_max"] < (1e-10 if fp64 else 1e-4)
+        assert not list(tmp_path.glob("prism-lu-*"))
+        runs.append(meta)
+        outputs.append(bem_cli.load_angles(path)[1])
+    off, partial, reuse, full = runs
+    assert off["lu_reused_rhs_tiles"] == full["lu_reused_rhs_tiles"] == 0
+    assert reuse["lu_reused_rhs_tiles"] > 0
+    assert reuse["lu_cached_rhs_tiles"] + reuse["lu_reused_rhs_tiles"] == 32
+    assert off["lu_async_upload_bytes"] == off["lu_cached_rhs_tiles"] == 0
+    assert 0 < partial["lu_cached_lower_tiles"] < full["lu_cached_lower_tiles"] == 20
+    assert 0 < partial["lu_cached_rhs_tiles"] < full["lu_cached_rhs_tiles"] == 32
+    assert partial["lu_overlap_systems"] > 0 and partial["lu_async_upload_bytes"] > 0
+    assert full["lu_overlap_systems"] == 0
+    assert full["block_spill_bytes"] < partial["block_spill_bytes"] < off["block_spill_bytes"]
+    assert full["lu_transfer_to_gpu_bytes"] < partial["lu_transfer_to_gpu_bytes"] < off["lu_transfer_to_gpu_bytes"]
+    for trial in outputs[1:]:
+        assert np.max(abs(trial - outputs[0]) / outputs[0][:, :1, :1]) < (1e-10 if fp64 else 2e-5)
+
+
+def test_spherical_lower_cache_traffic(tmp_path):
+    common = ["solve", "--device", "cuda", "--shape", "sciice-column",
+              "--ka", 8, "--cavity-mu", .8, "--preset", "fine", "--L", 46, "--mmax", 46,
+              "--task", "analytic-average", "--save-t", "--batch", 1, "--ntheta", 181,
+              "--check", "all", "-j", 2, "--lu-scratch", tmp_path,
+              "--economy", "--gpu-arrays-gib", .7505]
+    runs = []
+    for tag, gib in (("disk", 0), ("lower", .0001)):
+        folder = tmp_path / tag
+        bem_cli.main(list(map(str, [*common, "--lu-cache-gib", gib, "-o", folder])))
+        p = bem_cli.read(folder / "plan.json")
+        r = bem_cli.read(folder / "surface.json")
+        assert p["lu_lower_savings_bytes"] == r["lu_lower_savings_bytes"]
+        assert r["residual_max"] < 1.e-4
+        assert r["lu_weight_cache_bytes"] == 0
+        assert r["lu_weight_read_bytes"] == 16*r["near_bytes"]
+        assert r["lu_shared_used_bytes"] <= p["lu_shared_peak_bytes"]
+        runs.append(r)
+    disk, lower = runs
+    avoided = sum(disk[k]-lower[k] for k in ("block_read_bytes", "block_written_bytes"))
+    assert avoided >= lower["lu_lower_savings_bytes"] > 17*lower["block_staged_bytes"] > 0
+    for sector in (tmp_path / "disk").glob("s?p?.bin"):
+        assert sector.read_bytes() == (tmp_path / "lower" / sector.name).read_bytes()
+
+
+@pytest.mark.parametrize("mu,raw", [(.8, False), (0., True)])
+def test_spherical_economy_matches_saved_sectors(tmp_path, mu, raw, monkeypatch):
+    """Split both wave axes, spill coefficients and replay the saved complex sectors."""
+    from scripts.blocks import load
+    from scripts.average_t import process
+
+    common = ["solve", "--device", "cuda", "--task", "analytic-average",
+              "--ka", 8, "--cavity-mu", mu, "--preset", "fine", "--L", 46, "--mmax", 46,
+              "--batch", 1, "--ntheta", 181, "--check", "all", "-j", 2, "--lu-scratch", tmp_path]
+    if raw:
+        common += ["--raw"]
+    baseline = ["--block-lu", "--mixed-assembly", "--gpu-weights", "--low-memory",
+                "--weight-storage", "stream", "--pinned-transfer"]
+    economy = ["--economy", "--gpu-arrays-gib", .7505, "--lu-cache-gib", 0]
+    for name, flags in [("base", [*baseline, "--save-t"]), ("new", [*economy, "--save-t"]),
+                        ("mean", economy)]:
+        path = tmp_path / name
+        bem_cli.main(list(map(str, [*common, *flags, "-o", path])))
+        info = bem_cli.read(path / "surface.json")
+        assert info["residual_max"] < 1.e-4
+        if name != "base":
+            assert info["lu_parts"] > 4 and info["factor_rows"] < 368
+            assert info["lu_weight_scratch_bytes"] == info["near_bytes"] > 0
+            assert info["lu_weight_read_bytes"] and info["block_read_bytes"]
+            assert info["lu_deferred_average"] == int(name == "new")
+            assert info["lu_panel_output"] == int(name == "new")
+            if name == "new":
+                expected = bem_cli.read(path / "plan.json")
+                size = sum(p.stat().st_size for p in path.glob("s?p?.bin"))
+                assert size <= info["lu_shared_used_bytes"] <= expected["lu_shared_peak_bytes"]
+            assert info["gpu_array_bytes"] <= info["lu_economy_bytes"]
+            assert info["angular_bytes"] <= info["lu_economy_bytes"]
+    assert not list((tmp_path / "mean").glob("s?p?.bin*"))
+    assert not list(tmp_path.glob("prism-lu-*"))
+    files = sorted((tmp_path / "base").glob("s?p?.bin"))
+    assert len(files) == 8
+    for left in files:
+        x = load(left, expected_mu=mu)[-1]
+        y = load(tmp_path / "new" / left.name, expected_mu=mu)[-1]
+        assert np.linalg.norm(x - y) < 1.e-4 * np.linalg.norm(x)
+    again = process(tmp_path / "new", tmp_path / "post", device="cuda", packing="host",
+                    threads=2, groups=4, batch=1, theta=np.arange(181.))
+    assert again["reciprocal_storage"] == (not raw)
+    ref = bem_cli.load_angles(tmp_path / "base")[1]
+    for name in ("new", "mean"):
+        got = bem_cli.load_angles(tmp_path / name)[1]
+        assert np.max(abs(got - ref) / ref[:, :1, :1]) < 1.e-4
+    with np.load(tmp_path / "post" / "mueller.npz") as post:
+        assert np.max(abs(post["matrix"] - ref) / ref[:, :1, :1]) < 1.e-4
+    # Force repeated reads on a small problem. Verify all Fourier bands,
+    # including a nonzero starting index, for raw and reciprocal sectors.
+    import subprocess
+    trial = tmp_path / "bands"
+    command = bem_cli.read(tmp_path / "new" / "summary.json")["command"]
+    command[command.index("--angular-host-bytes") + 1] = str(2 << 20)
+    command[command.index("--out") + 1] = str(trial)
+    subprocess.run(command, check=True)
+    m = bem_cli.read(trial / "surface.json")
+    assert m["lu_host_bands"] >= 2 and m["host_coefficient_bytes"] <= 2 << 20
+    left = np.fromfile(trial / "angular.bin", dtype=np.float64)
+    right = np.fromfile(tmp_path / "new" / "angular.bin", dtype=np.float64)
+    assert np.max(abs(left - right)) < 2.e-5 * np.max(abs(right))
+    for path in files:
+        assert (trial / path.name).read_bytes() == (tmp_path / "new" / path.name).read_bytes()
+    # Reopening earlier sectors under the same high memory pressure must
+    # neither double count power nor lose the raw (nonprojected) channels.
+    monkeypatch.setattr("scripts.average_t.available", lambda: 5 << 20)
+    compact = process(tmp_path / "new", tmp_path / "repeat", device="cuda", packing="auto",
+                      threads=2, groups=4, batch=1, theta=np.arange(181.))
+    assert compact["host_bands"] >= 2 and compact["host_coefficient_bytes"] < 3 << 20
+    for name in ("cext", "csca"):
+        assert compact[name] == pytest.approx(again[name], rel=1.e-10)
+    with np.load(tmp_path / "repeat" / "mueller.npz") as post:
+        assert np.max(abs(post["matrix"] - ref) / ref[:, :1, :1]) < 1.e-4
+
+
+def test_lu_wide_pivoted_panels(tmp_path):
+    """Reach the triangular update, including an incomplete final diagonal tile."""
+    common = ["solve", "--device", "cuda", "--ka", 40, "--preset", "standard", "--cavity-mu", .8,
+              "--block-lu", "--mixed-assembly", "--pinned-transfer", "--gpu-weights",
+              "--gpu-tile", 231, "--ntheta", 37, "--check", 24, "-j", 2]
+    results = []
+    for mode in ("standard", "3m"):
+        path = tmp_path / mode
+        bem_cli.main(list(map(str, [*common, "--lu-gemm", mode, "-o", path])))
+        info = bem_cli.read(path / "summary.json")
+        assert info["residual_max"] < 1e-4
+        assert bool(info["lu_triangular_panels"]) == (mode == "3m")
+        assert bool(info["lu_3m_systems"]) == (mode == "3m")
+        assert info["lu_3m_rhs_systems"] == info["lu_3m_systems"]
+        results.append(bem_cli.load_angles(path)[1])
+    assert np.max(abs(results[1] - results[0]) / results[0][:, :1, :1]) < 2e-5
+
+
+def test_lu_streamed_directions_with_vram_cap(tmp_path):
+    from scripts import direct
+
+    opts = {"device": "cuda", "ka": 5, "index": 1.3116, "cavity_mu": .8,
+            "theta": np.linspace(0, 180, 37), "euler": (17, 7, 17), "threads": 2,
+            "scratch": tmp_path, "spectral_azimuth": True, "fast_panel": True, "lu_cache_gib": 0}
+    ref = direct.column(**opts, lu_vram_gib=0, lu_gemm="standard")
+    reused = direct.column(**opts, lu_vram_gib=.0002, lu_gemm="standard")
+    trial = direct.column(**opts, lu_vram_gib=.5, lu_gemm="3m")
+    assert ref.report["lu_cached_rhs_tiles"] == 0
+    assert reused.report["lu_reused_rhs_tiles"] > 0
+    assert reused.report["lu_cached_rhs_tiles"] + reused.report["lu_reused_rhs_tiles"] == 32
+    assert reused.report["lu_transfer_to_gpu_bytes"] < ref.report["lu_transfer_to_gpu_bytes"]
+    assert np.max(abs(reused.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-5
+    assert trial.report["lu_cached_rhs_tiles"] == 32 and trial.report["lu_3m_systems"] == 12
+    assert trial.report["azimuth_checks"] > 0 and trial.report["lu_3m_rhs_systems"] == 0
+    assert trial.report["azimuth_current_relative_l2"] < 2e-5
+    assert trial.report["block_spill_bytes"] < ref.report["block_spill_bytes"]
+    assert trial.report["panel_audit"]["max_percent"] < .01
+    assert np.max(abs(trial.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-5
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("beta,cache,gib", [
+    (60, 0, .75032), (0, .003, .7509), (50, .1, 1.), (0, 0, .75008)
+])
+def test_fixed_economy_panels(tmp_path, beta, cache, gib):
+    from scripts import direct
+
+    opts = dict(ka=12, device="cuda", incident=(beta, 15, 0), cavity_mu=.8, preset="fine",
+                theta=np.linspace(0, 180, 181), threads=2, block_lu=True, gpu_weights=True,
+                mixed_assembly=True, low_memory=True, pinned_transfer=True,
+                axial_reciprocity=beta == 0, scratch=tmp_path)
+    ref = direct.column(**opts, lu_cache_gib=.1)
+    got = direct.column(**opts, lu_cache_gib=cache, economy_gpu_gib=gib)
+    r = got.report
+    assert r["grid"] == ref.report["grid"]
+    assert r["lu_parts"] == r["resources"]["lu_parts"]
+    assert r["lu_systems"] == (2 if not beta else 12)
+    assert r["residual_sites"] == 32
+    assert 0 < r["residual_max"] < 5e-5
+    assert len(r["residual"]["systems"]) == r["lu_systems"]
+    if gib < 1:
+        assert r["lu_parts"] > 4
+        assert r["weight_scratch_bytes"] > 0 and r["weight_read_bytes"] > 0
+    if not cache:
+        assert r["lu_parts"] >= 12 and r["block_spill_bytes"] > 0
+    if gib == .75008:
+        assert r["lu_parts"] == 26 and r["lu_tile_rows"] < r["solved_rays"]
+    assert r["weight_scratch_bytes"] == r["weight_written_bytes"]
+    assert r["block_spill_bytes"] <= r["resources"]["block_scratch_bytes"]
+    assert 0 < r["gpu_array_bytes"] <= gib * 2**30
+    assert np.max(abs(got.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 2e-4
+    assert np.linalg.norm(got.jones - ref.jones) / np.linalg.norm(ref.jones) < 1.e-5
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("ka,mu,index,ray", [
+    (7, .8, 1.3116, (90, 0, 45)),
+    (8, 0., 1.53, (0, 0, 0)),
+])
+def test_fixed_economy_symmetry_residual(tmp_path, ka, mu, index, ray):
+    from scripts import direct
+
+    opts = dict(ka=ka, cavity_mu=mu, index=index, incident=ray, preset="fine",
+                theta=np.linspace(0, 180, 181), threads=2, low_memory=True)
+    reference = direct.column(**opts, device="cpu", bits=64)
+    device = dict(device="cuda", block_lu=True, gpu_weights=True, mixed_assembly=True,
+                  pinned_transfer=True, lu_cache_gib=0, economy_gpu_gib=.750056, scratch=tmp_path)
+    plain = direct.column(**opts, **device, checks=0)
+    checked = direct.column(**opts, **device, checks=2**31 - 1)
+    residual = checked.report["residual"]
+    assert residual["sites"] == residual["total_sites"]
+    assert any(any(s["rephased"]) for s in residual["systems"])
+    assert 0 < residual["max_relative"] < 5.e-5
+    np.testing.assert_array_equal(plain.jones, checked.jones)
+    assert np.max(abs(checked.matrix - reference.matrix) / reference.matrix[:, :1, :1]) < 1.e-4
+    assert not list(tmp_path.iterdir())
+
+
+def test_fixed_economy_scratch_limited_solve(tmp_path):
+    from scripts import direct
+
+    opts = dict(ka=12, device="cuda", incident=(60, 15, 0), cavity_mu=.8, preset="fine",
+                theta=np.linspace(0, 180, 181), threads=2, block_lu=True, gpu_weights=True,
+                mixed_assembly=True, low_memory=True, pinned_transfer=True, scratch=tmp_path,
+                lu_cache_gib=0, lu_vram_gib=0, economy_gpu_gib=1)
+    control = direct.column(**opts)
+    got = direct.column(**opts, scratch_gib=19/1024)
+    r = got.report
+    assert r["lu_parts"] == 14 and control.report["lu_parts"] == 4
+    assert r["lu_volume_0_peak_bytes"] == r["block_spill_bytes"] + r["weight_scratch_bytes"]
+    assert r["lu_volume_0_peak_bytes"] <= 19 * 2**20
+    assert r["residual_max"] < 5e-5
+    assert np.max(abs(got.matrix - control.matrix) / control.matrix[:, :1, :1]) < 2e-4
+    with pytest.raises(OSError, match="scratch"):
+        direct.column(**opts, scratch_gib=0)
+    assert not list(tmp_path.iterdir())
+
+
+def test_fixed_economy_lower_cache(tmp_path):
+    from scripts import direct
+
+    opts = dict(ka=12, device="cuda", incident=(60, 15, 0), cavity_mu=.8, preset="fine",
+                theta=np.linspace(0, 180, 181), threads=2, block_lu=True, gpu_weights=True,
+                mixed_assembly=True, low_memory=True, pinned_transfer=True,
+                scratch=tmp_path, lu_vram_gib=0, economy_gpu_gib=.75032)
+    uncached = direct.column(**opts, lu_cache_gib=0)
+    cached = direct.column(**opts, lu_cache_gib=.0017)
+    a,b = uncached.report, cached.report
+    assert a["lu_host_lower_reserve_bytes"] == 0 < b["lu_host_lower_reserve_bytes"]
+    assert b["block_read_bytes"] < a["block_read_bytes"]
+    assert b["block_written_bytes"] < a["block_written_bytes"]
+    assert b["lu_volume_0_peak_bytes"] <= b["resources"]["temporary_gib"] * 2**30
+    np.testing.assert_array_equal(cached.jones, uncached.jones)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("pfft,mu,loss", [(True, .8, 0.), ("bricks", 0., .003)])
+def test_pfft_d6h_equivalence(tmp_path, pfft, mu, loss):
+    from scripts import facets, mesh
+
+    binary = facets.solver_binary("cuda", pfft=pfft)
+    if not binary.is_file():
+        pytest.skip(f"make build/{binary.name}")
+    body = mesh.load_mesh("sciice-column", 6.3, aspect=1.65, cavity_mu=mu)
+    opts = dict(device="cuda", density=.88, reach=3.7, quad=8, index=1.3116, loss=loss,
+                task="fixed", krylov=True, pfft=pfft, max_patch_edge=9., check=32,
+                incident=(53., 17., 11.), theta=np.arange(181.), threads=2, scratch=tmp_path)
+    ref = facets.solve(body, pfft_d6h="mesh", **opts)
+    for mode in ("near", "lists"):
+        sol = facets.solve(body, pfft_d6h=mode, **opts)
+        m = sol.report
+        assert m["pfft_near_group"] == 24 and m["pfft_d6h"] == mode
+        assert m["gmres_residual"] <= 3e-6 and m["residual_max"] < 5e-5
+        assert m["gmres_storage_bytes"] * 24 == ref.report["gmres_storage_bytes"]
+        assert m["gmres_near_pairs"] == ref.report["gmres_near_pairs"]
+        assert m["gmres_host_bytes"] == 0 and m["gmres_upload_bytes"] == 0
+        assert m["pfft_correction_group"] == (24 if mode == "lists" else 1)
+        if mode == "lists":
+            # Round-off in the smooth radial cut can give zero weight to
+            # individual sources on the cutoff sphere.
+            assert 0 < m["pfft_correction_pairs"] <= ref.report["pfft_correction_pairs"] / 23
+        assert m["gpu_array_bytes"] <= m["resources"]["gpu_array_gib"] * facets.GIB
+        assert np.linalg.norm(sol.jones-ref.jones) / np.linalg.norm(ref.jones) < 3e-6
+        assert np.max(abs(sol.matrix-ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
+    assert not list(tmp_path.iterdir())

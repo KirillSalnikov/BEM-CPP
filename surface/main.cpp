@@ -4,12 +4,16 @@
 #include "packing.hpp"
 #include "illumination.hpp"
 #include "residual.hpp"
+#include "lu_plan.hpp"
+#include "sector_panels.hpp"
 #include <memory>
 #include <future>
+#include <sstream>
 #ifdef PRISM_CUDA
 #include "cuda.hpp"
 #include "block_lu.hpp"
 #include "product.hpp"
+#include "direct_weights.hpp"
 #endif
 #if defined(__GNUC__) && !defined(_WIN32)
 extern "C" void openblas_set_num_threads(int) __attribute__((weak));
@@ -26,7 +30,8 @@ struct Input {
     bool gpu_weights=false;
     std::string scratch;
     std::string storage="auto";
-    size_t cache=0;
+    size_t cache=0,angular_host=0;
+    LuOptions lu;
 #ifdef PRISM_CUDA
     bool host=false,verify=false;
 #else
@@ -84,6 +89,18 @@ struct Input {
             else if(k=="--weight-storage") storage=val;
             else if(k=="--lu-scratch") scratch=val;
             else if(k=="--lu-cache-bytes") cache=std::stoull(val);
+            else if(k=="--lu-vram-bytes") lu.vram=std::stoull(val);
+            else if(k=="--angular-host-bytes") {
+                angular_host=std::stoull(val);
+                if(!angular_host || angular_host>(1ULL<<60))
+                    throw std::invalid_argument("invalid angular host budget");
+            }
+            else if(k=="--economy-gpu-bytes") {
+                lu.economy=std::stoull(val);
+                if(!lu.economy || lu.economy>(1ULL<<60))
+                    throw std::invalid_argument("invalid economy GPU budget");
+            }
+            else if(k=="--lu-gemm") lu.gemm=val;
             else if(k=="--block") one=std::stoi(val);
             else if(k=="--out") path=val;
             else throw std::invalid_argument("unknown option "+k);
@@ -94,12 +111,13 @@ struct Input {
 #endif
         for(double v:{x,m,aspect,wave,step,edge,cap})
             if(!(v>0 && std::isfinite(v))) throw std::invalid_argument("positive input expected");
+        const int max_order=lu.economy?native_max_degree:440;
         if(!(near>=0 && std::isfinite(near))|| base<2 || margin<2 || threads<1||one>=8 ||one< -1||
-           probe<0||probe>1000||(probe&&one!=-1)||L<0||L>440||edge>60||base>1000) throw std::invalid_argument("invalid integration or mode option");
+           probe<0||probe>1000||(probe&&one!=-1)||L<0||L>max_order||edge>60||base>1000) throw std::invalid_argument("invalid integration or mode option");
         const double w=column_width(x,aspect,cavity_mu);
         const double r=std::hypot(w/sqrt3,.5*w*aspect);
-        if(!L && r<440.) L=int(std::ceil(r+2.6*std::cbrt(r)+2));
-        if(!L || L>440 || max_m<0 || max_m>L || x>500.) throw std::invalid_argument("invalid spherical order or size");
+        if(!L && r<max_order) L=int(std::ceil(r+2.6*std::cbrt(r)+2));
+        if(!L || L>max_order || max_m<0 || max_m>L || x>500.) throw std::invalid_argument("invalid spherical order or size");
         if(!max_m) max_m=L;
         if(checks<0) throw std::invalid_argument("negative residual sample count");
         if(host && verify) throw std::invalid_argument("assembly flags conflict");
@@ -108,6 +126,13 @@ struct Input {
             throw std::invalid_argument("choose one block algorithm with plain or mixed CUDA assembly");
         if((!scratch.empty()&&!blocked) || (scratch.empty()&&cache))
             throw std::invalid_argument("LU scratch requires block LU, a cache limit also needs a scratch directory");
+        lu.validate(blocked,!fp64);
+        if(angular_host && (!lu.economy || !keep || !batch))
+            throw std::invalid_argument("angular host bands require economy mode with T output and Gauss averaging");
+        if(lu.economy && (!gpu_build() || !blocked || !low_memory || !mixed || !gpu_weights ||
+            scratch.empty() || storage!="stream" || probe || fp64))
+            throw std::invalid_argument("T economy requires CUDA FP32 mixed block LU, low memory, "
+                                        "streamed GPU weights, scratch and no auxiliary probes");
         if((schur||blocked) && !tile) tile=2048;
         if(storage!="auto" && (host||verify||(storage!="stream"&&storage!="resident"&&storage!="grouped")))
             throw std::invalid_argument("invalid weight storage policy");
@@ -128,18 +153,50 @@ struct Input {
     }
 };
 
-inline void save(const Input& in, const Basis& b,Matrix<Z>& t) {
-    std::string path=in.path+"/s"+std::to_string(b.s)+"p"+std::to_string(b.h)+".bin";
-    std::ofstream out(path+".tmp",std::ios::binary);
-    out.exceptions(std::ios::failbit|std::ios::badbit);
+inline std::string sector_path(const Input& in,const Basis& b) {
+    return in.path+"/s"+std::to_string(b.s)+"p"+std::to_string(b.h)+".bin";
+}
+inline std::string sector_header(const Input& in,const Basis& b) {
+    std::ostringstream out;
     out << std::setprecision(17);
     if(in.cavity_mu>0) out << "IITMCAV2_" << in.cavity_mu;
     else out << "IITMPLN1";
     out << " " << in.x << " " << in.m << " " << in.aspect
-        << " " << b.L << " 1 1 " << b.s << " " << b.h << " " << t.nr << "\n1\n";
+        << " " << b.L << " 1 1 " << b.s << " " << b.h << " " << b.waves.size() << "\n1\n";
+    return out.str();
+}
+inline void save(const Input& in, const Basis& b,Matrix<Z>& t) {
+    const auto path=sector_path(in,b);
+    std::ofstream out(path+".tmp",std::ios::binary);
+    out.exceptions(std::ios::failbit|std::ios::badbit);
+    out<<sector_header(in,b);
     out.write(reinterpret_cast<const char*>(t.raw()),t.data.size()*sizeof(Z));
     out.close();
     std::filesystem::rename(path+".tmp",path);
+}
+// In economy mode with persistent blocks the angular table never coexists
+// with the LU cache or the complex128 sector. Read only whole-column panels.
+constexpr size_t replay_panel=32ULL<<20;
+inline void read_sectors(const Input& in,angular::Coefficients& table) {
+    std::vector<Z> panel(replay_panel/sizeof(Z));
+    for(int s=0;s<4;++s) for(int h=0;h<2;++h) {
+        Basis b(in.L,s,h);
+        const int rows=int(b.waves.size());
+        const std::string path=sector_path(in,b),expected=sector_header(in,b);
+        std::ifstream file(path,std::ios::binary);
+        file.exceptions(std::ios::failbit|std::ios::badbit);
+        std::string header(expected.size(),' ');
+        file.read(header.data(),header.size());
+        if(header!=expected || std::filesystem::file_size(path)!=expected.size()+sizeof(Z)*rows*rows)
+            throw std::runtime_error("invalid saved T sector during angular replay");
+        table.accept(b);
+        const int width=int(panel.size()/rows);
+        for(int j=0;j<rows;j+=width) {
+            const int count=std::min(width,rows-j);
+            file.read(reinterpret_cast<char*>(panel.data()),sizeof(Z)*rows*count);
+            table.add_columns(b,panel.data(),j,count);
+        }
+    }
 }
 // A single background write may overlap the following GPU solve. Both
 // arrays are recycled between sectors. The final join reports I/O errors.
@@ -178,18 +235,70 @@ void run(Input in) {
     double start=seconds();
     Mesh mesh(in.x,in.aspect,in.step,in.edge,in.base,in.cap,in.cavity_mu);
     if(in.gpu_weights) for(const auto& panel:mesh.patches)
-        if(panel.max_u>128 || panel.v.n>512)
-            throw std::invalid_argument("GPU quadrature needs <=128 x 512 nodes per patch");
+        check_product_size(panel);
     double n=mesh.n*8.;
-    const size_t part=4*((mesh.n+1)/2);
     const bool reduced_weights=in.mixed&&!in.host&&!in.verify;
+    const bool economy=in.lu.economy!=0;
+    const bool deferred=economy && in.batch && in.keep;
+    const bool panel_output=economy && in.keep;
+    // The full-size complex sectors need the most temporary storage.
+    // Finish them before the four smaller mirror sectors occupy the disk.
+    // The file names and the angular contraction order remain canonical.
+    const auto sector_order=panel_output?std::array<int,4>{1,2,0,3}:std::array<int,4>{0,1,2,3};
+    const WaveLayout w{mesh.n,in.L,in.max_m};
+    const size_t wave_input=w.bytes()-sizeof(double)*w.n*w.pairs();
+    // Both mirror copies use the same cuts. Solve wide incident panels in
+    // multiple passes and accumulate the projection across all cut rows.
+    int divisions=2;
+    auto slab_rows=[&] {return 4*((size_t(mesh.n)+divisions-1)/divisions);};
+    auto slab_gpu=[&] {
+        const size_t d=slab_rows(),width=lu_panel_width(d,in.tile);
+        // Include the bounded quadrature band and room for pivots, codes,
+        // triangular solves and the cuSOLVER workspace.
+        return sizeof(T)*lu_base_words(d,d,width)+wave_input+mesh.n*sizeof(DeviceSite)+(768ULL<<20);
+    };
+    if(economy) {
+        while(slab_gpu()>in.lu.economy) {
+            if(++divisions>std::min(mesh.n,16))
+                throw std::runtime_error("T economy GPU budget too small for 32 LU blocks");
+        }
+        in.lu.vram=std::min<size_t>(in.lu.vram,in.lu.economy-slab_gpu());
+        if(in.batch && angular::Layout(in.L,in.max_m,1).slice(0,1).bytes()>in.lu.economy)
+            throw std::runtime_error("T economy GPU budget too small for one angular slice");
+    }
+    const size_t part=slab_rows();
     const size_t factor_rows=in.blocked?part:size_t(mesh.n)*(in.schur?4:8);
+    Near tables(mesh,in.m);
+    const size_t near_size=tables.estimate(in.near)/(reduced_weights?2:1);
+    // When the weights would occupy the entire cache, compare the cost
+    // of paging them once and reading them 16 times (8 mirror systems
+    // and 4 double-sided systems) with reuse in the four largest solves.
+    size_t weight_cache=economy?std::min(near_size,in.cache/sizeof(float)*sizeof(float)):0;
+    size_t lower_savings=0;
+    if(weight_cache && in.cache<=near_size && in.one<0) {
+        const auto parts=slabs(mesh.n,0,divisions);
+        const size_t width=lu_panel_width(part,in.tile),budget=in.lu.vram/sizeof(T);
+        for(int s:{1,2}) {
+            // Both horizontal parities have the same number of columns.
+            const size_t cols=Basis(in.L,s,0).subset(0,in.max_m).size();
+            if(!cols) continue;
+            const auto span=spherical_span(part,cols,budget);
+            const auto charge=span>part?2*part*(span-part):0;
+            const auto cache=lu_layout(2*divisions,part,cols,width,span,budget-charge,in.pinned);
+            lower_savings+=2*sizeof(T)*lu_lower_savings(parts,cache,cols,in.cache/sizeof(T));
+        }
+        if(lower_savings>17*weight_cache) weight_cache=0;
+    }
+    const size_t weight_spill=economy?near_size-weight_cache:0;
+    const size_t lu_cache=(in.cache-weight_cache)/sizeof(T)*sizeof(T);
     if(in.json) {
-        Near tables(mesh,in.m);
         size_t peak=0,disk=0,gpu_peak=0,t_payload=0,qmax=0,stage_bytes=0;
+        size_t preferred=0,extra_gpu=0;
         size_t samples=mesh.n*24,staged=0,spilled=0;
         size_t traces=in.probe ? samples*(13*8+8*in.probe*16)+16+96*in.probe : 0;
-        for(int idx=0;idx<8;++idx) {
+        size_t shared_peak=0;
+        for(int sector:sector_order) for(int h=0;h<2;++h) {
+            const int idx=2*sector+h;
             if(in.one!=-1 && idx!=in.one) continue;
             Basis b(in.L,idx/2,idx%2);
             const size_t q=b.waves.size();
@@ -202,27 +311,42 @@ void run(Input in) {
             t_payload+=16*q*q;
             qmax=std::max(qmax,modes);
             if(!split) stage_bytes=std::max(stage_bytes,sizeof(T)*(N/2)*(N/2+2*(modes+extra)));
-            if(in.keep) disk+=16*q*q+128;
+            const size_t files_before=disk;
+            if(in.keep) disk+=16*q*q+std::max<size_t>(128,sector_header(in,b).size());
             const size_t matrices=(in.host || in.verify) ? N*copies : 0;
             const size_t waves=(in.host||in.verify) ? 2*modes : 0;
-            const int buffers=!in.keep&&in.m!=1. ? 0 :
+            const int buffers=panel_output || (!in.keep && in.m!=1.) ? 0 :
                               in.keep&&!in.host&&!in.low_memory&&in.one==-1 ? 2:1;
             size_t live=sizeof(T)*modes*modes;
             if(in.schur&&!split) live+=sizeof(T)*(N/2)*(N/2+2*(modes+extra));
             if(in.blocked) {
+                // Count host / scratch costs conservatively even if VRAM is busy.
+                const size_t width=lu_panel_width(part,in.tile);
+                const size_t cols=modes+extra;
+                const size_t parts=split?divisions:2*divisions;
+                const size_t budget=in.lu.vram/sizeof(T);
+                const size_t span=economy?spherical_span(part,cols,budget):cols;
+                const size_t charged=economy && span>part?2*part*(span-part):0;
+                const auto layout=lu_layout(parts,part,cols,width,span,budget-charged,in.pinned);
+                extra_gpu=std::max(extra_gpu,sizeof(T)*(layout.words()+charged));
+                preferred=std::max(preferred,sizeof(T)*(lu_base_words(part,span,width)+layout.words()));
                 // Last elimination step includes upper tiles, one lower row and all right sides.
-                const size_t parts=split?2:4;
                 const size_t bytes=sizeof(T)*part*((parts-1)*(parts+2)/2*part+parts*(modes+extra));
-                const size_t ram=in.scratch.empty()?bytes:std::min(bytes,in.cache);
+                const size_t ram=in.scratch.empty()?bytes:std::min(bytes,lu_cache);
                 staged=std::max(staged,ram);
                 spilled=std::max(spilled,bytes-ram);
+                shared_peak=std::max(shared_peak,files_before+(bytes-ram));
                 const size_t currents=std::min(ram,sizeof(T)*parts*part*(modes+extra));
-                live=std::max(ram,currents+live)+(bytes>ram||in.pinned?(32ULL<<20):0);
+                live=(economy?ram+live:std::max(ram,currents+live))+(bytes>ram||in.pinned?(32ULL<<20):0);
+                if(panel_output) {
+                    if(split) live+=sizeof(T)*modes*modes;
+                    live+=SectorPanels<T>::budget;
+                }
             }
             peak=std::max(peak,buffers*16*q*q+sizeof(T)*N*(matrices+waves+extra)+live);
             if(in.gpu_build()) {
             if(in.blocked) {
-                gpu_peak=std::max(gpu_peak,sizeof(T)*part*(3*part+std::min(part,size_t(in.tile)))+
+                gpu_peak=std::max(gpu_peak,sizeof(T)*lu_base_words(part,part,lu_panel_width(part,in.tile))+
                    (size_t(128)<<20)+sizeof(int)*(part+1)+sizeof(Mode)*modes);
             } else if(in.schur && !split) {
                 const auto d=N/2, rhs=modes+extra;
@@ -238,11 +362,15 @@ void run(Input in) {
             }
             }
         }
-        const size_t near=tables.estimate(in.near)/(reduced_weights?2:1);
-        WaveLayout w{mesh.n,in.L,in.max_m};
-        const size_t wave_input=sizeof(WaveSite)*w.n+sizeof(WaveLevel)*w.levels()+
-                                 sizeof(WaveConstant)*w.pairs();
-        const size_t auxiliary=near+traces+mesh.n*18*sizeof(Image)+in.threads*8*size_t(in.L+1)*(in.L+1);
+        const size_t near=near_size;
+        if(in.blocked) {
+            preferred+=wave_input+sizeof(Mode)*qmax+sizeof(int)*(part+1);
+            preferred+=in.storage=="stream" || in.storage=="grouped" ?
+                (128ULL<<20) : near+mesh.n*(sizeof(DeviceSite)+18*sizeof(DeviceImage));
+        }
+        const size_t resident=economy?weight_cache+(512ULL<<20)+size_t(mesh.n)*
+            (divisions*(sizeof(DeviceSite)+18*sizeof(DeviceImage)+sizeof(size_t))+256):near;
+        const size_t auxiliary=resident+traces+mesh.n*18*sizeof(Image)+in.threads*8*size_t(in.L+1)*(in.L+1);
         if(!in.host) {
             if(in.tile) {
                 gpu_peak+=wave_input;
@@ -256,19 +384,30 @@ void run(Input in) {
             peak=std::max(peak,near+mesh.n*18*sizeof(Image)*(in.blocked?2:1));
         if(in.gpu_weights) {
             peak=std::max<size_t>(peak,256ULL<<20);
-            gpu_peak=std::max<size_t>(gpu_peak,near+(448ULL<<20));
+            if(economy) {
+                gpu_peak=slab_gpu();
+                preferred=gpu_peak+extra_gpu;
+            } else gpu_peak=std::max<size_t>(gpu_peak,near+(448ULL<<20));
         }
         peak+=auxiliary;
         if(in.checks) peak+=12*(2*sizeof(Z)*(8*size_t(mesh.n)+qmax)+sizeof(Mode)*qmax)+
                             in.threads*8*size_t(in.L+1)*(in.L+1);
-        size_t angular_bytes=0,angular_min=0,coefficients=0,compact=0;
+        const size_t solve_peak=peak;
+        size_t angular_bytes=0,angular_min=0,coefficients=0,compact=0,host_peak=0,band_count=0;
         if(in.batch) {
             angular::Layout angular_plan(in.L,in.max_m,in.batch);
             const auto part=angular_plan.slice(0,in.groups?in.groups:angular_plan.V);
             angular_bytes=part.bytes();
             compact=sizeof(float)*angular_plan.compact_offsets(nullptr,in.reciprocal);
             coefficients=in.tile?compact:sizeof(float)*angular_plan.coefficients();
-            peak+=coefficients;
+            // Only the angular table, an input slab, the unpacking slab
+            // and small diagnostics are live during a deferred average.
+            if(deferred) {
+                const angular::Bands bands(angular_plan,in.reciprocal,in.angular_host);
+                band_count=bands.ends.size();
+                host_peak=bands.words*sizeof(float);
+                peak=std::max<size_t>(peak,host_peak+replay_panel+(256ULL<<20));
+            } else peak+=coefficients;
             if(in.gpu_build()) {
                 angular_min=angular::Layout(in.L,in.max_m,1).slice(0,1).bytes();
             } else {
@@ -278,10 +417,25 @@ void run(Input in) {
             }
             disk+=8*8*(2*in.L+1);
         }
+        // A streamed sector is written only after its LU temporaries are
+        // closed. Elsewhere allow all output to overlap with scratch.
+        const size_t shared=weight_spill+traces+
+                            (panel_output?std::max(shared_peak,disk):spilled+disk);
         std::cout << std::setprecision(13)
                   << "{\"points\":"<<samples<<",\"unknowns\":"<<samples*4
                   << ",\"largest_block\":"<<mesh.n*8<<",\"near_bytes\":"<<near
                   << ",\"factor_rows\":"<<factor_rows
+                  << ",\"lu_parts\":"<<(in.blocked?2*divisions:0)
+                  << ",\"lu_economy_bytes\":"<<in.lu.economy
+                  << ",\"lu_weight_cache_bytes\":"<<weight_cache
+                  << ",\"lu_weight_scratch_bytes\":"<<weight_spill
+                  << ",\"lu_lower_savings_bytes\":"<<lower_savings
+                  << ",\"lu_deferred_average\":"<<int(deferred)
+                  << ",\"lu_panel_output\":"<<int(panel_output)
+                  << ",\"lu_host_bands\":"<<band_count
+                  << ",\"lu_host_band_bytes\":"<<host_peak
+                  << ",\"lu_solve_host_bytes\":"<<solve_peak
+                  << ",\"lu_shared_peak_bytes\":"<<shared
                   << ",\"lu_bytes\":"<<sizeof(T)*factor_rows*factor_rows
                   << ",\"block_staged_bytes\":"<<staged<<",\"block_scratch_bytes\":"<<spilled
                   << ",\"t_payload_bytes\":"<<t_payload<<",\"max_rhs\":"<<qmax
@@ -293,6 +447,8 @@ void run(Input in) {
                   << ",\"gpu_angular_bytes_min\":"<<angular_min
                   << ",\"gpu_solver_bytes_min\":"<<gpu_peak
                   << ",\"gpu_requested_bytes\":"<<gpu_peak
+                  << ",\"lu_preferred_gpu_bytes\":"<<preferred
+                  << ",\"lu_preferred_extra_bytes\":"<<extra_gpu
                   << ",\"reduced_weights\":"<<int(reduced_weights)
                   << ",\"coefficient_bytes\":"<<coefficients
                   << ",\"order\":"<<in.L<<",\"max_m\":"<<in.max_m
@@ -309,15 +465,16 @@ void run(Input in) {
     if(in.plan) return;
     std::filesystem::create_directories(in.path);
 #ifdef PRISM_CUDA
+    Staging weights_pool(in.scratch,weight_cache);
     CudaSolver<T> device;
     device.paired=in.paired;
-    Staging pool(in.scratch,in.cache);
+    Staging pool(in.scratch,lu_cache);
+    LuMetrics lu_stats;
     if(in.pinned) device.window.enable(Staging::chunk);
     double largest_cross=0;
     bool stream_used=false;
 #endif
     const double initialized=seconds()-start;
-    Near tables(mesh,in.m);
     bool resident_geometry=false,grouped_geometry=false;
 #ifdef PRISM_CUDA
     // Choose panels before allocating any large workspace. The LU itself
@@ -327,6 +484,8 @@ void run(Input in) {
         const bool small=in.one>=0 && (in.one/2==0 || in.one/2==3);
         const size_t dim=in.blocked?part:size_t(mesh.n)*(small||in.schur?4:8);
         const size_t free=device.available_bytes();
+        if(economy && free<slab_gpu())
+            throw std::runtime_error("insufficient free VRAM for the planned T economy slabs");
         std::cout<<"CUDA free after context MiB "<<free/1048576.<<std::endl;
         if(sizeof(T)*dim*dim+(96ULL<<20)>free)
             throw std::runtime_error("insufficient free GPU memory for the largest dense LU block");
@@ -345,7 +504,7 @@ void run(Input in) {
             q=std::max(q,b.subset(0,in.max_m).size());
         }
         const WaveLayout waves{mesh.n,in.L,in.max_m};
-        const size_t geometry=tables.estimate(in.near)/(reduced_weights?2:1)+
+        const size_t geometry=near_size+
                               mesh.n*(sizeof(DeviceSite)+18*sizeof(DeviceImage));
         if(!in.tile) {
             const size_t solve=sizeof(T)*(dim*(dim+2*q+4*in.probe)+q*q);
@@ -373,7 +532,7 @@ void run(Input in) {
                 throw std::runtime_error("resident geometry and requested CUDA panels exceed free VRAM");
         }
         grouped_geometry=in.blocked && !resident_geometry && in.storage!="stream";
-        if(in.tile) std::cout<<"product weights "<<(resident_geometry?"resident":grouped_geometry?"grouped":"streamed")<<std::endl;
+        if(in.tile) std::cout<<"product weights "<<(economy?"paged":resident_geometry?"resident":grouped_geometry?"grouped":"streamed")<<std::endl;
     }
     device.split_pairs=!in.tile;
 #endif
@@ -381,8 +540,11 @@ void run(Input in) {
 #ifdef PRISM_CUDA
     ProductInfo product;
     const bool direct_weights=in.gpu_weights && (!in.tile || resident_geometry);
-    if(in.gpu_weights) {
-        const auto count=tables.estimate(in.near)/sizeof(double);
+    if(economy) {
+        near_bytes=near_size;
+        product=paged_weights(device,tables,in.near,in.margin,divisions,weights_pool);
+    } else if(in.gpu_weights) {
+        const auto count=near_size/(reduced_weights?sizeof(float):sizeof(double));
         near_bytes=count*(reduced_weights?sizeof(float):sizeof(double));
         void* output=nullptr;
         if(direct_weights) {
@@ -431,7 +593,7 @@ void run(Input in) {
     const bool gpu_pack=gpu_accumulator!=nullptr;
     const bool direct=gpu_pack&&!in.keep;
     const bool pack_host=in.batch&&!gpu_pack&&!in.keep&&in.m!=1.;
-    if(in.batch) angular_data=std::make_unique<angular::Coefficients>(
+    if(in.batch && !deferred) angular_data=std::make_unique<angular::Coefficients>(
                  in.L,in.max_m,in.batch,gpu_accumulator,in.tile!=0,in.reciprocal);
     packed=seconds()-packed;
     double diagnostics=0.;
@@ -441,7 +603,10 @@ void run(Input in) {
     Matrix<Z> t(0,0);
     Matrix<T> block(0,0);
     Probes probes(mesh,in.probe);
-    for(int sector=0;sector<4;++sector) {
+#ifdef PRISM_CUDA
+    size_t written=0,shared_peak=0,spill_peak=0;
+#endif
+    for(int sector:sector_order) {
         if(in.one!=-1 && sector!=in.one/2) continue;
         const int lo=in.one==-1 ? 0 : in.one%2;
         const int hi=in.one==-1 ? 1 : lo;
@@ -455,7 +620,8 @@ void run(Input in) {
             for(int parity_z=first;parity_z<=last;++parity_z) {
                 Basis b(in.L,sector,parity_z);
                 int nq=b.waves.size();
-                if(!direct&&!pack_host) {
+                SectorPanels<T> sector_output;
+                if(!direct&&!pack_host&&!panel_output) {
                     t.nr=t.nc=nq;
                     t.data.assign(size_t(nq)*nq,Z{});
                 }
@@ -478,7 +644,8 @@ void run(Input in) {
                             block.data.resize(size_t(q)*q);
                         }
                         const auto cost=in.blocked?
-                            block_project(device,tables,b,ids,mirror,rhs,block,in.mixed,in.tile,pool):
+                            block_project(device,tables,b,ids,mirror,rhs,block,in.mixed,in.tile,pool,in.lu,lu_stats,
+                                          nullptr,divisions):
                             schur_project(device,tables,b,ids,rhs,block,in.mixed,in.tile,in.stream);
                         stream_used=stream_used||cost.streamed;
                         mat_time+=cost.assembly; rhs_time+=cost.waves;
@@ -488,6 +655,7 @@ void run(Input in) {
                         probes.collect(rhs,0,mirror,b);
                         const auto begin=seconds();
                         if(pack_host) angular::pack_host(*angular_data,b,ids,mirror,in.reciprocal,block,columns);
+                        else if(panel_output) sector_output.add(b,ids,mirror,block);
                         else expand(b,ids,mirror,block,t);
                         packed+=seconds()-begin;
                         continue;
@@ -558,13 +726,38 @@ void run(Input in) {
                         stat.max_defect=std::max(stat.max_defect,std::abs(z.power+z.trace)/(1+z.power));
                         stat.final_defect=std::max(stat.final_defect,std::abs(z.projected+z.trace)/(1+z.projected));
                     }
+                } else if(panel_output) {
+#ifdef PRISM_CUDA
+                    if(pool.disk || pool.used) throw std::logic_error("live LU factors during T output");
+                    spill_peak=std::max(spill_peak,pool.disk_peak);
+                    shared_peak=std::max(shared_peak,written+pool.disk_peak);
+                    pool.disk_peak=0;
+#endif
+                    const auto path=sector_path(in,b);
+                    std::ofstream out(path+".tmp",std::ios::binary);
+                    out.exceptions(std::ios::failbit|std::ios::badbit);
+                    out<<sector_header(in,b);
+                    double io=0.;
+                    sector_output.emit(b,in.reciprocal,in.m==1.,stat,[&](const Z* data,int,int count) {
+                        const double begin=seconds();
+                        out.write(reinterpret_cast<const char*>(data),sizeof(Z)*nq*count);
+                        io+=seconds()-begin;
+                    });
+                    out.close();
+                    std::filesystem::rename(path+".tmp",path);
+#ifdef PRISM_CUDA
+                    written+=std::filesystem::file_size(path);
+                    shared_peak=std::max(shared_peak,written);
+#endif
+                    writer.active+=io;writer.waiting+=io;
+                    diagnostics-=io;
                 } else stat.include(b,t,in.reciprocal);
                 diagnostics+=seconds()-check;
                 const double packing=seconds();
                 if(gpu_pack||pack_host) angular_data->accept(b);
                 else if(angular_data) angular_data->add(b,t);
                 packed+=seconds()-packing;
-                writer.submit(b,t);
+                if(!panel_output) writer.submit(b,t);
                 std::cout<<"cumulative power "<<stat.power<<" ext "<<stat.ext
                          <<" reciprocal "<<std::sqrt(stat.recip/std::max(stat.power,1.e-100))
                          <<" column "<<stat.max_defect<<" t "<<seconds()-start<<std::endl;
@@ -574,9 +767,9 @@ void run(Input in) {
     t=Matrix<Z>(0,0);
     block=Matrix<T>(0,0);
     probes.save(in.path);
-    const double mean_start=seconds();
+    if(deferred) writer.finish();
     angular::Integration integration;
-    if(angular_data) {
+    if(angular_data || deferred || economy) {
         tables.rows.clear();
 #ifdef PRISM_CUDA
         device.resident=false;
@@ -584,9 +777,22 @@ void run(Input in) {
         device.release_arrays();
         device.host_waves.reset();
 #endif
-        integration=angular::integrate(*angular_data,in.path,in.groups);
     }
-    const double mean_time=angular_data ? seconds()-mean_start : 0.;
+    double replay=0.;
+    if(deferred) {
+        const double begin=seconds();
+        angular_data=std::make_unique<angular::Coefficients>(in.L,in.max_m,in.batch,nullptr,true,
+                                                            in.reciprocal,in.angular_host);
+        read_sectors(in,*angular_data);
+        replay=seconds()-begin;
+        packed+=replay;
+    }
+    const double mean_start=seconds();
+    if(angular_data) integration=angular::integrate(*angular_data,in.path,in.groups,in.lu.economy,
+        [&](angular::Coefficients& table){read_sectors(in,table);});
+    replay+=integration.refill_s;
+    packed+=integration.refill_s;
+    const double mean_time=angular_data ? seconds()-mean_start-integration.refill_s : 0.;
     writer.finish();
     const double residual_start=seconds();
     const double relative_residual=residual.verify(mesh,in.L,in.checks,in.m,in.near,in.margin,in.path);
@@ -615,6 +821,15 @@ void run(Input in) {
     field("cuda",1);field("gpu_array_bytes",device.peak);
     field("geometry_resident",int(!in.host && (resident_geometry||!in.tile)));
     field("geometry_grouped",int(grouped_geometry));
+    field("lu_parts",in.blocked?2*divisions:0);
+    field("lu_economy_bytes",in.lu.economy);
+    field("lu_weight_cache_bytes",weights_pool.peak);
+    field("lu_weight_scratch_bytes",weights_pool.disk_peak);
+    field("lu_lower_savings_bytes",lower_savings);
+    field("lu_weight_written_bytes",weights_pool.written);
+    field("lu_weight_read_bytes",weights_pool.read);
+    field("lu_deferred_average",int(deferred));
+    field("lu_replay_s",replay);
     field("gpu_weights",int(in.gpu_weights));field("direct_weights",int(direct_weights));
     if(in.gpu_weights) {
         field("product_images",product.images);field("product_rows",product.rows);
@@ -628,8 +843,10 @@ void run(Input in) {
     field("schur",int(in.schur));field("max_schur_cross",largest_cross);
     field("schur_stream",int(stream_used));
     field("block_lu",int(in.blocked));field("block_staged_bytes",pool.peak);
-    field("block_spill_bytes",pool.disk_peak);field("block_read_bytes",pool.read);
+    field("block_spill_bytes",std::max(pool.disk_peak,spill_peak));field("block_read_bytes",pool.read);
+    if(panel_output)field("lu_shared_used_bytes",shared_peak+weights_pool.disk_peak);
     field("block_written_bytes",pool.written);
+    if(in.blocked) lu_stats.report(field);
     field("lu_pinned_bytes",device.window.capacity*sizeof(T));
     field("lu_transfer_to_gpu_bytes",device.window.sent);
     field("lu_transfer_from_gpu_bytes",device.window.received);
@@ -652,6 +869,8 @@ void run(Input in) {
     field("csca",scale*stat.final_power);field("cext",scale*stat.ext);field("column_defect",stat.final_defect);
     field("save_s",writer.waiting);field("io_active_s",writer.active);
     field("diagnostics_s",diagnostics);field("keep_t",int(in.keep));
+    field("lu_panel_output",int(panel_output));
+    field("lu_host_bands",deferred?angular_data->band_ends.size():0);
     field("residual_sites",std::min(mesh.n,in.checks));
     if(in.checks) {
         field("residual_s",residual_time);

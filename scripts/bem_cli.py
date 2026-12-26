@@ -167,7 +167,8 @@ def common(p, ensemble=False):
         )
     else:
         p.set_defaults(cavity_mu=0.0)
-    p.add_argument("--preset", choices=tuple(prism.PRESETS), default="fast")
+    p.add_argument("--preset", choices=tuple(prism.PRESETS),
+                   help="сетка, по умолчанию fast, при --economy используется fine")
     equipment(p)
     if ensemble:
         p.set_defaults(save_t=False)
@@ -190,7 +191,7 @@ def common(p, ensemble=False):
         "--check",
         "--residual-sites",
         type=prism.site_count,
-        help="число контрольных узлов невязки или all",
+        help="число контрольных узлов невязки или all, при --economy по умолчанию 32",
     )
     angle_args(p)
     orient = p.add_argument_group("Плоские волны")
@@ -310,6 +311,11 @@ def common(p, ensemble=False):
         "--pfft-bricks", dest="pfft", action="store_const", const="bricks",
         help="двухуровневая FFT с блоками поверхности 4×4×4 для --krylov",
     )
+    gpu.add_argument(
+        "--pfft-d6h", choices=("mesh", "near", "lists"),
+        help="симметричная сетка призмы для --pfft или --pfft-bricks. mesh — контроль, "
+        "near — общие ближние веса, lists — также общие списки поправок",
+    )
     gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
     gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
     gpu.add_argument(
@@ -325,7 +331,7 @@ def common(p, ensemble=False):
     tiles.add_argument(
         "--gpu-arrays-gib",
         type=positive,
-        help="бюджет массивов GPU для T или GMRES на треугольниках, ГиБ",
+        help="бюджет массивов GPU для --economy или для T и GMRES на треугольниках, ГиБ",
     )
     js = p.add_argument_group("Призма D6h")
     js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
@@ -363,12 +369,40 @@ def common(p, ensemble=False):
         help="парная сборка CUDA",
     )
     modes = js.add_mutually_exclusive_group()
+    js.add_argument(
+        "--economy", action="store_true",
+        help="для fixed, tmatrix и analytic-average на CUDA D6h, делить LU по бюджету GPU и читать веса с SSD. "
+             "По умолчанию до 20 ГиБ на GPU, временные файлы рядом с результатом",
+    )
     modes.add_argument("--block-lu", action="store_true", help="блочная LU-факторизация CUDA")
     modes.add_argument("--schur-stream", action="store_true", help="потоковое исключение Шура на CUDA")
-    js.add_argument("--lu-scratch", type=Path)
-    js.add_argument("--lu-cache-gib", type=float)
-    js.add_argument("--weight-storage", choices=("auto", "stream", "resident", "grouped"))
-    js.add_argument("--pinned-transfer", action="store_true")
+    js.add_argument("--lu-scratch", type=Path, help="каталог на SSD для временных блоков LU")
+    js.add_argument(
+        "--lu-scratch-gib", type=float,
+        help="для fixed с --economy, общий лимит временных данных LU и весов на всех дисках, ГиБ",
+    )
+    js.add_argument(
+        "--lu-overflow", type=Path, action="append",
+        help="для fixed с --economy, каталог на дополнительном диске, ключ можно повторять",
+    )
+    js.add_argument("--lu-cache-gib", type=float, help="лимит кэша LU в ОЗУ, с --economy сюда входят веса, ГиБ")
+    js.add_argument(
+        "--lu-vram-gib", type=float,
+        help="лимит дополнительного кэша LU на GPU в ГиБ, автоматически по свободной памяти, 0 отключает",
+    )
+    js.add_argument(
+        "--lu-gemm", choices=("auto", "standard", "3m"),
+        help="auto включает 3m для крупных блоков FP32 при --mixed-assembly. "
+             "При интерполяции токов 3m применяется только к факторизации",
+    )
+    js.add_argument(
+        "--weight-storage", choices=("auto", "stream", "resident", "grouped"),
+        help="хранение весов ближних интегралов на GPU или передача по частям",
+    )
+    js.add_argument(
+        "--pinned-transfer", action="store_true",
+        help="окно LU на 32 МиБ в закреплённой ОЗУ и совмещение загрузок с умножениями при наличии места",
+    )
     js.add_argument("--batch", type=int, help="пакет углового интеграла или прямого расчёта назад")
     for key, dtype in (("step", positive), ("near", positive), ("margin", int), ("edge", positive)):
         js.add_argument("--" + key, type=dtype)
@@ -398,9 +432,14 @@ def common(p, ensemble=False):
             "spectral_azimuth",
             "axial_reciprocity",
             "block_lu",
+            "economy",
             "schur_stream",
             "lu_scratch",
+            "lu_scratch_gib",
+            "lu_overflow",
             "lu_cache_gib",
+            "lu_vram_gib",
+            "lu_gemm",
             "weight_storage",
             "paired_assembly",
             "pinned_transfer",
@@ -508,6 +547,26 @@ def validate(a):
         a.task = "numeric-average"
     a.harmonic = a.task in ("tmatrix", "analytic-average")
     a.generic = a.method == "facets" or a.shape not in COLUMNS or a.loss > 0.0
+    a.preset = a.preset or ("fine" if a.economy else "fast")
+    if a.lu_overflow and not a.economy:
+        raise ValueError("--lu-overflow требует --economy")
+    if a.lu_scratch_gib is not None and not a.economy:
+        raise ValueError("--lu-scratch-gib требует --economy")
+    if a.economy:
+        if (a.action == "ensemble" or (a.task != "fixed" and not a.harmonic) or a.generic or a.device != "cuda"
+                or a.fp64 or a.paired_assembly or a.schur_stream or a.gpu_weights is False):
+            raise ValueError("--economy требует fixed, tmatrix или analytic-average, D6h и CUDA FP32")
+        a.block_lu = a.low_memory = a.pinned_transfer = True
+        a.gpu_weights = a.mixed_assembly = True
+        a.gpu_arrays_gib = a.gpu_arrays_gib or 20.0
+        if a.harmonic:
+            if a.lu_overflow or a.lu_scratch_gib is not None:
+                raise ValueError("--lu-overflow и --lu-scratch-gib доступны для --task fixed")
+            if a.engine == "mstm" or a.weight_storage not in (None, "stream"):
+                raise ValueError("Для T-матрицы с --economy нужны потоковые веса и усреднение Гаусса")
+            a.weight_storage = "stream"
+            if a.check is None:
+                a.check = 32
     if not 0 <= a.cavity_mu < 1:
         raise ValueError("--cavity-mu требует 0 ≤ μ < 1")
     if a.cavity_mu and a.shape not in COLUMNS:
@@ -518,6 +577,7 @@ def validate(a):
         raise ValueError("--axial-reciprocity требует одно осевое падение D6h и задачу fixed")
     if a.spectral_azimuth:
         a.block_lu = a.pinned_transfer = True
+    prism.lu_options(a.block_lu, a.bits, a.lu_vram_gib, a.lu_gemm)
     if a.fast_panel or a.spectral_azimuth:
         a.panel_fft = True
     if a.panel_fft and (a.task != "numeric-average" or a.device != "cuda" or a.fp64 or a.generic):
@@ -600,6 +660,13 @@ def validate(a):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
     if a.mlfma and not a.krylov:
         raise ValueError("--mlfma и --mlfma-compact требуют --krylov")
+    if a.pfft_d6h and (
+        not a.pfft or a.method != "facets" or a.shape not in COLUMNS or a.ref
+    ):
+        raise ValueError(
+            "--pfft-d6h требует --method facets, --pfft или --pfft-bricks, "
+            "prism или sciice-column и --ref 0"
+        )
     if a.pfft and not a.krylov:
         raise ValueError("--pfft требует --krylov")
     if a.krylov and (
@@ -618,8 +685,8 @@ def validate(a):
         raise ValueError("--stream-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
     if a.tensor_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
         raise ValueError("--tensor-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
-    if a.gpu_arrays_gib is not None and not a.generic:
-        raise ValueError("--gpu-arrays-gib применяется на треугольниках, выберите --method facets")
+    if a.gpu_arrays_gib is not None and not (a.generic or a.economy):
+        raise ValueError("--gpu-arrays-gib требует --method facets или --economy")
     if a.device != "cuda" and (
         a.paired_assembly
         or a.mixed_assembly
@@ -638,7 +705,7 @@ def validate(a):
     if not a.harmonic and (
         (a.mixed_assembly and not direct_blocks)
         or a.gpu_tile is not None
-        or (a.gpu_arrays_gib is not None and not a.krylov)
+        or (a.gpu_arrays_gib is not None and not (a.krylov or a.economy))
         or (a.block_lu and not direct_blocks)
         or a.schur_stream
         or (a.lu_scratch and not direct_blocks)
@@ -647,7 +714,7 @@ def validate(a):
         or (a.pinned_transfer and not direct_blocks)
         or a.mmax is not None
         or a.raw
-        or (a.check is not None and not a.generic)
+        or (a.check is not None and not a.generic and not (direct_blocks and a.task == "fixed"))
     ):
         raise ValueError("параметры сборки T несовместимы с прямой плоской волной")
     if a.task not in ("analytic-average", "backscatter") and a.batch is not None:
@@ -692,6 +759,12 @@ def validate(a):
         )
     if a.out is None:
         a.out = Path("runs") / f"{Path(a.shape).stem}_ka{a.ka:g}_{a.task}"
+    if a.economy and a.lu_scratch is None:
+        a.lu_scratch = a.out.parent
+        if a.harmonic:
+            # Planning must not create output folders. Existing ancestors
+            # occupy the same volume as newly created descendants.
+            a.lu_scratch = next(p for p in a.out.resolve().parents if p.is_dir())
     if a.action == "ensemble" and a.resume:
         a.keep_members = True
     elif not a.plan:
@@ -768,6 +841,8 @@ def restore_angles(a, result):
 def general_inputs(a):
     ref = (1 if a.shape == "sphere" else 0) if a.ref is None else a.ref
     m = load_mesh(a.shape, a.ka, aspect=a.aspect, ref=ref, strict=a.strict_mesh, cavity_mu=a.cavity_mu)
+    if a.pfft_d6h:
+        m.report["aspect"] = a.aspect
     removed = len(m.report["removed_triangles"])
     changed = m.report["reoriented_triangles"]
     if removed or changed:
@@ -821,6 +896,7 @@ def general_inputs(a):
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
         **({"mlfma": a.mlfma} if a.mlfma else {}),
         **({"pfft": a.pfft} if a.pfft else {}),
+        **({"pfft_d6h": a.pfft_d6h} if a.pfft_d6h else {}),
         **({"krylov": True} if a.krylov else {}),
         **({"max_patch_edge": a.max_patch_edge} if a.max_patch_edge is not None else {}),
         **{
@@ -1043,6 +1119,8 @@ def harmonic_options(a):
         "gpu_tile",
         "lu_scratch",
         "lu_cache_gib",
+        "lu_vram_gib",
+        "lu_gemm",
         "weight_storage",
         "memory_gib",
         "step",
@@ -1055,6 +1133,8 @@ def harmonic_options(a):
             argv.extend(["--" + key.replace("_", "-"), val])
     if a.order is not None:
         argv.extend(["--lmax", a.order])
+    if a.economy:
+        argv.extend(["--economy-gpu-gib", a.gpu_arrays_gib])
     if a.check is not None:
         argv.extend(["--residual-sites", a.check])
     opts = prism.parse_args(list(map(str, argv)))
@@ -1075,13 +1155,15 @@ def sector(a):
             bits=a.bits,
             native_command=cmd + ["--out", str(a.out)],
             gpu_solve_gib=plan["gpu_solver_bytes_min"] / facets.GIB,
+            lu_preferred_gpu_gib=plan.get("lu_preferred_gpu_bytes", 0) / facets.GIB,
             gpu_angular_min_gib=plan.get("gpu_angular_bytes_min", 0) / facets.GIB,
             angular_before_batch_reduction_gib=plan["angular_bytes"] / facets.GIB,
             output_arrays_gib=plan["file_bytes"] / facets.GIB,
             t_disk_gib=plan["t_payload_bytes"] / facets.GIB
             if (not opts.discard_t or opts.engine == "mstm")
             else 0.0,
-            scratch_gib=plan["block_scratch_bytes"] / facets.GIB,
+            scratch_gib=(plan["block_scratch_bytes"] + plan.get("lu_weight_scratch_bytes", 0)) / facets.GIB,
+            shared_peak_gib=plan.get("lu_shared_peak_bytes", plan["file_bytes"] + plan["block_scratch_bytes"]) / facets.GIB,
         )
         return facets.Result(plan, a.theta)
     prism.run(opts)
@@ -1107,6 +1189,8 @@ def sector(a):
         gpu_weights=bool(meta.get("gpu_weights")),
         gpu_array_bytes=meta.get("gpu_array_bytes"),
     )
+    if a.block_lu:
+        r.update(prism.lu_report(meta))
     for k in ("near_s", "assembly_s", "waves_s", "solve_s", "projection_s", "pack_s", "angular_s"):
         r[k] = meta[k]
     matrix = None
@@ -1145,6 +1229,12 @@ def incident(a):
         pinned_transfer=a.pinned_transfer,
         scratch=a.lu_scratch,
         lu_cache_gib=a.lu_cache_gib,
+        lu_vram_gib=a.lu_vram_gib,
+        lu_gemm=a.lu_gemm,
+        economy_gpu_gib=a.gpu_arrays_gib if a.economy else None,
+        overflow=a.lu_overflow,
+        scratch_gib=a.lu_scratch_gib,
+        checks=a.check,
         gpu_weights=a.gpu_weights,
         fold=not a.full_orbit,
         low_memory=a.low_memory,

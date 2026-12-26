@@ -1,6 +1,7 @@
 #include "angular.hpp"
 #include <iostream>
 #include <memory>
+#include <chrono>
 
 #ifdef PRISM_CUDA
 #include "cuda.hpp"
@@ -210,6 +211,7 @@ void reduce(Layout d,int count,const float* amp,const double* weight,double* tmp
 }
 
 static std::vector<double> evaluate(Coefficients& coefficients,Layout d) {
+    if(!d.kernel_indices_fit()) throw std::invalid_argument("oversized angular kernel slice");
     std::cout<<"angular Gauss nodes "<<d.L+1<<" characters "<<d.V<<" batch "<<d.batch
              <<" MiB "<<d.bytes()/1048576.<<std::endl;
     Algebra alg;
@@ -310,8 +312,11 @@ static std::vector<double> evaluate(Coefficients& coefficients,Layout d) {
     return result;
 }
 
-Integration integrate(Coefficients& coefficients,const std::string& path,int groups) {
+Integration integrate(Coefficients& coefficients,const std::string& path,int groups,size_t gpu_limit,
+                      const std::function<void(Coefficients&)>& refill) {
     if(coefficients.mask!=255) throw std::invalid_argument("angular quadrature needs all eight sectors");
+    if(coefficients.band_ends.size()>1 && !refill)
+        throw std::invalid_argument("successive angular host bands require a sector reader");
     auto& d=coefficients.layout;
     if(!groups) groups=d.V;
     if(groups<1) throw std::invalid_argument("invalid azimuthal batch");
@@ -323,9 +328,10 @@ Integration integrate(Coefficients& coefficients,const std::string& path,int gro
     checked(cudaMemGetInfo(&free_bytes,&total_bytes),"available CUDA memory for orientation average");
     constexpr size_t reserve=512ULL<<20;
     if(free_bytes<=reserve)throw std::runtime_error("insufficient GPU memory for orientation average");
-    const size_t limit=free_bytes-reserve;
+    const size_t limit=std::min(free_bytes-reserve,gpu_limit?gpu_limit:size_t(-1));
     const size_t permanent=resident?sizeof(float)*d.coefficients():0;
 #else
+    (void)gpu_limit;
     const bool resident=!coefficients.indices();
     const size_t limit=std::numeric_limits<size_t>::max();
     const size_t permanent=sizeof(float)*coefficients.entries.size();
@@ -342,11 +348,20 @@ Integration integrate(Coefficients& coefficients,const std::string& path,int gro
     // The azimuth integrals remove all cross terms between distinct v.
     // A band of Fourier indices can therefore be contracted independently.
     Integration info;
+    size_t band=0;
     for(int start=0;start<d.V;) {
+        if(start==coefficients.band_ends[band]) {
+            const auto begin=std::chrono::steady_clock::now();
+            coefficients.reset_band(++band);
+            refill(coefficients);
+            if(coefficients.mask!=255) throw std::invalid_argument("incomplete angular host band");
+            info.refill_s+=std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+        }
         // High azimuthal differences contain fewer (out_m,in_m) pairs.
         // Use the saved space to amortize rotation tables across more v.
-        int width=std::min(groups,d.V-start);
-        while(width>0 && needed(d.slice(start,width))>limit) --width;
+        int width=std::min(groups,coefficients.band_ends[band]-start);
+        while(width>0 && (!d.slice(start,width).kernel_indices_fit() ||
+                           needed(d.slice(start,width))>limit)) --width;
         if(!width)throw std::runtime_error("insufficient memory for angular slice");
         const auto part=d.slice(start,width);
         auto partial=evaluate(coefficients,part);

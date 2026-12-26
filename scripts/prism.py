@@ -18,6 +18,7 @@ from .mean_surface import mean, gauss_mean, error, SO3
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build" / "prism"
 GIB = 2**30
+NATIVE_MAX_DEGREE = 624
 # Maximum centre spacing in k0^-1 units at m=1.3116, mapping parameter,
 # correction radius, quadrature margin and angular transition widths.
 PRESETS = {
@@ -77,7 +78,9 @@ def polar_batch(order, mmax):
     n = 8 * ((order + 8) // 8)
     k = 8 * ((2 * order + 8) // 8)
     e = 8 * ((2 * mmax + 8) // 8)
-    return min(8, (2**31 - 1) // max(n * k * e, 8 * k * k * (mmax // 3 + 1)))
+    # At high orders the native integrator splits the Fourier characters
+    # before dispatch. One polar node always fits the checked native limit.
+    return max(1, min(8, (2**31 - 1) // max(n * k * e, 8 * k * k * (mmax // 3 + 1))))
 
 
 def available():
@@ -95,6 +98,26 @@ def build_if_needed(binary, engine):
             check=True,
             stdout=sys.stderr,
         )
+
+
+def lu_options(blocked, bits, vram_gib=None, gemm=None):
+    """Options shared by spherical and plane-wave CUDA block solves."""
+    if not blocked and (vram_gib is not None or gemm is not None):
+        raise ValueError("--lu-vram-gib and --lu-gemm require --block-lu")
+    options = []
+    if vram_gib is not None:
+        if type(vram_gib) not in (int, float) or not 0 <= vram_gib < 2**30:
+            raise ValueError("--lu-vram-gib must be a nonnegative, finite cache limit")
+        options.extend(["--lu-vram-bytes", str(int(vram_gib * GIB))])
+    if gemm is not None:
+        if gemm not in ("auto", "standard", "3m") or (gemm == "3m" and bits != 32):
+            raise ValueError("--lu-gemm requires auto, standard or 3m (FP32 only)")
+        options.extend(["--lu-gemm", gemm])
+    return options
+
+
+def lu_report(meta):
+    return {k: v for k, v in meta.items() if k.startswith(("lu_", "block_"))}
 
 
 def make_plan(args):
@@ -157,6 +180,15 @@ def make_plan(args):
         cmd.append(
             "--block-lu" if args.block_lu else "--schur-stream" if args.schur_stream else "--schur"
         )
+    cmd.extend(lu_options(args.block_lu, 64 if args.fp64 else 32, args.lu_vram_gib, args.lu_gemm))
+    if args.economy_gpu_gib is not None:
+        if not (0 < args.economy_gpu_gib < 2**30 and args.block_lu and args.mixed_assembly
+                and args.low_memory and args.gpu_weights and args.lu_scratch is not None
+                and args.weight_storage == "stream" and args.engine in ("gauss", "none")
+                and not (args.fp64 or args.probes)):
+            raise ValueError("T economy needs FP32 CUDA mixed block LU, low memory, streamed GPU "
+                             "weights, scratch and either Gauss averaging or T output")
+        cmd.extend(["--economy-gpu-bytes", str(int(args.economy_gpu_gib * GIB))])
     if args.lu_scratch is not None:
         if not args.block_lu or not args.lu_scratch.is_dir():
             raise ValueError("--lu-scratch requires --block-lu and an existing directory")
@@ -198,12 +230,27 @@ def make_plan(args):
     )
     if nbytes is not None:
         budget = min(nbytes, budget)
+    if args.economy_gpu_gib is not None and gauss and "--skip-t-files" not in cmd:
+        # The compact coefficients are read back only after the LU stage.
+        # Reserve headroom for the remaining mesh, diagnostics and panels.
+        cap = int(.90 * budget) if budget else 32 * GIB
+        cmd.extend(["--angular-host-bytes", str(max(1, cap))])
     emulate = args.device == "cuda" and getattr(args, "plan", False)
     if getattr(args, "plan", False):
         build_if_needed(BINARY, "none")
     while True:
         planner = [str(BINARY), "--plan-cuda", *cmd[1:]] if emulate else [*cmd, "--plan-json"]
         plan = json.loads(subprocess.check_output(planner, env=env))
+        if (args.economy_gpu_gib is not None and args.lu_cache_gib is None
+                and "--lu-cache-bytes" not in cmd and budget):
+            # Start with a zero-cache bound. Spend only the remaining space
+            # and leave one GiB for Python, BLAS and driver allocations.
+            # Deferred averaging releases the factor cache before the first
+            # band. Its memory can also serve as a cache during the solve.
+            live = plan["lu_solve_host_bytes"] if plan.get("lu_deferred_average") else plan["array_bytes"]
+            spare = max(0, int(budget) - live - GIB)
+            cmd.extend(["--lu-cache-bytes", str(min(32 * GIB, spare))])
+            continue
         if budget is None or plan["array_bytes"] + 256 * 2**20 <= budget:
             break
         if "--low-memory" not in cmd:
@@ -263,10 +310,11 @@ def run(args):
     folder.mkdir(exist_ok=True, parents=True)
     if shutil.disk_usage(folder).free < plan["file_bytes"] + 2**24:
         raise OSError("insufficient space for T blocks")
-    if plan.get("block_scratch_bytes"):
+    temporary = plan.get("block_scratch_bytes", 0) + plan.get("lu_weight_scratch_bytes", 0)
+    if temporary:
         scratch = args.lu_scratch
         shared = scratch.stat().st_dev == folder.stat().st_dev
-        quota = plan["block_scratch_bytes"] + (plan["file_bytes"] if shared else 0)
+        quota = plan.get("lu_shared_peak_bytes", temporary + plan["file_bytes"]) if shared else temporary
         if shutil.disk_usage(scratch).free < quota + 2**28:
             raise OSError("insufficient temporary space for LU tiles")
     write_json(folder / "plan.json", plan)
@@ -389,10 +437,17 @@ def parse_args(argv=None):
         help="CUDA storage of immutable geometry and product weights across sectors",
     )
     parser.add_argument(
-        "--block-lu", action="store_true", help="use up to four CUDA block rows with local pivoting"
+        "--block-lu", action="store_true", help="use CUDA block rows with local pivoting"
     )
+    parser.add_argument("--economy-gpu-gib", type=float, help="adapt CUDA T slabs and bound array storage in GiB")
     parser.add_argument(
         "--pinned-transfer", action="store_true", help="use one 32 MiB page-locked buffer for block LU"
+    )
+    parser.add_argument(
+        "--lu-vram-gib", type=float, help="cap optional device cache in GiB (0 disables it)"
+    )
+    parser.add_argument(
+        "--lu-gemm", choices=("auto", "standard", "3m"), help="complex block updates (3m is FP32 only)"
     )
     parser.add_argument(
         "--lu-scratch",

@@ -3,6 +3,9 @@
 #include "../surface/packing.hpp"
 #include "../surface/solver.hpp"
 #include "../surface/staging.hpp"
+#include "../surface/lu_plan.hpp"
+#include "../surface/sector_panels.hpp"
+#include "../surface/residual.hpp"
 #include "../surface/source_panels.hpp"
 #include <iostream>
 #include <limits>
@@ -46,6 +49,74 @@ void check_storage() {
                 throw std::runtime_error("LU storage sizes");
         }
         if(pool.used||pool.disk) throw std::runtime_error("LU scratch leak");
+    }
+    // Break an element, not just a column, at the volume boundary.
+    std::vector<ScratchVolume> disks{{".",79},{".",173},{".",400}};
+    Staging pool(".",sizeof(C)*2);
+    pool.volumes=&disks;
+    {
+        Saved<C> block(pool,60);
+        std::vector<C> copy;
+        block.transfer<true>(0,60,copy,[](C* p,size_t j,size_t n) {
+            for(size_t u=0;u<n;++u) p[u]=C(u+j,2*(u+j));
+        });
+        block.transfer<false>(4,51,copy,[](const C* p,size_t j,size_t n) {
+            for(size_t u=0;u<n;++u)
+                if(p[u]!=C(4+u+j,2*(4+u+j))) throw std::runtime_error("multi-volume read");
+        });
+        if(!disks[2].used) throw std::runtime_error("missing spill volume");
+        bool failed=false;
+        try { Saved<C> overflow(pool,61); }
+        catch(const std::runtime_error&) {failed=true;}
+        if(!failed) throw std::runtime_error("exceeded scratch volume budget");
+    }
+    for(auto& s:disks) if(s.used) throw std::runtime_error("scratch volume leak");
+}
+void check_lu_layout() {
+    const LuOptions defaults;
+    // The 436608-node axial case has six equal parts. Only the first V
+    // and all six RHS tiles fit on the GPU. Three more lower slots in
+    // RAM minimize file traffic. These checks do not allocate the tiles.
+    {
+        const auto parts=slabs(18192,0,3);
+        const size_t d=parts.front().rows(),cols=728,ram=(29ULL<<30)/sizeof(C);
+        const auto layout=lu_layout(6,d,cols,2048,cols,((20ULL<<30)-15324365824ULL)/sizeof(C),true);
+        if(layout.lower!=1 || layout.cached_rhs()!=6 ||
+           lu_lower_reserve(parts,layout,cols,ram)!=3*d*d ||
+           lu_lower_reserve(parts,layout,cols,0) ||
+           lu_lower_reserve(parts,layout,cols,30*d*d))
+            throw std::runtime_error("host lower row reservation");
+        Staging pool(".",161);
+        Saved<C> upper(pool,20,8*sizeof(C)),lower(pool,8);
+        if(upper.cached!=12 || lower.cached!=8 || pool.used!=160 || pool.disk!=64)
+            throw std::runtime_error("host cache precedence");
+    }
+    if(defaults.three_m(4095,true,true) || !defaults.three_m(4096,true,true) ||
+       defaults.three_m(4200,false,true) || defaults.three_m(4200,true,false) ||
+       lu_panel_width(68,2048)!=68 || lu_panel_width(2048,231)!=224)
+        throw std::runtime_error("LU automatic policy");
+    // Enumerate the transition points between spilled, partial and
+    // resident layouts, without a CUDA runtime or memory allocations.
+    constexpr size_t d=17,tile=d*d;
+    for(int parts:{2,3,4,6,12,20,26,64}) for(bool pinned:{false,true}) for(size_t cols:{3u,17u,31u})
+    for(size_t span:{d,cols}) for(size_t width:{5u,17u}) {
+        const int upper=parts*(parts-1)/2;
+        const size_t all=(parts-2+upper)*tile+(parts-1)*d*cols;
+        for(size_t budget=0;budget<=all;++budget) {
+            const auto plan=lu_layout(parts,d,cols,width,span,budget,pinned);
+            const auto reused=plan.reuse_lower(parts,d*cols);
+            if(plan.words()>budget || plan.lower>=parts || plan.upper>upper ||
+               plan.cached_rhs()+reused>parts || reused*d*cols>plan.lower_words ||
+               plan.cached_rhs()>parts || (plan.cached_rhs() && span<cols) ||
+               (plan.overlap && (!pinned || width>=d)) ||
+               plan.lower_words!=tile*(plan.lower-int(plan.lower==parts-1)) ||
+               plan.right_words!=plan.rights*d*cols || plan.upper_words!=plan.upper*tile ||
+               plan.panel_words!=(plan.overlap?d*width:0) ||
+               (!budget && (plan.lower || plan.cached_rhs() || plan.upper)) ||
+               (budget==all && span>=cols && (plan.words()!=all || plan.overlap ||
+                   plan.lower!=parts-1 || plan.upper!=upper || plan.cached_rhs()!=parts)))
+                throw std::runtime_error("LU device cache budget");
+        }
     }
 }
 double check_packing(bool project) {
@@ -142,7 +213,7 @@ double check_waves() {
             std::vector<ComplexPair<double>> x(n*q),y(n*q);
             for(int j=0;j<q;++j) for(int i=0;i<mesh.n;++i)
                 view.synthesize(i,j,mirror,basis.waves[ids[j]],x.data(),y.data());
-            for(Slab r:slabs(mesh.n,mirror)) {
+            for(int cuts:{2,3,7}) for(Slab r:slabs(mesh.n,mirror,cuts)) {
                 std::vector<ComplexPair<double>> xp(r.rows()*q),yp(r.rows()*q);
                 for(int j=0;j<q;++j) for(int i=r.first;i<r.first+r.count;++i) {
                     const auto m=basis.waves[ids[j]];
@@ -343,9 +414,110 @@ double verify(double x,double m,double reach,double aspect) {
     return max_gap;
 }
 
+// Build a right side for which the deterministic phase sum cancels.
+// One polarization is genuinely zero. It must remain zero in the check.
+void check_plane_codes() {
+    const Basis b(0,2,1);
+    constexpr int n=5,sites=3,cols=6;
+    for(int mirror:{0,1}) {
+        const int rows=mirror?4:8;
+        Matrix<C> rhs(n*rows,cols);
+        CodedCurrents seed(b,mirror,rhs.nr,cols);
+        for(int i=0;i<rhs.nr;++i)
+            for(int j:{0,2,4})
+                rhs(i,j)=C(Z(i+1,3-i)*(j==4?-2.:1.)*std::conj(seed.phases(j,0)));
+        const auto input=rhs.data;
+        CodedCurrents code(b,mirror,rhs,sites);
+        if(!code.rephased[0] || code.rephased[1] || input!=rhs.data)
+            throw std::runtime_error("plane-wave residual sign selection");
+        code.accumulate(rhs);
+        for(int t=0;t<sites;++t) for(int a=0;a<rows;++a) {
+            const int i=4*(residual_site(t,n,sites)+(a>=4?n:0))+a%4;
+            const auto v=code.incident_rows(t*rows+a,0);
+            if(v!=code.current(i,0) || std::norm(v)<6*std::norm(Z(i+1,3-i)) ||
+               code.incident_rows(t*rows+a,1)!=Z{} || code.current(i,1)!=Z{})
+                throw std::runtime_error("plane-wave residual phase mismatch");
+        }
+    }
+}
+
+void check_sector_panels() {
+    for(int s=0;s<4;++s) for(int h:{0,1}) for(bool projected:{false,true}) {
+        const int L=(s==1 && h && projected)?96:14;
+        const Basis b(L,s,h);
+        const int n=b.waves.size(),max_m=h?L:5;
+        Matrix<Z> t(n,n);
+        SectorPanels<C> panels;
+        for(int mirror:{-1,0,1}) {
+            if(bool(mirror)!=(s==0 || s==3))continue;
+            auto ids=b.subset(mirror,max_m);
+            Matrix<C> q(ids.size(),ids.size());
+            for(int j=0;j<q.nc;++j) for(int i=0;i<q.nr;++i)
+                q(i,j)=C(.017f*(2*j-4*i+mirror),-.032f*(j+3*i-7));
+            expand(b,ids,mirror,q,t);
+            panels.add(b,ids,mirror,q);
+        }
+        Stats expected,actual;
+        expected.include(b,t,projected);
+        int next=0;
+        panels.emit(b,projected,false,actual,[&](const Z* p,int j,int cols) {
+            if(j!=next || !std::equal(p,p+size_t(cols)*n,t.col(j)))
+                throw std::runtime_error("physical column reconstruction");
+            next+=cols;
+        });
+        if(next!=n || expected.power!=actual.power || expected.ext!=actual.ext ||
+           expected.final_power!=actual.final_power || expected.final_defect!=actual.final_defect ||
+           expected.max_defect!=actual.max_defect ||
+           std::abs(actual.recip-expected.recip)>1.e-12*(1.+expected.recip))
+            throw std::runtime_error("streaming T sector diagnostic");
+    }
+}
+
+// Test the native high-degree path without allocating any dense T block.
+// The angular strides and the test sums include both extreme azimuths.
+void check_high_degree() {
+    constexpr int L=native_max_degree;
+    const angular::Layout grid(L,L,1);
+    if(grid.P<1 || grid.V!=L/3+1 || grid.slice(0,1).bytes()>(size_t(20)<<30) ||
+       !grid.slice(0,1).kernel_indices_fit() || grid.kernel_indices_fit())
+        throw std::runtime_error("unexpected angular slice at the native order ceiling");
+    size_t pairs=0;
+    for(int s=0;s<4;++s) {
+        const auto n=Basis(L,s,0).waves.size();
+        if(n>65535 || n*n>size_t(std::numeric_limits<unsigned>::max()))
+            throw std::runtime_error("sector exceeds native linear index");
+    }
+    for(int v=0;v<grid.V;++v) {
+        const auto slice=grid.slice(v,1);
+        for(int t=6*v-L;t<=L;++t) {
+            if(size_t(grid.pair(v,t))!=pairs || slice.pair(v,t)!=t+L-6*v)
+                throw std::runtime_error("angular slice order mismatch");
+            ++pairs;
+        }
+    }
+    if(pairs!=size_t(grid.P))throw std::runtime_error("incomplete angular slice coverage");
+    angular::RotationConstants tab(grid.N);
+    const angular::RotationTables data{tab.log_binomial.data(),tab.inverse.data(),grid.N};
+    double worst=0.;
+    for(double beta:{.003,.25,1.15,pi/2,2.4,pi-.003}) for(int m:{0,1,118,402,L-1,L}) {
+        double sum=0.;
+        for(int k=-L;k<=L;++k)
+            angular::rotate_degrees(data,angular::Angle::from(beta),m,k,L,[&](int degree,double x) {
+                if(degree==L)sum+=x*x;
+            });
+        if(!(std::abs(sum-1)<5.e-9))throw std::runtime_error("high-order Wigner norm");
+        worst=std::max(worst,std::abs(sum-1));
+    }
+    std::cout<<"Wigner norm at L "<<L<<" error "<<worst<<"\n";
+}
+
 int main() {
     omp_set_num_threads(2);
+    check_plane_codes();
     check_storage();
+    check_lu_layout();
+    check_high_degree();
+    check_sector_panels();
     std::cout<<"reduced packing gaps "<<check_packing(true)<<" "<<check_packing(false)<<"\n";
     std::cout<<"wave relative gap "<<check_waves()<<"\n";
     for(double gap:{verify(1.,1.,0.,1.4),verify(5.,1.3116,5.,1.6495721976846451),

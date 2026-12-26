@@ -78,6 +78,19 @@ struct Job {
 #ifndef PRISM_MLFMA
             if(gmres.compact_waves)throw std::invalid_argument("compact waves require the MLFMA binary");
 #endif
+            // The tag precedes the integer patch hierarchy. Older binaries
+            // reject the tag rather than silently ignoring a compressed plan.
+#ifdef PRISM_PFFT
+            input>>std::ws;
+            if(input.peek()=='d') {
+                std::string mode;
+                input>>mode;
+                if(mode!="d6h-near" && mode!="d6h-lists")
+                    throw std::invalid_argument("invalid pFFT orbit mode");
+                gmres.near_orbits=true;
+                gmres.correction_orbits=mode=="d6h-lists";
+            }
+#endif
             gmres.parent.resize(faces);
             for(int j=0;j<faces;++j)
                 if(!(input>>gmres.parent[j]) || gmres.parent[j]<0 ||
@@ -89,6 +102,12 @@ struct Job {
                 if(!(window>>mib)||mib<1||mib>8192)
                     throw std::invalid_argument("invalid GMRES near window");
                 gmres.window=size_t(mib)<<20;
+#ifdef PRISM_PFFT
+                // Older standalone inputs contain just the window size.
+                window>>std::ws;
+                if(!window.eof() && (!(window>>gmres.fft_reserve)||gmres.fft_reserve>=gmres.budget))
+                    throw std::invalid_argument("invalid pFFT workspace reservation");
+#endif
             }
             krylov=true;
 #else
@@ -622,6 +641,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #endif
 #ifdef PRISM_PFFT
         field("pfft_applications",iterative.fft_applications);
+        if(job.gmres.near_orbits) {
+            field("pfft_near_group",24);
+            field("pfft_correction_group",job.gmres.correction_orbits?24:1);
+        }
         field("pfft_correction_pairs",iterative.fft_pairs);
         field("pfft_bytes",iterative.fft_bytes);
 #endif

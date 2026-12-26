@@ -74,7 +74,7 @@ struct Plan {
             std::getline(f,head);
             std::istringstream parser(head);
             if(!(parser>>tag>>x>>index>>aspect>>order>>nr>>nt>>sec>>parity>>n)
-               || sec!=s || parity!=h || order<L || order>440
+               || sec!=s || parity!=h || order<L || order>native_max_degree
                || size_t(n)!=Basis(order,s,h).waves.size())
                 throw std::invalid_argument("invalid T header "+path);
             const double mu=column_cavity(tag);
