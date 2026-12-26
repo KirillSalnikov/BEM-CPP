@@ -363,22 +363,43 @@ def polarization_plot(folder, data):
 
 
 def d6h_resources(folder, series):
-    """Plot measurements only. A CPU-only run has no point on the GPU axis."""
-    from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, NullFormatter
+    """Distinguish local measured exponents from the operation count of dense LU."""
+    from matplotlib.ticker import FixedLocator, LogFormatterMathtext, LogLocator, NullFormatter
 
     with series.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
-    fig, axes = plt.subplots(2, 2, figsize=(11.5, 6.7))
-    fig.subplots_adjust(hspace=.39, wspace=.23, top=.82, bottom=.10, left=.08, right=.97)
-    fig.text(.08, .96, "Полый столбик SciIce   ·   μ = 0,8", fontsize=16, weight="bold", va="top")
-    fig.text(.08, .90, "Ryzen 9 7950X   +   RTX 3090 Ti     /     standard     /     FP32",
-             fontsize=10, va="top")
+
+    def power(task, field):
+        samples = sorted((int(r["ka"]), float(r[field])) for r in rows
+                         if r["task"] == task and r["profile"] == "block-lu"
+                         and 100 <= int(r["ka"]) <= 200)
+        if [k for k, _ in samples] != [100, 120, 150, 175, 200]:
+            raise ValueError("D6h fit requires the five block-LU measurements at ka=100…200")
+        k, values = np.asarray(samples).T
+        exponent = np.polyfit(np.log(k / 100), np.log(values), 1)[0]
+        return r"$(ka)^{" + f"{exponent:.2f}".replace(".", "{,}") + "}$"
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8.5))
+    fig.subplots_adjust(hspace=.55, wspace=.21, top=.79, bottom=.18, left=.08, right=.97)
+    fig.text(.08, .97, "Полый столбик SciIce   ·   μ = 0,8", fontsize=16, weight="bold", va="top")
+    fig.text(.08, .92, "Ryzen 9 7950X   +   RTX 3090 Ti     /     standard     /     FP32", va="top")
+    fig.text(.97, .899, "Обе оси логарифмические", ha="right", fontsize=10)
     fields = [("wall_s", "Полное время, с"), ("rss_gib", "ОЗУ, ГиБ"),
               ("vram_gib", "Видеопамять, ГиБ"), ("ssd_peak_gib", "Место на SSD, ГиБ")]
     x = sorted({int(row["ka"]) for row in rows})
     for ax, (field, title) in zip(axes.flat, fields):
-        ax.set_title(title, fontsize=12, loc="left")
+        ax.set_title(title, fontsize=13, loc="left", pad=27)
         ax.set(xscale="log", yscale="log", xlim=(x[0] / 1.06, x[-1] * 1.06))
+        if field in ("wall_s", "ssd_peak_gib"):
+            ax.text(0, 1.045, r"Замеры $100\leq ka\leq 200$", transform=ax.transAxes)
+            ax.text(.41, 1.045, r"$\propto$ " + power("tmatrix", field),
+                    transform=ax.transAxes, color=BLUE, fontsize=11)
+            fixed = r"$\propto$ " + power("fixed", field) if field == "wall_s" else "≈ 1,07 МиБ"
+            ax.text(.74, 1.045, fixed, transform=ax.transAxes, color=ORANGE, fontsize=11)
+        else:
+            note = (r"При $ka=200$ в ОЗУ перенесено 16,26 ГиБ блоков LU"
+                    if field == "rss_gib" else "Объём кэша LU ограничен памятью карты")
+            ax.text(0, 1.045, note, transform=ax.transAxes)
         for task, label, color, marker in [
             ("tmatrix", "T-матрица с записью", BLUE, "o"),
             ("fixed", "Одна ориентация", ORANGE, "s"),
@@ -389,18 +410,24 @@ def d6h_resources(folder, series):
                     markeredgewidth=.7, markeredgecolor="white", linewidth=2)
         ax.set_axisbelow(True)
         ax.grid(which="major", color=LIGHT, linewidth=.8)
+        ax.grid(axis="y", which="minor", color=LIGHT, linewidth=.55, alpha=.55)
         ax.xaxis.set_major_locator(FixedLocator([n for n in (10, 20, 40, 60, 100, 150, 200, 250, 300)
                                                 if n in x]))
+        ax.xaxis.set_major_formatter("{x:g}")
         ax.yaxis.set_major_locator(LogLocator(numticks=10))
-        for axis in (ax.xaxis, ax.yaxis):
-            axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}".replace(".", ",")))
-            axis.set_minor_formatter(NullFormatter())
+        ax.yaxis.set_major_formatter(LogFormatterMathtext(base=10))
+        ax.yaxis.set_minor_locator(LogLocator(subs=(2, 5), numticks=30))
+        ax.yaxis.set_minor_formatter(NullFormatter())
+        ax.xaxis.set_minor_formatter(NullFormatter())
         ax.tick_params(which="minor", length=0)
         ax.margins(y=.10)
     for ax in axes[1]:
         ax.set_xlabel("Размерный параметр $ka$")
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper right",
-               bbox_to_anchor=(.975, .975), frameon=False, fontsize=11)
+               bbox_to_anchor=(.98, .986), frameon=False, fontsize=11, ncol=2)
+    fig.text(.08, .055, r"Неизвестные   $N = O((ka)^2)$", fontsize=11)
+    fig.text(.36, .055, r"Плотная LU-факторизация   $O(N^3) = O((ka)^6)$", fontsize=11)
+    fig.text(.735, .055, r"Хранение факторов   $O((ka)^4)$", fontsize=11)
     save(fig, folder, "d6h-resources")
 
 
