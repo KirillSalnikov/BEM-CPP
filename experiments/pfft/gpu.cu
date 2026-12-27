@@ -103,6 +103,34 @@ __global__ void transfer(C *grid, C *field, const int3 *origin, const float *wei
         }
     }
 }
+__device__ __forceinline__ void load_symbol(C* t, const C* kernel, int x, int y, int z,
+                                             int mx, int my, int mz) {
+    int mask = (x > mx) + 2 * (y > my) + 4 * (z > mz);
+    size_t j = (size_t(min(x, 2 * mx - x)) * (my + 1) + min(y, 2 * my - y)) * (mz + 1) +
+               min(z, 2 * mz - z);
+#pragma unroll
+    for (int k = 0; k < 12; k++) {
+        int parity = k < 6 ? 1 << (k % 3) : k < 9 ? 0 : 7 ^ (1 << (k % 3));
+        t[k] = kernel[12 * j + k] * ((__popc(mask & parity) & 1) ? -1.f : 1.f);
+    }
+}
+
+__device__ __forceinline__ void spectral_product(const C* t, C* f) {
+    C out[6];
+#pragma unroll
+    for (int k = 0; k < 6; k++) {
+        int p = k % 3, u = (p + 1) % 3, v = (p + 2) % 3, a = k - p, b = 3 - a;
+        C curl = t[a + u] * f[a + v] - t[a + v] * f[a + u];
+        C dyad = t[6 + p] * f[b + p] + t[9 + v] * f[b + u] + t[9 + u] * f[b + v];
+        out[k] = C{0, k < 3 ? -1.f : 1.f} * dyad - curl;
+    }
+#pragma unroll
+    for (int k = 0; k < 6; k++)
+        f[k] = out[k];
+}
+#ifndef PRISM_MULTILEVEL
+#include "pencils.cuh"
+#endif
 template <int cols>
 __global__ void product(C *tile, const C *kernel, int mx, int my, int mz, int start, int valid,
                         int pitch) {
@@ -113,28 +141,18 @@ __global__ void product(C *tile, const C *kernel, int mx, int my, int mz, int st
 #ifdef PRISM_MULTILEVEL
     x=start+(x-start)*(mx/2);
 #endif
-    int mask = (x > mx) + 2 * (y > my) + 4 * (z > mz);
-    size_t j = (size_t(min(x, 2 * mx - x)) * (my + 1) + min(y, 2 * my - y)) * (mz + 1) +
-               min(z, 2 * mz - z);
     C t[12], f[6];
-#pragma unroll
-    for (int k = 0; k < 12; k++) {
-        int parity = k < 6 ? 1 << (k % 3) : k < 9 ? 0 : 7 ^ (1 << (k % 3));
-        t[k] = kernel[12 * j + k] * ((__popc(mask & parity) & 1) ? -1.f : 1.f);
-    }
+    load_symbol(t,kernel,x,y,z,mx,my,mz);
 #pragma unroll
     for (int pol = 0; pol < cols; pol++) {
         C *base = tile + size_t(pol) * 6 * pitch;
 #pragma unroll
         for (int k = 0; k < 6; k++)
             f[k] = base[pos + size_t(k) * pitch];
+        spectral_product(t,f);
 #pragma unroll
-        for (int k = 0; k < 6; k++) {
-            int p = k % 3, u = (p + 1) % 3, v = (p + 2) % 3, a = k - p, b = 3 - a;
-            C curl = t[a + u] * f[a + v] - t[a + v] * f[a + u];
-            C dyad = t[6 + p] * f[b + p] + t[9 + v] * f[b + u] + t[9 + u] * f[b + v];
-            base[pos + size_t(k) * pitch] = C{0, k < 3 ? -1.f : 1.f} * dyad - curl;
-        }
+        for (int k = 0; k < 6; k++)
+            base[pos + size_t(k) * pitch] = f[k];
     }
 }
 template <bool restore, int channels>
@@ -152,6 +170,7 @@ __global__ void copy_planes(C *tile, C *grid, int start, int count, int my, int 
             tile[b + size_t(k) * slab] = grid[a + k * pitch];
     }
 }
+#include "scatter.cuh"
 #include "fold.cuh"
 #include "direct.cuh"
 #include "near.cuh"
@@ -193,8 +212,16 @@ template <int cols> struct GPU : DeviceFFT {
     size_t pitch, total;
     Buffer grid, tile, kernel, field, origin, weight, scratch;
     Buffer directory, phase, output;
+    Buffer scatter_begin,scatter_ids;
+    int cubes=0;
     Transform axis, plane;
-    GPU(const int *m, int width, int nodes, int order, const void *o, const void *a, const void *k)
+#ifndef PRISM_MULTILEVEL
+    Buffer last_roots, middle_roots;
+    pencils::Execute line=nullptr;
+    pencils::Middle middle=nullptr;
+    int fused_axes() const override { return int(line!=nullptr)+int(middle!=nullptr); }
+#endif
+    GPU(const int *m, int width, int nodes, int order, const void *o, const void *a, const void *k, bool grouped=false, bool fast=true)
         : mx(m[0]), my(m[1]), mz(m[2]), block(width), n(nodes), w(order), slab(block * 4 * my * mz),
           pitch(size_t(2 * mx) * my * mz) {
         int dims[] = {2 * mx, 2 * my, 2 * mz};
@@ -209,8 +236,27 @@ template <int cols> struct GPU : DeviceFFT {
         }
 #else
         axis.plan(1, dims, my * mz, 1, my * mz);
+        if (fast && grouped && my <= 65535 / (2 * cols))
+            line = pencils::select(2 * mz).last;
+        if (line) {
+            slab /= 2;
+            auto roots = [](Buffer& target,int length) {
+                std::vector<C> data(2 * length);
+                for (int i = 0; i < 2 * length; i++) {
+                    const double theta = -3.141592653589793 * i / length;
+                    data[i] = {float(std::cos(theta)), float(std::sin(theta))};
+                }
+                target.alloc(data.size() * sizeof(C), data.data());
+            };
+            roots(last_roots, mz);
+            middle = pencils::select(2 * my).middle;
+            if (middle) roots(middle_roots, my);
+            else plane.plan(1, dims + 1, mz * block * channels, 1, mz * block * channels);
+        } else
 #endif
-        plane.plan(2, dims + 1, 1, 4 * my * mz, channels * block);
+        {
+            plane.plan(2, dims + 1, 1, 4 * my * mz, channels * block);
+        }
         size_t tmp = std::max(axis.scratch, plane.scratch);
         size_t kb = size_t(12) * (mx + 1) * (my + 1) * (mz + 1) * sizeof(C);
         size_t wb = size_t(n) * 3 * w * sizeof(float);
@@ -218,12 +264,27 @@ template <int cols> struct GPU : DeviceFFT {
 #ifdef PRISM_MULTILEVEL
         total += pitch*channels*sizeof(C)+bricks.offset.size()*sizeof(int)+roots.size()*sizeof(C);
 #endif
-        total += n * (sizeof(double3) + 12 * cols * sizeof(D));
+        if (fused_axes()) total+=2*(mz+(fused_axes()==2?my:0))*sizeof(C);
+        ScatterList lists;
+#ifndef PRISM_MULTILEVEL
+        if(grouped) {
+            lists.build(m,n,w,static_cast<const int*>(o));
+            total+=(lists.begin.size()+lists.ids.size())*sizeof(int);
+            cubes=int(lists.begin.size()-1);
+        }
+#endif
+        // The native D6h solver has a separate direct residual kernel.
+        // Reserve the host-interface FP64 pair buffers only on demand there.
+        if (!grouped) total += direct_bytes();
         size_t avail, capacity;
         check(cudaMemGetInfo(&avail, &capacity));
         if (total + 512ULL * 1024 * 1024 > avail)
             throw std::runtime_error("insufficient free GPU memory");
         scratch.alloc(tmp);
+        if(cubes) {
+            scatter_begin.alloc(lists.begin.size()*sizeof(int),lists.begin.data());
+            scatter_ids.alloc(lists.ids.size()*sizeof(int),lists.ids.data());
+        }
 #ifdef PRISM_MULTILEVEL
         directory.alloc(bricks.offset.size()*sizeof(int),bricks.offset.data());
         phase.alloc(roots.size()*sizeof(C),roots.data());
@@ -231,19 +292,29 @@ template <int cols> struct GPU : DeviceFFT {
 #else
         check(cufftSetWorkArea(axis.h, scratch.p));
 #endif
-        check(cufftSetWorkArea(plane.h, scratch.p));
+        if (plane.h) check(cufftSetWorkArea(plane.h, scratch.p));
         kernel.alloc(kb, k);
         origin.alloc(n * sizeof(int3), o);
         weight.alloc(wb, a);
-        xyz.alloc(n * sizeof(double3));
-        source.alloc(n * channels * sizeof(D));
-        result.alloc(n * channels * sizeof(D));
+        if (!grouped) allocate_direct();
         field.alloc(n * channels * sizeof(C));
         grid.alloc(pitch * channels * sizeof(C));
         tile.alloc(size_t(slab) * channels * sizeof(C));
     }
     size_t bytes() const override { return total; }
+    size_t direct_bytes() const {
+        return size_t(n) * (sizeof(double3) + 2 * channels * sizeof(D));
+    }
+    void allocate_direct() {
+        if (!xyz.p) xyz.alloc(n * sizeof(double3));
+        if (!source.p) source.alloc(size_t(n) * channels * sizeof(D));
+        if (!result.p) result.alloc(size_t(n) * channels * sizeof(D));
+    }
     void direct(const void *points, void *fields, double mr, double mi, double cut) override {
+        if (!result.p) {
+            allocate_direct();
+            total += direct_bytes();
+        }
         check(cudaMemcpy(xyz.p, points, n * sizeof(double3), cudaMemcpyHostToDevice));
         check(cudaMemcpy(source.p, fields, n * channels * sizeof(D), cudaMemcpyHostToDevice));
         pairs<cols><<<(n + 3) / 4, 128>>>(n, (double3 *)xyz.p, (D *)source.p, (D *)result.p,
@@ -257,9 +328,15 @@ template <int cols> struct GPU : DeviceFFT {
         check(cudaMemcpy(fields, field.p, n * channels * sizeof(C), cudaMemcpyDeviceToHost));
     }
     void *device_fields() override { return field.p; }
+    void *temporary_grid(size_t bytes) override {
+        return bytes <= pitch * channels * sizeof(C) ? grid.p : nullptr;
+    }
     void convolve() override {
         check(cudaMemset(grid.p, 0, pitch * channels * sizeof(C)));
-        transfer<false, channels><<<n, 256>>>(grid.data(), field.data(), (int3 *)origin.p,
+        if(cubes) {
+            scatter_grid<cols><<<cubes,64>>>(grid.data(),field.data(),(int3*)origin.p,(float*)weight.p,
+                n,w,mx,my,mz,pitch,(int*)scatter_begin.p,(int*)scatter_ids.p);
+        } else transfer<false, channels><<<n, 256>>>(grid.data(), field.data(), (int3 *)origin.p,
                                               (float *)weight.p, w, my, mz, pitch, (int*)directory.p);
         check(cudaGetLastError());
 #ifdef PRISM_MULTILEVEL
@@ -285,6 +362,28 @@ template <int cols> struct GPU : DeviceFFT {
         for (int start = 0; start < 2 * mx; start += block) {
             int count = std::min(block, 2 * mx - start);
             int compact = count * my * mz;
+            if (line) {
+                auto transfer = [&](bool inverse) {
+                    if (middle) {
+                        middle(inverse, tile.data(), grid.data(), middle_roots.data(), start,
+                               block, count, mz, pitch, cols);
+                    } else if (inverse) {
+                        plane.run(tile.data(), CUFFT_INVERSE);
+                        pencils::halfcopy<true,channels><<<(compact+255)/256,256>>>(
+                            tile.data(), grid.data(), start, block, count, my, mz, pitch);
+                    } else {
+                        pencils::halfcopy<false,channels><<<(compact+255)/256,256>>>(
+                            tile.data(), grid.data(), start, block, count, my, mz, pitch);
+                        plane.run(tile.data(), CUFFT_FORWARD);
+                    }
+                    check(cudaGetLastError());
+                };
+                transfer(false);
+                line(tile.data(), kernel.data(), last_roots.data(), mx, my, block, start, count, cols);
+                check(cudaGetLastError());
+                transfer(true);
+                continue;
+            }
             check(cudaMemset(tile.p, 0, size_t(slab) * channels * sizeof(C)));
             copy_planes<false, channels><<<(compact + 255) / 256, 256>>>(
                 tile.data(), grid.data(), start, count, my, mz, pitch, slab);
@@ -300,7 +399,11 @@ template <int cols> struct GPU : DeviceFFT {
         }
         for (int k = 0; k < channels; k++)
             axis.run(grid.data() + k * pitch, CUFFT_INVERSE);
-        transfer<true, channels><<<n, 256>>>(grid.data(), field.data(), (int3 *)origin.p,
+        if(cubes) {
+            check(cudaMemset(field.p,0,n*channels*sizeof(C)));
+            gather_grid<cols><<<cubes,128>>>(grid.data(),field.data(),(int3*)origin.p,(float*)weight.p,
+                n,w,mx,my,mz,pitch,(int*)scatter_begin.p,(int*)scatter_ids.p);
+        } else transfer<true, channels><<<n, 256>>>(grid.data(), field.data(), (int3 *)origin.p,
                                              (float *)weight.p, w, my, mz, pitch, (int*)directory.p);
 #endif
         check(cudaGetLastError());
@@ -308,8 +411,8 @@ template <int cols> struct GPU : DeviceFFT {
 };
 } // namespace
 DeviceFFT *create_gpu(const int *m, int block, int n, int w, const void *origins,
-                      const void *weights, const void *kernel, int columns) {
+                      const void *weights, const void *kernel, int columns, bool grouped, bool fast) {
     if (columns == 2)
-        return new GPU<2>(m, block, n, w, origins, weights, kernel);
-    return new GPU<1>(m, block, n, w, origins, weights, kernel);
+        return new GPU<2>(m, block, n, w, origins, weights, kernel, grouped, fast);
+    return new GPU<1>(m, block, n, w, origins, weights, kernel, grouped, fast);
 }

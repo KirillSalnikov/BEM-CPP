@@ -1,6 +1,7 @@
 """Small, deterministic CPU vs CUDA comparisons. Enable with make check-gpu."""
 
 import os
+import re
 
 import numpy as np
 import pytest
@@ -1301,3 +1302,108 @@ def test_block_policy_matches_explicit_flags(tmp_path, task, monkeypatch):
         matrices.append(bem_cli.load_angles(out)[1])
     a, b = matrices
     assert np.max(abs(a - b) / b[:, :1, :1]) < 2e-6
+
+
+@pytest.mark.parametrize("mu,beta,phi,options", [
+    (.8, 60., 15., ["--gmres-block", 32, "--gmres-pair", "mirror", "--gmres-panels", "gemm",
+                    "--gmres-restart", 5, "--gmres-recycle", 2, "--gmres-check-period", 2]),
+    (.8, 90., 0., ["--pfft", "--gmres-block", -1, "--gmres-panels", "gemm", "--pfft-backend", "cufft"]),
+    (0., 0., 13., ["--pfft", "--gmres-block", 0, "--gmres-restart", 16, "--gmres-recycle", 14]),
+    (.8, 41., 31., ["--pfft", "--gmres-block", -1, "--gmres-restart", 6, "--gmres-recycle", 5]),
+    (.8, 60., 15., ["--pfft", "--pfft-batch", 1, "--gmres-panels", "compact-tensor",
+                    "--gmres-check-kernel", "orbit",
+                    "--gmres-block", 32, "--gmres-pair", "mirror", "--gmres-restart", 8, "--gmres-recycle", 4]),
+    (.8, 60., 15., ["--pfft", "--gmres-panels", "compact", "--gmres-block", 32,
+                    "--gmres-pair", "mirror", "--gmres-restart", 8, "--gmres-recycle", 4]),
+    (.8, 60., 15., ["--pfft", "--gmres-panels", "compact-tensor", "--gmres-block", 32,
+                    "--gmres-pair", "mirror", "--gmres-restart", 8, "--gmres-recycle", 4]),
+    (.6, 180., 47., ["--gmres-block", 32, "--gmres-pair", "opposite"]),
+    (0., 49., 28., ["--pfft", "--gmres-block", 0, "--gmres-sectors", "off",
+                    "--gmres-restart", 8, "--gmres-recycle", 2]),
+    (.8, 52., 17., ["--gmres-restart", 10, "--gmres-block", 0, "--gmres-coarse", 1]),
+])
+def test_fixed_column_krylov(tmp_path, mu, beta, phi, options):
+    if not (bem_cli.ROOT / "build/column_fft").is_file():
+        pytest.skip("make build/column_fft")
+    pair(tmp_path,
+         ["--ka", 8, "--task", "fixed", "--preset", "standard", "--cavity-mu", mu,
+          "--incident", beta, phi, "--roll", 12, "--ntheta", 181],
+         ["--krylov", "--check", 23, *options], tol=6.e-4)
+    info = bem_cli.read(tmp_path / "cuda/summary.json")
+    assert info["krylov"] and info["points"] == info["resources"]["points"]
+    assert info["gmres_residual"] <= info["gmres_rtol"]
+    assert info["gmres_applications"] > info["pfft_applications"]
+    assert info["gmres_orbit_checks"] < info["gmres_applications"] - info["pfft_applications"]
+    if "orbit" in options:
+        assert info["gmres_orbit_checks"] > 0
+    assert info["gpu_array_bytes"] <= info["gpu_arrays_gib"] * (1 << 30)
+    assert info["residual"]["physical_sites"] == 24 * 23
+    assert info["residual"]["systems"][0]["basis"] == "physical"
+    assert info["residual_max"] < 1.e-5
+    if "--pfft" in options:
+        assert info["pfft_applications"] > 0
+        assert info["pfft_batch"] == (1 if "--pfft-batch" in options else 2)
+    if "compact" in options or "compact-tensor" in options:
+        r = info["resources"]
+        assert r["panel_host_bytes"] == 2*r["panel_compact_bytes"] > 0
+    if "--gmres-coarse" in options:
+        assert info["gmres_iterations"] <= 2
+    if "--gmres-recycle" in options and beta not in (0., 180.):
+        assert info["gmres_reused"] > 0
+    if "--gmres-check-period" in options:
+        assert info["gmres_estimated"] > 0
+        assert info["sector_gmres"]
+    if beta in (0., 180.):
+        assert not info["sector_gmres"]
+
+
+@pytest.mark.parametrize("beta,mu,options", [
+    (60, .8, ["--pfft", "--pfft-batch", 1, "--gmres-panels", "compact-tensor"]),
+    (0, 0, ["--gmres-block", 32, "--gmres-pair", "mirror"]),
+])
+def test_fixed_column_krylov_refinement(tmp_path, beta, mu, options):
+    if not (bem_cli.ROOT / "build/column_fft").is_file():
+        pytest.skip("make build/column_fft")
+    pair(tmp_path,
+         ["--ka", 6, "--task", "fixed", "--preset", "standard", "--cavity-mu", mu,
+          "--incident", beta, 15, "--roll", 19, "--ntheta", 181],
+         ["--krylov", "--check", 10000, "--gmres-refine", "--gmres-rtol", 1.e-4, *options], tol=5.e-4)
+    m = bem_cli.read(tmp_path / "cuda/summary.json")
+    assert m["gmres_refine"] and m["accumulation_bits"] == 64
+    assert m["correction_iterations"] > 0
+    assert 0 < m["correction_relative"] <= m["correction_rtol"]
+    assert m["defect_sites"] == m["points"] == m["residual"]["physical_sites"]
+    assert m["residual_max"] < .01 * m["defect_relative"]
+
+
+@pytest.mark.parametrize("mu", [0., .8])
+def test_fixed_column_krylov_first_product(tmp_path, capfd, mu):
+    if not (bem_cli.ROOT / "build/column_fft").is_file():
+        pytest.skip("make build/column_fft")
+    # Compare the first direct product before different rounding errors
+    # change the restarted iterates. Convergence alone cannot test this.
+    first = {}
+    for kernel in ("warp", "orbit"):
+        out = tmp_path / kernel
+        args = ["solve", "--task", "fixed", "--device", "cuda", "--ka", 8,
+                "--preset", "standard", "--incident", 59, 23, "--cavity-mu", mu,
+                "--krylov", "--pfft", "--gmres-restart", 6, "--gmres-check-kernel", kernel,
+                "--gmres-block", 32, "--check", 8, "--ntheta", 13, "-j", 2, "-o", out]
+        bem_cli.main(list(map(str, args)))
+        line = re.search(r"sector GMRES 6 relative residual ([0-9.e+-]+)", capfd.readouterr().err)
+        assert line
+        first[kernel] = float(line[1])
+        m = bem_cli.read(out / "summary.json")
+        assert bool(m["gmres_orbit_checks"]) == (kernel == "orbit")
+    assert abs(first["orbit"] - first["warp"]) < 2.e-6
+
+
+def test_column_krylov_refuses_unverified_exit(tmp_path):
+    if not (bem_cli.ROOT / "build/column_fft").is_file():
+        pytest.skip("make build/column_fft")
+    output = tmp_path / "failed"
+    args = ["solve", "--task", "fixed", "--device", "cuda", "--ka", "5", "--incident", "60", "15",
+            "--krylov", "--pfft", "--gmres-limit", "1", "-o", str(output)]
+    with pytest.raises(SystemExit):
+        bem_cli.main(args)
+    assert not (output / "mueller.npz").exists()

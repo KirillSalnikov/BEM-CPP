@@ -431,6 +431,153 @@ def d6h_resources(folder, series):
     save(fig, folder, "d6h-resources")
 
 
+def d6h_krylov(folder, series):
+    """Compare two complete fixed-incidence calls on identical panel grids."""
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+    with series.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    selected = {int(r["ka"]): r for r in rows if r["variant"] == "default"}
+    # Show the measured low-memory configuration separately from the default.
+    for r in rows:
+        if r["variant"] == "compact-tensor" and int(r["ka"]) == 300:
+            selected[300] = r
+    sizes = np.array(sorted(selected))
+
+    def values(field):
+        return np.array([float(selected[k][field]) for k in sizes])
+
+    def number(x, _=None):
+        return f"{x:g}".replace(".", ",")
+
+    fig, grid = plt.subplots(2, 2, figsize=(12, 8.5))
+    fig.subplots_adjust(left=.085, right=.97, top=.79, bottom=.158, wspace=.25, hspace=.51)
+    fig.text(.085, .943, "Одна ориентация полого столбика", fontsize=19, weight="bold")
+    fig.text(.085, .898, "SciIce   ·   μ = 0,8   ·   n = 1,3116   ·   λ = 0,532 мкм   ·   падение 60° и 15°"
+             "   ·   две поляризации   ·   1 801 угол", fontsize=10)
+    legend = dict(frameon=True, edgecolor="#afc6ce", facecolor="white", framealpha=1, fontsize=9)
+    for a in grid.flat:
+        a.set(xscale="log", yscale="log", xlim=(sizes[0] / 1.055, sizes[-1] * 1.065))
+        a.grid(which="major", color=LIGHT, lw=.7)
+        a.set_axisbelow(True)
+        ticks = [k for k in sizes if k != 90 or 80 not in sizes or 100 not in sizes]
+        a.xaxis.set_major_locator(FixedLocator(ticks))
+        a.xaxis.set_major_formatter(FuncFormatter(number))
+        a.yaxis.set_major_formatter(FuncFormatter(number))
+        a.xaxis.set_minor_locator(NullLocator())
+        a.yaxis.set_minor_locator(NullLocator())
+        a.tick_params(labelsize=9)
+    for a, key, title in ((grid[0, 0], "wall_s", "Полное время, с"),
+                          (grid[1, 0], "vram_gib", "Пик видеопамяти, ГиБ"),
+                          (grid[1, 1], "rss_gib", "Пик оперативной памяти, ГиБ")):
+        a.set_title(title, fontsize=13, loc="left", pad=10)
+        for field, name, color, marker in (("lu_" + key, "LU", BLUE, "s"),
+                                            (key, "GMRES + pFFT", TEAL, "o")):
+            y = values(field)
+            end = len(sizes) - int(sizes[-1] == 300 and field == key)
+            a.plot(sizes[:end], y[:end], color=color, marker=marker, ms=5, label=name)
+            if end < len(sizes):
+                a.plot(sizes[end:], y[end:], color=color, marker="D", ms=6, ls="none")
+        a.margins(y=.10)
+        if key != "wall_s":
+            a.set_yticks([.3, .5, 1, 2, 5, 10, 20, 40])
+            a.set_ylim(.22, 52)
+    fig.legend(*grid[0, 0].get_legend_handles_labels(), loc="upper right",
+               bbox_to_anchor=(.98, .986), ncol=2, **legend)
+    error = grid[0, 1]
+    error.set_title("Расхождение с LU, % от местного $M_{11}$", fontsize=13, loc="left", pad=10)
+    for field, name, color, marker in (("max_pct", "Максимум по углам и элементам", ORANGE, "o"),
+                                       ("m11_back_pct", r"$M_{11}(180°)$", NAVY, "s")):
+        end = len(sizes) - int(sizes[-1] == 300)
+        y = values(field)
+        error.plot(sizes[:end], y[:end], color=color, marker=marker, ms=5, label=name)
+        if end < len(sizes):
+            error.plot(sizes[end:], y[end:], color=color, marker="D", ms=6, ls="none")
+    error.set_ylim(min(.0002, min(values("m11_back_pct")) * .65), max(2, 1.4*max(values("max_pct"))))
+    error.set_yticks([.001, .01, .1, 1.])
+    error.legend(loc="upper left", **legend)
+    for a in grid[1]:
+        a.set_xlabel("Размерный параметр $ka$")
+    last = sizes[-1]
+    summary = "     ·     ".join(f"ka = {k}     {float(selected[k]['speedup']):.2f}×".replace(".", ",")
+                                for k in sizes if k >= 200)
+    fig.text(.085, .068, "Отношение времени LU к GMRES      " + summary, weight="bold", fontsize=11)
+    note = "    Ромб при ka = 300 обозначает режим compact-tensor." if last == 300 else ""
+    fig.text(.085, .027, "RTX 3090 Ti   ·   standard   ·   обе оси логарифмические."
+             "    Сравнение на общей сетке." + note, fontsize=9.5)
+    save(fig, folder, "d6h-fixed-krylov")
+
+
+def d6h_adda(folder, series):
+    """Whole calls for an identical scattering plane, plus the small-size crossover."""
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+    with series.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    data = {key: np.array([float(r[key]) for r in rows]) for key in
+            ("ka", "bem_auto_s", "bem_cuda_s", "adda_s", "bem_cuda_q25_s", "bem_cuda_q75_s",
+             "adda_q25_s", "adda_q75_s", "adda_over_cuda")}
+    size = data["ka"]
+    mask = (size >= 10) & (size <= 35)
+    zoom = (size >= 8) & (size <= 10)
+
+    def decimal(x, digits=2):
+        return f"{x:.{digits}f}".replace(".", ",")
+
+    def tick(x, _):
+        return f"{x:g}".replace(".", ",")
+
+    fig = plt.figure(figsize=(12, 8.5))
+    fig.text(.072, .94, "BEM и ADDA-CUDA при одном направлении падения", weight="bold", fontsize=19)
+    fig.text(.072, .893, "Полый столбик SciIce   ·   μ = 0,8   ·   n = 1,3116   ·   λ = 0,532 мкм"
+             "   ·   падение 60° и 15°   ·   обе поляризации   ·   181 угол", fontsize=10)
+    main = fig.add_axes([.078, .40, .493, .385])
+    near = fig.add_axes([.661, .40, .297, .385])
+    main.set(xscale="log", yscale="log", xlim=(.93, size.max()*1.08))
+    main.xaxis.set_major_locator(FixedLocator([1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 35]))
+    main.xaxis.set_minor_locator(NullLocator())
+    main.set_title("Полное время, с", loc="left", fontsize=13, pad=11)
+    near.set_title("Сравнение на GPU, с", loc="left", fontsize=13, pad=11)
+    near.set(xticks=size[zoom], xlim=(7.72, 10.28))
+    for ax in (main, near):
+        ax.set_axisbelow(True)
+        ax.grid(which="major", color=LIGHT, lw=.7)
+        ax.set_xlabel("Размерный параметр $ka$")
+        ax.xaxis.set_major_formatter(FuncFormatter(tick))
+        ax.yaxis.set_major_formatter(FuncFormatter(tick))
+
+    methods = [("adda", "ADDA-CUDA", ORANGE, "s"), ("bem_cuda", "BEM на GPU", BLUE, "o"),
+               ("bem_auto", "BEM с автовыбором", TEAL, "^")]
+    for key, label, color, marker in methods:
+        vals = data[key + "_s"]
+        slope = np.polyfit(np.log(size[mask]), np.log(vals[mask]), 1)[0]
+        # At ka >= 25 auto and explicit CUDA are two samples of the same solver.
+        use = (size <= 25) if key == "bem_auto" else np.ones(len(size), bool)
+        main.plot(size[use], vals[use], marker=marker, ms=4, color=color,
+                  label=f"{label}    p = {decimal(slope)}")
+        if key == "bem_auto":
+            continue
+        err = np.abs(vals - np.stack((data[key + "_q25_s"], data[key + "_q75_s"])))
+        near.errorbar(size[zoom], vals[zoom], yerr=err[:, zoom], capsize=4, color=color,
+                      marker=marker, ms=6, label=label)
+    for ax, pos in ((main, "upper left"), (near, "upper left")):
+        ax.legend(loc=pos, frameon=True, edgecolor="#afc6ce", facecolor="white", framealpha=1,
+                  fontsize=9, borderpad=.7)
+    near.margins(y=.16)
+    fig.text(.072, .292, "Отношение времени ADDA-CUDA к времени BEM на GPU", fontsize=12, weight="bold")
+    highlight = np.flatnonzero(mask & (size % 5 == 0))
+    for index, x in zip(highlight, np.linspace(.075, .889, len(highlight))):
+        fig.text(x, .247, f"ka = {int(size[index])}", fontsize=9.5)
+        fig.text(x, .198, decimal(data["adda_over_cuda"][index]) + "×", weight="bold", fontsize=14)
+    fig.text(.072, .132, "BEM   ·   LU на сетке standard, автовыбор с 25 использует GPU."
+             "     ADDA-CUDA   ·   BCGS2, FP32, около 20 диполей на длину волны.", fontsize=9.5)
+    fig.text(.072, .09, "Слева обе шкалы логарифмические. Степень p получена из времени при 10 ≤ ka ≤ 35."
+             " Справа медиана и центральные 50 % девяти запусков.", fontsize=9.5)
+    fig.text(.072, .048, "Ryzen 9 7950X   ·   RTX 3090 Ti   ·   Включены подготовка, решение и запись."
+             " Файл формы ADDA подготовлен заранее. Точность сеток различается.", fontsize=9.5)
+    save(fig, folder, "d6h-fixed-adda")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mesh", type=Path)
@@ -440,6 +587,8 @@ def main():
     parser.add_argument("--benchmarks", action="store_true")
     parser.add_argument("--scaling", action="store_true")
     parser.add_argument("--d6h-resources", type=Path, help="CSV of measured T and single-wave runs")
+    parser.add_argument("--d6h-krylov", type=Path, help="CSV of fixed D6h GMRES and LU timings")
+    parser.add_argument("--d6h-adda", type=Path, help="CSV of fixed D6h and ADDA-CUDA timings")
     parser.add_argument("--polarization", action="store_true")
     args = parser.parse_args()
     if args.benchmarks:
@@ -452,6 +601,10 @@ def main():
         resource_plot(args.out, args.data)
     if args.d6h_resources:
         d6h_resources(args.out, args.d6h_resources)
+    if args.d6h_krylov:
+        d6h_krylov(args.out, args.d6h_krylov)
+    if args.d6h_adda:
+        d6h_adda(args.out, args.d6h_adda)
     if args.polarization:
         polarization_plot(args.out, args.data)
 

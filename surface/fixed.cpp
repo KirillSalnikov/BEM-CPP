@@ -86,6 +86,20 @@ void fixed(char** argv,double cavity_mu,size_t cache,LuOptions lu,
     const bool compact=grid && !grid->single() && !grid->explicit_beams && std::is_same_v<T,C>;
     std::unique_ptr<AxialReverse> reverse_field;
     Near tables(mesh,m);
+    if(plan && (flags&16384)) {
+        // Report only mesh-dependent quantities. The native Krylov planner
+        // does not allocate or estimate any dense LU sectors.
+        V hi{};
+        for(const auto& p:mesh.points)for(int j=0;j<6;j++) {
+            const V r=rotate(p.r,j);
+            hi={std::max(hi.x,std::abs(r.x)),std::max(hi.y,std::abs(r.y)),std::max(hi.z,std::abs(r.z))};
+        }
+        std::cout<<std::setprecision(17)<<"{\"points\":"<<mesh.n*24<<",\"unknowns\":"<<mesh.n*96
+                 <<",\"near_bytes\":"<<tables.estimate(near)/2
+                 <<",\"patch_sites\":["<<mesh.patches[0].count<<","<<mesh.patches[1].count<<"]"
+                 <<",\"extent_k\":["<<2*hi.x<<","<<2*hi.y<<","<<2*hi.z<<"]}\n";
+        return;
+    }
 #ifdef PRISM_CUDA
     constexpr bool host=false;
 #else

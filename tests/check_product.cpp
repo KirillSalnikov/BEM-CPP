@@ -8,7 +8,7 @@ using namespace prism;
 
 template<class T>
 void test(Handles& ctx,double ka,double aspect,double index,double step,double reach,
-          int margin,bool resident) {
+          int margin,bool resident,bool mixed=false) {
     Mesh mesh(ka,aspect,step,6.,6);
     constexpr bool reduced=std::is_same_v<T,float>;
     Near cpu(mesh,index),gpu(mesh,index);
@@ -16,7 +16,7 @@ void test(Handles& ctx,double ka,double aspect,double index,double step,double r
     DeviceBuffer<T> out;
     if(resident) out.reserve(count);
     double start=seconds();
-    const auto stats=device_product(gpu,reach,margin,reduced,ctx.blas,out.ptr);
+    const auto stats=device_product(gpu,reach,margin,reduced,ctx.blas,out.ptr,0,-1,mixed);
     const double device=seconds()-start;
     start=seconds();
     cpu.prepare(reach,margin,false);
@@ -67,7 +67,7 @@ void test(Handles& ctx,double ka,double aspect,double index,double step,double r
 
 // A handful of targets from a real hollow column exercise the new 256-lane
 // kernel and the strided vertical rule, without solving a large system.
-void large_strip(Handles& ctx,double ka) {
+void large_strip(Handles& ctx,double ka,bool mixed=false) {
     Mesh mesh(ka,1.6495721976846454,1.9,8.,6,1.,.8);
     Near gpu(mesh,1.3116);
     const auto& side=mesh.patches[0];
@@ -78,7 +78,7 @@ void large_strip(Handles& ctx,double ka) {
     size_t entries=0,images=0;
     for(int index:{0,side.count-1,side.count,mesh.n-1}) {
         auto reference=gpu.rows.at(index);
-        auto info=device_product(gpu,12.,12,true,ctx.blas,nullptr,index,index+1);
+        auto info=device_product(gpu,12.,12,true,ctx.blas,nullptr,index,index+1,mixed);
         if(!info.images) throw std::runtime_error("empty quadrature row");
         for(size_t j=0;j<reference.size();++j) {
             auto& target=reference[j];
@@ -99,7 +99,7 @@ void large_strip(Handles& ctx,double ka) {
             worst=std::max(worst,std::sqrt(delta/std::max(1.e-200,norm)));
         }
     }
-    std::cout<<std::setprecision(14)<<"{\"ka\":"<<ka<<",\"max_u\":"<<side.max_u
+    std::cout<<std::setprecision(14)<<"{\"ka\":"<<ka<<",\"mixed\":"<<mixed<<",\"max_u\":"<<side.max_u
              <<",\"nv\":"<<side.v.n<<",\"images\":"<<images<<",\"entries\":"<<entries
              <<",\"max_panel_relative\":"<<worst<<",\"max_component\":"<<peak
              <<",\"elapsed_s\":"<<seconds()-start<<"}"<<std::endl;
@@ -143,7 +143,9 @@ int main(int argc,char** argv) {
         test<double>(ctx,8.,.4,1.5,1.7,1.25,10,false);
         test<float>(ctx,25.,2.2,1.1,2.,9.,10,true);
         test<float>(ctx,25.,2.2,1.1,2.,9.,10,false);
+        test<float>(ctx,25.,2.2,1.1,2.,9.,10,true,true);
         large_strip(ctx,400.);
+        large_strip(ctx,400.,true);
         return 0;
     }
     for(int i=1;i<argc;++i) {

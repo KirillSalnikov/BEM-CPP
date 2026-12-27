@@ -91,7 +91,7 @@ $$
 - [`near_weights`](../facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
 - [`horizontal`](../facets/device.cu#L122) · `facets/device.cu`, строка 122
 - [`Near`](../surface/weights.hpp#L282) · `surface/weights.hpp`, строка 282
-- [`device_product`](../surface/product.cu#L352) · `surface/product.cu`, строка 352
+- [`device_product`](../surface/product.cu#L459) · `surface/product.cu`, строка 459
 
 У призмы $D_{6h}$ используются проекторы вращений
 $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по высоте. После перехода
@@ -202,8 +202,8 @@ $V_{ij}$ и $X_{ij}$. Для вычисления $Y_i$ и $J_i$ оставле�
 Проекция на выходные сферические волны сохраняет обычное комплексное
 умножение с эрмитовым сопряжением.
 
-- [`test_lu_wide_pivoted_panels`](../tests/test_gpu.py#L1097) · `tests/test_gpu.py`, строка 1097
-- [`test_device_lu_cached_and_spilled`](../tests/test_gpu.py#L953) · `tests/test_gpu.py`, строка 953
+- [`test_lu_wide_pivoted_panels`](../tests/test_gpu.py#L1098) · `tests/test_gpu.py`, строка 1098
+- [`test_device_lu_cached_and_spilled`](../tests/test_gpu.py#L954) · `tests/test_gpu.py`, строка 954
 
 ### Распределение ОЗУ для полной T-матрицы
 
@@ -230,7 +230,7 @@ $$
 от файлового кэша. Математические операции над полями остаются прежними.
 
 - [`lu_lower_savings`](../surface/lu_plan.hpp#L160) · `surface/lu_plan.hpp`, строка 160
-- [`test_spherical_lower_cache_traffic`](../tests/test_gpu.py#L996) · `tests/test_gpu.py`, строка 996
+- [`test_spherical_lower_cache_traffic`](../tests/test_gpu.py#L997) · `tests/test_gpu.py`, строка 997
 
 ### Предел памяти одной ориентации
 
@@ -266,7 +266,7 @@ $$
 по группам источников. Исходные номера орбит, симметрии и квадратура
 сохраняются. Дополнительный кэш занимает только свободную часть бюджета.
 
-- [`gpu_bytes`](../surface/fixed.cpp#L108) · `surface/fixed.cpp`, строка 108
+- [`gpu_bytes`](../surface/fixed.cpp#L122) · `surface/fixed.cpp`, строка 122
 - [`slabs`](../surface/flat.hpp#L81) · `surface/flat.hpp`, строка 81
 - [`paged_weights`](../surface/direct_weights.hpp#L9) · `surface/direct_weights.hpp`, строка 9
 - [`save_band`](../surface/source_panels.hpp#L89) · `surface/source_panels.hpp`, строка 89
@@ -290,7 +290,7 @@ $$
 
 - [`CodedCurrents`](../surface/residual.hpp#L14) · `surface/residual.hpp`, строка 14
 - [`residual_site`](../surface/residual.hpp#L11) · `surface/residual.hpp`, строка 11
-- [`test_fixed_economy_panels`](../tests/test_gpu.py#L1141) · `tests/test_gpu.py`, строка 1141
+- [`test_fixed_economy_panels`](../tests/test_gpu.py#L1142) · `tests/test_gpu.py`, строка 1142
 
 ### Панельная запись T-матрицы
 
@@ -324,7 +324,7 @@ $$
 
 - [`spherical_span`](../surface/lu_plan.hpp#L42) · `surface/lu_plan.hpp`, строка 42
 - [`SectorPanels`](../surface/sector_panels.hpp#L12) · `surface/sector_panels.hpp`, строка 12
-- [`check_sector_panels`](../tests/check_tiles.cpp#L444) · `tests/check_tiles.cpp`, строка 444
+- [`check_sector_panels`](../tests/check_tiles.cpp#L445) · `tests/check_tiles.cpp`, строка 445
 
 Порядок записи влияет на расход места. Обозначим через $S_j$ сумму
 размеров файлов после записи $j$ секторов, $S_0=0$, через $D_j$ —
@@ -398,7 +398,7 @@ $2^{-40}$. Это ограничение одной записи. Накопле
 - [`stream_project`](../facets/stream_lu.hpp#L44) · `facets/stream_lu.hpp`, строка 44
 - [`encode`](../facets/packed.cuh#L13) · `facets/packed.cuh`, строка 13
 - [`check_packing`](../tests/check_tensor.cpp#L12) · `tests/check_tensor.cpp`, строка 12
-- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L396) · `tests/test_gpu.py`, строка 396
+- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L397) · `tests/test_gpu.py`, строка 397
 
 ## Одна плоская волна без плотной матрицы
 
@@ -445,12 +445,194 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 - [`subdivide_patches`](../scripts/krylov.py#L6) · `scripts/krylov.py`, строка 6
 - [`memory`](../scripts/krylov.py#L141) · `scripts/krylov.py`, строка 141
 - [`bands`](../scripts/krylov.py#L102) · `scripts/krylov.py`, строка 102
-- [`expand_currents`](../facets/krylov.cuh#L63) · `facets/krylov.cuh`, строка 63
-- [`distant_field`](../facets/krylov.cuh#L108) · `facets/krylov.cuh`, строка 108
-- [`corrected_field`](../facets/krylov.cuh#L235) · `facets/krylov.cuh`, строка 235
-- [`krylov_solve`](../facets/krylov.cuh#L780) · `facets/krylov.cuh`, строка 780
-- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L447) · `tests/test_gpu.py`, строка 447
-- [`test_gmres_host_bands`](../tests/test_gpu.py#L610) · `tests/test_gpu.py`, строка 610
+- [`expand_currents`](../facets/matvec.cuh#L84) · `facets/matvec.cuh`, строка 84
+- [`distant_field`](../facets/matvec.cuh#L129) · `facets/matvec.cuh`, строка 129
+- [`corrected_field`](../facets/krylov.cuh#L11) · `facets/krylov.cuh`, строка 11
+- [`krylov_solve`](../facets/krylov.cuh#L431) · `facets/krylov.cuh`, строка 431
+- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L448) · `tests/test_gpu.py`, строка 448
+- [`test_gmres_host_bands`](../tests/test_gpu.py#L611) · `tests/test_gpu.py`, строка 611
+
+### Одна ориентация на исходных панелях D6h
+
+Для `--method d6h --task fixed --krylov --pfft` узлы и ближние квадратуры
+совпадают с прямой постановкой для призмы. Обозначим через $A$ оператор
+после деления строк на коэффициенты скачка, через $X$ и $B$ две колонки
+токов и падающих полей. Среди четырёх компонент каждого узла две принадлежат
+электрическому току $\mathbf J$, две магнитному $\mathbf K$.
+В хранении по орбитам отражение со знаками $s_x,s_z$ меняет компоненты
+локальных токов по правилу $\operatorname{diag}(s_x,s_z,s_z,s_x)$.
+У полярного и аксиального векторов разные знаки.
+
+Дальнее ядро $G$ умножаем на $w(r)=I_{\min(r/\rho,1)}(8,8)$, где $I_t$
+есть регуляризованная неполная бета-функция, $r$ и радиус $\rho$
+даны в единицах $1/k$. Оператор сетки $S$ переносит декартовы компоненты
+токов с учётом весов площадей, $T$ интерполирует поле обратно и берёт
+касательные проекции. Пусть $\mathcal F$ обозначает дискретное преобразование
+Фурье, $\widehat G_w$ обозначает спектр сглаженного ядра. Тогда шаг Крылова
+использует
+
+$$
+\widetilde A = I + T\mathcal F^{-1}\widehat G_w\mathcal F S
+     + A_{1-w} + \Delta_{\mathrm{panel}}.
+$$
+
+$A_{1-w}$ прибавляет недостающую долю точечного правила при $r<\rho$.
+$\Delta_{\mathrm{panel}}$ заменяет вещественную часть точечного правила
+на интеграл по панели. При $r<1/2$ сингулярное точечное слагаемое
+исключено, регулярная мнимая часть вычисляется отдельно.
+
+Два столбца $X=[X_1,X_2]$ используют общий спектр. Обозначим через
+$D=T\mathcal F^{-1}\widehat G_w\mathcal F S$ дальнюю часть оператора.
+Линейность даёт $DX=[DX_1,DX_2]$. При `--pfft-batch 1` поле $DX_1$
+возвращается на поверхность до переноса $X_2$ на ту же решётку.
+Объём рабочего массива на основной решётке равен
+$6 b_{\mathrm{pol}} (2m_x)m_y m_z\cdot 8$ байт, где $b_{\mathrm{pol}}$
+равно 1 или 2, а $m_x,m_y,m_z$ суть размеры решётки до дополнения нулями.
+Множители 6 и 8 отвечают за шесть компонент и восемь байт на комплексное
+число FP32. Ближние взаимодействия и построение базиса выполняются для
+обеих поляризаций совместно.
+
+В последнем направлении БПФ ядро CUDA держит шесть компонент одной
+поляризации в общей памяти. Для длины $n=abc$ частотный индекс
+$j_0+a j_1+ab j_2$ лежит в ячейке $bcj_0+cj_1+j_2$ после трёх стадий
+с прореживанием по частоте. Здесь $0\le j_0<a$, $0\le j_1<b$, $0\le j_2<c$.
+Обратное преобразование использует эту перестановку без отдельной копии.
+
+В режиме `--gmres-panels compact` у вещественного блока поправки
+$C$ из $\Delta_{\mathrm{panel}}$ остаётся копия в ОЗУ с точностью FP32.
+Внутри приближённого произведения на GPU используется
+
+$$
+ p=\operatorname{clip}_{[-120,120]}
+        \left(14-\lfloor\log_2\max_{i,j}|C_{ij}|\rfloor\right),\qquad
+ \widetilde C=2^{-p}\,\operatorname{FP16}(2^p C).
+$$
+
+Здесь $i,j$ нумеруют строки и столбцы блока, $p$ есть целый показатель
+масштаба, $\operatorname{clip}$ ограничивает его указанным диапазоном.
+Для нулевого блока $p=0$. Знак $\operatorname{FP16}$ означает округление
+к ближайшему представимому числу половинной точности. Временный блок
+восстанавливается в FP32 перед матричным умножением. Все прямые проверки
+используют исходный $C$. В режиме `compact` векторы токов в FP16 не переводятся.
+
+Для `compact-tensor` аналогичная нормировка применяется к временной
+матрице $X_c$ токов исходной панели. Если $p_c$ её показатель масштаба,
+то приближённое произведение имеет вид
+
+$$
+ 2^{-p-p_c}\,\operatorname{GEMM}_{32}
+ \left(\operatorname{FP16}(2^p C),\operatorname{FP16}(2^{p_c} X_c)\right).
+$$
+
+Обозначение $\operatorname{GEMM}_{32}$ означает умножение матриц с накоплением
+в FP32. Один набор $X_c$ общий для всех порций строк этой панели.
+Базис Крылова, решение и входы прямого контроля остаются в FP32.
+
+Для плоской грани в локальных координатах $U=J$, $V=iK$ диагональные
+члены с ротором исчезают. Пусть $D_1,D_2$ суть блоки взаимодействия
+между токами, $f,g$ суть правые части сектора, $s=2/(1+m^2)$
+для вещественного показателя $m$. Исключение $V$ даёт
+
+$$
+ U-D_1 V=f,\qquad V-sD_2 U=g,\qquad
+ (I-sD_1D_2)U=f+D_1 g .
+$$
+
+Сектор с противоположными знаками отражений использует те же факторы
+с заменой переменных. Возможен и локальный блок по части грани.
+Если включено укрупнение, $R$ усредняет токи с весами площадей,
+$P$ продолжает константу на каждый участок, $RP=I$.
+Пусть $Z_0$ есть результат локального предобуславливания вектора $V_0$.
+Второй уровень заменяет его средние по участкам
+
+$$
+ Z=Z_0+P\left[(RAP)^{-1}RV_0-RZ_0\right].
+$$
+
+Обозначим полученное правое предобуславливание через $M^{-1}$.
+У D6h восемь одномерных и четыре двумерных неприводимых представления.
+В секторе размерности $d$ блочный процесс Арнольди для
+$\widetilde A M^{-1}$ продвигает $2d$ колонок. Один вызов БПФ в физических
+координатах обслуживает все сектора. При потере ранга программа
+возвращается к совместному GMRES для двух поляризаций.
+
+Малую матрицу Хессенберга $H$ приводим к форме
+$H=Q\begin{bmatrix}R_h\\0\end{bmatrix}$, где $Q$ унитарна, $R_h$ верхнетреугольна.
+При перезапуске обратными итерациями для $R_h R_h^*$ выделяем
+ортонормированные колонки $D$ с малыми сингулярными числами.
+Звёздочка означает эрмитово сопряжение. Сохраняемые направления $Y$
+и их образы $W$ в координатах базиса удовлетворяют
+
+$$
+ Y=R_h^{-1}D,\qquad W=Q\begin{bmatrix}D\\0\end{bmatrix}=HY,\qquad W^*W=I .
+$$
+
+Дополнительного применения большого оператора для этих пар нет.
+Декартова сетка лишь приближённо сохраняет поворот на $60^\circ$.
+Остановка требует свежего прямого произведения без БПФ по всем узлам
+и $\|B-AX\|_F/\|B\|_F\leq\varepsilon$ в масштабированных строках.
+Здесь $\|\cdot\|_F$ есть норма Фробениуса, $\varepsilon$ задаёт
+`--gmres-rtol`. Дополнительная проверка в FP64 вычисляет относительные
+невязки исходных строк отдельно для двух поляризаций по 24 образам
+каждой выбранной точки.
+
+Промежуточную проверку можно записать как умножение на 48 столбцов.
+Пусть $g$ задаёт одну из 24 симметрий, $i$ обозначает представителя
+целевой орбиты, $j$ пробегает всю исходную сетку, $p$ задаёт одну из двух
+поляризаций. Матрица знаков $S_g=\operatorname{diag}(s_x,s_z,s_z,s_x)$
+учитывает два отражения в выбранных локальных базисах. Из ковариантности
+$A_{g i,g j}=S_g A_{ij}S_g$ следует
+
+$$
+ (AX)_{g i,p}=S_g\sum_j A_{ij}\bigl(S_g X_{g j,p}\bigr).
+$$
+
+Поэтому один блок $A_{ij}$ можно применить ко всем парам $(g,p)$.
+В GPU каждую полосу по $j$ храним во временной памяти решётки.
+Порядок суммирования при этом меняется. На последнем шаге вычисляем
+произведение по физическим точкам без группировки.
+
+В независимой проверке FP64 на CPU суммирование ускоряется иначе.
+Пусть $U_{r,e,z}$ обозначает ток после учёта $S_g$ при повороте на
+$r\pi/3$, отражении по $x$ с индексом $e\in\{0,1\}$ и знаке $z=\pm1$ по высоте.
+Для чётности $\eta=\pm1$ используем все шесть коэффициентов
+
+$$
+ \widehat U_{k,e,\eta}=\frac1{12}\sum_{r=0}^{5}
+ \exp(-\mathrm{i}kr\pi/3)\bigl(U_{r,e,+1}+\eta U_{r,e,-1}\bigr),
+ \qquad 0\le k<6 .
+$$
+
+Отражение меняет $k$ на $-k\bmod 6$. После независимого пересчёта
+квадратур и обратного преобразования получаем физические строки.
+Режим `--gmres-refine` берёт все строки и решает ещё одну задачу
+
+$$
+ D=B-AX,\qquad A\delta X=D,\qquad X_{\mathrm{new}}=X+\delta X .
+$$
+
+Дефект $D$ и сумму токов вычисляем в FP64. Поправку $\delta X$ находим
+на GPU с относительным допуском $0{,}002$ к масштабированному дефекту.
+Это уточнение решения выбранной дискретной задачи. Погрешность самой
+сетки проверяют независимо. [Запуск и измерения](column-krylov.md).
+
+- [`resources`](../scripts/column_krylov.py#L136) · `scripts/column_krylov.py`, строка 136
+- [`NativeColumn`](../surface/column_fft.cu#L142) · `surface/column_fft.cu`, строка 142
+- [`PanelProduct`](../surface/column_product.cuh#L67) · `surface/column_product.cuh`, строка 67
+- [`compress`](../surface/column_product.cuh#L150) · `surface/column_product.cuh`, строка 150
+- [`transform`](../experiments/pfft/pencils.cuh#L105) · `experiments/pfft/pencils.cuh`, строка 105
+- [`pack_fft`](../facets/matvec.cuh#L247) · `facets/matvec.cuh`, строка 247
+- [`gather_grid`](../experiments/pfft/scatter.cuh#L94) · `experiments/pfft/scatter.cuh`, строка 94
+- [`FaceSolve`](../surface/column_face.cuh#L75) · `surface/column_face.cuh`, строка 75
+- [`BlockSolve`](../surface/column_blocks.cuh#L94) · `surface/column_blocks.cuh`, строка 94
+- [`CoarseSolve`](../surface/column_coarse.cuh#L106) · `surface/column_coarse.cuh`, строка 106
+- [`orbit_product`](../surface/column_direct.cuh#L82) · `surface/column_direct.cuh`, строка 82
+- [`solve_trace`](../surface/column_fft.cu#L414) · `surface/column_fft.cu`, строка 414
+- [`sectors`](../surface/column_sector.cuh#L395) · `surface/column_sector.cuh`, строка 395
+- [`slow`](../surface/column_sector.cuh#L81) · `surface/column_sector.cuh`, строка 81
+- [`check_column`](../surface/column_check.hpp#L11) · `surface/column_check.hpp`, строка 11
+- [`test_fixed_column_krylov`](../tests/test_gpu.py#L1325) · `tests/test_gpu.py`, строка 1325
+- [`test_fixed_column_krylov_refinement`](../tests/test_gpu.py#L1364) · `tests/test_gpu.py`, строка 1364
 
 ### Одни ближние интегралы для 24 положений
 
@@ -486,7 +668,7 @@ $$
 - [`column_orbit`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
 - [`NearOrbit`](../facets/near_orbit.hpp#L5) · `facets/near_orbit.hpp`, строка 5
 - [`product`](../facets/near_orbit.hpp#L19) · `facets/near_orbit.hpp`, строка 19
-- [`test_pfft_d6h_equivalence`](../tests/test_gpu.py#L1234) · `tests/test_gpu.py`, строка 1234
+- [`test_pfft_d6h_equivalence`](../tests/test_gpu.py#L1235) · `tests/test_gpu.py`, строка 1235
 
 ### Дальнее поле при применении матрицы в GMRES
 
@@ -529,7 +711,7 @@ $\Vert Bv-Av\Vert_2/\Vert Av\Vert_2>10^{-4}$ сохраняем прямое п�
 - [`emit`](../experiments/mlfma/waves.cuh#L30) · `experiments/mlfma/waves.cuh`, строка 30
 - [`translate`](../experiments/mlfma/waves.cuh#L124) · `experiments/mlfma/waves.cuh`, строка 124
 - [`receive`](../experiments/mlfma/waves.cuh#L74) · `experiments/mlfma/waves.cuh`, строка 74
-- [`check_wave_field`](../facets/krylov.cuh#L579) · `facets/krylov.cuh`, строка 579
+- [`check_wave_field`](../facets/krylov.cuh#L328) · `facets/krylov.cuh`, строка 328
 
 ## От токов к наблюдаемым величинам
 
@@ -660,7 +842,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L850) · `scripts/bem_cli.py`, строка 850
+- [`default_euler`](../scripts/bem_cli.py#L855) · `scripts/bem_cli.py`, строка 855
 - [`accumulate`](../facets/directions.hpp#L88) · `facets/directions.hpp`, строка 88
 
 При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
@@ -688,7 +870,7 @@ $C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
 - [`angular_integrals`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
 - [`member_seed`](../scripts/orientation.py#L7) · `scripts/orientation.py`, строка 7
 - [`paired`](../scripts/orientation.py#L188) · `scripts/orientation.py`, строка 188
-- [`ensemble_average`](../scripts/bem_cli.py#L1012) · `scripts/bem_cli.py`, строка 1012
+- [`ensemble_average`](../scripts/bem_cli.py#L1017) · `scripts/bem_cli.py`, строка 1017
 - [`test_resume_scrambled_ensemble`](../tests/test_checkpoint.py#L119) · `tests/test_checkpoint.py`, строка 119
 - [`grid`](../scripts/orientation.py#L29) · `scripts/orientation.py`, строка 29
 - [`estimate`](../scripts/orientation.py#L93) · `scripts/orientation.py`, строка 93
@@ -742,7 +924,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`reset_band`](../surface/angular.hpp#L161) · `surface/angular.hpp`, строка 161
 - [`read_sectors`](../surface/main.cpp#L180) · `surface/main.cpp`, строка 180
 - [`band_work`](../scripts/average_t.py#L22) · `scripts/average_t.py`, строка 22
-- [`test_spherical_economy_matches_saved_sectors`](../tests/test_gpu.py#L1022) · `tests/test_gpu.py`, строка 1022
+- [`test_spherical_economy_matches_saved_sectors`](../tests/test_gpu.py#L1023) · `tests/test_gpu.py`, строка 1023
 
 - [`fold_d6h`](../scripts/direct.py#L26) · `scripts/direct.py`, строка 26
 - [`compact_offsets`](../surface/angular.hpp#L45) · `surface/angular.hpp`, строка 45
@@ -752,7 +934,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`integrate`](../surface/angular.cpp#L315) · `surface/angular.cpp`, строка 315
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1553) · `scripts/bem_cli.py`, строка 1553
+- [`resample`](../scripts/bem_cli.py#L1559) · `scripts/bem_cli.py`, строка 1559
 
 ## Независимое усреднение по направлениям у призмы
 
@@ -1037,6 +1219,6 @@ $$
 - [`incoming_device`](../facets/solve.cpp#L213) · `facets/solve.cpp`, строка 213
 - [`regular_columns`](../facets/device.cu#L598) · `facets/device.cu`, строка 598
 - [`iter_results`](../scripts/ensemble.py#L120) · `scripts/ensemble.py`, строка 120
-- [`per_shape_change`](../scripts/bem_cli.py#L1642) · `scripts/bem_cli.py`, строка 1642
-- [`compare`](../scripts/bem_cli.py#L1722) · `scripts/bem_cli.py`, строка 1722
+- [`per_shape_change`](../scripts/bem_cli.py#L1648) · `scripts/bem_cli.py`, строка 1648
+- [`compare`](../scripts/bem_cli.py#L1728) · `scripts/bem_cli.py`, строка 1728
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

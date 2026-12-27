@@ -55,7 +55,7 @@ $(BUILD)/check_tiles: tests/check_tiles.cpp $(wildcard surface/*.hpp) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< -o $@
 $(BUILD)/check_exact: tests/check_tiles.cpp $(wildcard surface/*.hpp) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -ffp-contract=off -DPRISM_CHECK_EXACT -std=c++17 -fopenmp -Wall -Wextra $< -o $@
-.PHONY: check check-gpu check-exact
+.PHONY: check check-gpu check-exact check-column-gpu
 check-exact: $(BUILD)/check_exact
 	$(BUILD)/check_exact
 check: cpu $(BUILD)/check_tiles $(BUILD)/attribution
@@ -119,6 +119,12 @@ $(BUILD)/triangles_pfft.o: facets/device.cu $(wildcard facets/*.cuh facets/*.hpp
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -DPRISM_PFFT -Xcompiler=-fopenmp -c $< -o $@
 $(BUILD)/native_fft.o: $(PFFT)/gpu.cu $(wildcard $(PFFT)/*.cuh $(PFFT)/*.hpp) | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -c $< -o $@
+$(BUILD)/check_pencils: tests/check_pencils.cpp $(BUILD)/native_fft.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -Wall -Wextra $^ $(CUDA_LIBS) -lcufft -o $@
+check-column-gpu: $(BUILD)/column_fft $(BUILD)/check_pencils $(BUILD)/check_product_cuda cpu
+	$(BUILD)/check_pencils
+	$(BUILD)/check_product_cuda
+	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 BEM_TEST_CUDA=1 python3 -m pytest -q tests/test_gpu.py -k 'fixed_column_krylov or column_krylov_refuses'
 $(BUILD)/facets_pfft: $(FACETS) $(PFFT)/native.cpp $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles_pfft.o $(BUILD)/fast_update.o $(BUILD)/native_fft.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -DPRISM_PFFT $(CUDA_CPPFLAGS) $< $(PFFT)/native.cpp $(filter %.o,$^) $(BLAS) $(CUDA_LIBS) -lcufft -lfftw3f_threads -lfftw3f -o $@
 
@@ -131,3 +137,9 @@ $(BUILD)/triangles_ml.o: facets/device.cu $(wildcard facets/*.cuh facets/*.hpp s
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -DPRISM_MLFMA -Xcompiler=-fopenmp -c $< -o $@
 $(BUILD)/facets_mlfma: $(FACETS) $(BUILD)/assembly.o $(BUILD)/radiation.o $(BUILD)/triangles_ml.o $(BUILD)/fast_update.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -DPRISM_MLFMA $(CUDA_CPPFLAGS) $< $(filter %.o,$^) $(BLAS) $(CUDA_LIBS) -o $@
+
+# Optional pFFT on the same product quadrature as the D6h direct solver.
+$(BUILD)/column_fft.o: surface/column_fft.cu $(wildcard surface/column*.cuh surface/*.hpp facets/*.hpp facets/*.cuh $(PFFT)/*.hpp) | $(BUILD)
+	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -DPRISM_PFFT -Xcompiler=-fopenmp -c $< -o $@
+$(BUILD)/column_fft: $(BUILD)/column_fft.o $(PFFT)/native.cpp $(BUILD)/product.o $(BUILD)/native_fft.o $(BUILD)/radiation.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra -DPRISM_CUDA -DPRISM_PFFT $(CUDA_CPPFLAGS) $^ $(BLAS) $(CUDA_LIBS) -lcufft -lfftw3f_threads -lfftw3f -o $@

@@ -22,7 +22,7 @@ void unpack_rows(const unsigned char*,C*,int);
 struct KrylovOptions {
     bool compact_waves=false;
     bool near_orbits=false,correction_orbits=false;
-    int restart=0,limit=0;
+    int restart=0,limit=0,recycle=0,check_period=1;
     double tolerance=0.;
     size_t budget=0,window=0,fft_reserve=0;
     std::vector<int> parent;
@@ -42,7 +42,7 @@ struct KrylovStats {
     int ml_applications=0,ml_levels=0;
     size_t fft_bytes=0,fft_pairs=0;
     int fft_applications=0;
-    int iterations=0,applications=0,cycles=0;
+    int iterations=0,applications=0,cycles=0,reused=0,estimated=0;
     double residual=0.,assembly=0.,apply=0.;
     size_t peak=0,storage=0,near=0,planar=0;
     size_t host=0,window=0,windows=0,uploaded=0;

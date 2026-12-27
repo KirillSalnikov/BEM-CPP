@@ -12,6 +12,7 @@
 |---|---|---|
 | Общая граница | `scripts/mesh.py`, `facets/`, `scripts/facets.py` | `tests/test_mesh.py`, `tests/test_facets.py` |
 | Призма и симметрии | `surface/`, `scripts/prism.py` | `tests/test_surface.py`, `make check-exact` |
+| Одна волна на панелях D6h | `surface/column_fft.cu`, `surface/column_*.cuh`, `scripts/column_krylov.py` | `make check-column-gpu`, `tests/test_tuning.py` |
 | Угловой интеграл | `facets/directions.hpp`, `surface/angular.cpp`, `vendor/iitm/` | все элементы матрицы при прямом и аналитическом усреднении |
 | Интерфейс | `scripts/bem_cli.py`, `scripts/project.py` | `tests/test_unified_frontend.py` |
 | CUDA | `surface/*.cu`, `facets/device.cu` | `make check-gpu` на NVIDIA |
@@ -19,5 +20,7 @@
 Для быстрой проверки используйте `make -j2 check`. Перед выпуском выполните [регламент](docs/RELEASE_CHECKLIST.md). Ссылки `@code` в `docs/formulas.md.in` указывают на уникальные фрагменты исходников. Обновляйте Markdown и HTML командой `python3 scripts/build_formula_map.py`, руководство командой `python3 scripts/build_manual.py`. Вариант `--check` не требует Pandoc или TeX.
 
 Таблицы `results/` содержат измерения и эталоны. При регенерации проверьте происхождение данных и обновите `python3 scripts/release_checks.py --write-checksums`. Размеры режимов и аппаратные ограничения различаются. Сравнивайте время при согласованных входах и указывайте отдельно сходимость по сеткам, порядку, квадратуре и точности хранения.
+
+При ускорении [одного падения D6h](docs/column-krylov.md) сопоставляйте обе поляризации и все 16 элементов с LU на совпадающих узлах. Передавайте контроль LU вторым каталогом в `./bem compare`. Сохраняйте итоговую проверку полного оператора без pFFT, в том числе при сжатии весов. Допуск GMRES, контроль физических строк и сходимость по сетке измеряют разные ошибки.
 
 Исходники прежней версии доступны в ветке `archive/v1/pre-2.0`. В рабочем дереве 2.0 поддерживается новая формулировка.

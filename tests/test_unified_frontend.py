@@ -128,7 +128,7 @@ def test_shape_and_dimensions(tmp_path, capsys):
         "--ka 1 --index 1.4+0.1i --loss .1",
         "--ka 1 --shape greek --method d6h",
         "--ka 1 --shape sphere --aspect 1",
-        "--ka 1 --gpu-weights",
+        "--ka 1 --device cpu --gpu-weights",
         "--ka 1 --loss .02 --method d6h",
         "--ka 1 --euler 2 3 4",
         "--ka 1 --angles 181",
@@ -730,3 +730,29 @@ def test_apply_columns_recycles_slabs_and_has_serial_fallback(tmp_path, monkeypa
     serial = apply_columns(table, b, slab_bytes=slab)
     np.testing.assert_allclose(parallel, a @ b, rtol=2.e-13, atol=2.e-13)
     np.testing.assert_array_equal(serial, parallel)
+
+
+@pytest.mark.parametrize("extra", [
+    "--device cpu", "--task tmatrix", "--task analytic-average", "--fp64",
+    "--gmres-block 0 --gmres-pair opposite", "--gmres-block -1 --gmres-pair mirror",
+    "--gmres-restart 8 --gmres-recycle 9", "--gmres-rtol 1", "--gmres-limit 0",
+    "--gmres-sectors off --gmres-restart 8 --gmres-recycle 5",
+    "--gmres-check-period 0", "--gmres-coarse -1", "--gmres-block 1025",
+    "--gmres-check-kernel orbit", "--pfft --gmres-sectors off --gmres-check-kernel orbit",
+    "--pfft --gmres-check-kernel wrong",
+    "--gmres-sectors off --gmres-recycle 1 --gmres-check-period 2",
+    "--pfft-step 1.8", "--pfft --pfft-step 3", "--pfft --pfft-width 9", "--pfft-backend cufft",
+    "--pfft-batch 1", "--pfft --pfft-batch 3",
+    "--pfft --pfft-radius 5", "--pfft-bricks", "--pfft --pfft-d6h lists",
+    "--gmres-panels compact", "--gmres-panels tensor",
+    "--gmres-panels compact-tensor",
+    "--mlfma", "--no-gpu-weights", "--block-lu", "--economy", "--near 0.1",
+])
+def test_bad_native_gmres_options(extra):
+    fail("plan", "--device", "cuda", "--task", "fixed", "--ka", 10, "--krylov", *extra.split())
+
+
+def test_gmres_column_flags_do_not_change_other_backends():
+    fail("plan", "--ka", 10, "--task", "fixed", "--device", "cuda", "--gmres-block", 64)
+    fail("plan", "--ka", 10, "--task", "fixed", "--device", "cuda",
+         "--method", "facets", "--krylov", "--gmres-coarse", 3)

@@ -2,6 +2,7 @@
 #include "bricks.hpp"
 #include <fftw3.h>
 #include <climits>
+#include <omp.h>
 
 namespace prism::facets {
 namespace {
@@ -13,12 +14,13 @@ using Tensor=std::array<F,12>;
 #undef FFT
 
 // Same integrated plane-wave least squares as trial.stencil.
-constexpr int width=12;
-constexpr double step=1.18,cutoff=Correction::radius,band=2.26;
-double sinc(double x){return x==0 ? 1. : std::sin(x*band)/(x*band);}
+constexpr double cutoff=Correction::radius;
 struct Stencil {
-    double L[width][width]{};
-    Stencil(){
+    int width;
+    double band,L[24][24]{};
+    double sinc(double x) const {return x==0 ? 1. : std::sin(x*band)/(x*band);}
+    Stencil(int w,double b):width(w),band(b) {
+        if(w<4||w>24||(w&1)||!(b>0. && b<pi))throw std::invalid_argument("invalid interpolation stencil");
         for(int i=0;i<width;i++)for(int j=0;j<=i;j++){
             double s=sinc(i-j);
             for(int k=0;k<j;k++)s-=L[i][k]*L[j][k];
@@ -27,7 +29,7 @@ struct Stencil {
         }
     }
     void fit(double fraction,float* dst) const{
-        double y[width];
+        double y[24];
         for(int i=0;i<width;i++){
             double s=sinc(fraction+width/2-1-i);
             for(int j=0;j<i;j++)s-=L[i][j]*y[j];
@@ -47,21 +49,30 @@ int smooth(int n){
     }
 }
 }
-NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* active) {
-    const int n=g.points.size();
+static NativeGrid::Upload build_grid(const std::vector<Point>& points,
+        const Material& material,double step,size_t budget,
+        double radius=cutoff,int width=12,double band=2.26,bool grouped=false,bool fast=false,int batch=2) {
+    if(points.empty() || !(step>0. && step<4.))throw std::invalid_argument("invalid pFFT grid");
+    const int n=points.size();
     auto xyz=[](V r){return std::array<double,3>{r.x,r.y,r.z};};
-    auto low=xyz(g.points.front().r);
-    for(const auto& p:g.points)for(int j=0;j<3;j++)low[j]=std::min(low[j],xyz(p.r)[j]);
+    auto low=xyz(points.front().r);
+    for(const auto& p:points)for(int j=0;j<3;j++)low[j]=std::min(low[j],xyz(p.r)[j]);
     int dims[3]={};
     std::vector<int> origin(size_t(n)*3);
     std::vector<float> weights(size_t(n)*3*width);
-    Stencil st;
-    for(int i=0;i<n;i++)for(int j=0;j<3;j++){
-        double x=(xyz(g.points[i].r)[j]-low[j])/step;
+    Stencil st(width,band);
+    // Check bounds before the parallel interpolation loop.
+    for(const auto& p:points)for(int j=0;j<3;j++){
+        const double x=(xyz(p.r)[j]-low[j])/step;
         if(!(x>=0 && x<100000))throw std::runtime_error("invalid pFFT extent");
+        dims[j]=std::max(dims[j],int(x)+width);
+    }
+    #pragma omp parallel for schedule(static)
+    for(int i=0;i<n;i++)for(int j=0;j<3;j++){
+        double x=(xyz(points[i].r)[j]-low[j])/step;
         int a=int(x);
         origin[3*i+j]=a;
-        dims[j]=std::max(dims[j],a+width);
+
         st.fit(x-a,weights.data()+size_t(3*i+j)*width);
     }
 #ifdef PRISM_MULTILEVEL
@@ -77,16 +88,43 @@ NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* acti
                  4*(bricks.offset.size()+size_t(dims[0])*dims[0]);
 #else
     constexpr int block=8;
-    size_t bytes=sizeof(F)*(12*oct+12*(space/4+size_t(block)*4*dims[1]*dims[2]));
+    size_t bytes=sizeof(F)*(12*oct+6*batch*(space/4+size_t(block)*4*dims[1]*dims[2]));
 #endif
     if(space>INT_MAX || bytes>=budget)throw std::runtime_error("GMRES arrays exceed budget for pFFT");
+    std::vector<Tensor> kernel;
+    if(!fftwf_init_threads())throw std::runtime_error("FFTW threads");
+    // Nested FFTW R2R threading creates excessive barriers on the 210x180x288 grid.
+    // The CPU transform already overlaps device product quadrature.
+    fftwf_plan_with_nthreads(1);
+    Spectrum{material,dims,space,oct,step,radius,kernel}.build_kernel();
+    return [dims,n,width,grouped,fast,batch,bytes,origin=std::move(origin),weights=std::move(weights),
+            kernel=std::move(kernel)](size_t room) {
+        if(bytes>=room)throw std::runtime_error("GMRES arrays exceed budget for pFFT");
+        auto fft=std::unique_ptr<DeviceFFT>(create_gpu(dims,block,n,width,origin.data(),
+                                     weights.data(),kernel.data(),batch,grouped,fast));
+        if(fft->bytes()>room)throw std::runtime_error("GMRES arrays exceed budget for cuFFT");
+        return fft;
+    };
+}
+NativeGrid::Upload NativeGrid::prepare(const std::vector<Point>& points,Z index,double spacing,
+                       size_t budget,double radius,int width,double band,int threads,bool fast,int batch) {
+    // When run via std::async the host worker has its own OpenMP settings.
+    const int old=omp_get_max_threads();
+    omp_set_num_threads(threads);
+    auto upload=build_grid(points,Material(index),spacing,budget,radius,width,band,true,fast,batch);
+    omp_set_num_threads(old);
+    return upload;
+}
+NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* active) {
+    const auto& points=g.points;
+    const int n=points.size();
     // All corrected panels need -W, including nodes beyond the split radius.
     // Remaining sources within the radius need 1-W. Skip the zero self term.
     std::vector<std::vector<Correction>> rows(n);
 #pragma omp parallel for schedule(dynamic,32)
     for(int i=0;i<n;i++){
         if(active && !active[i])continue;
-        const V r=g.points[i].r;
+        const V r=points[i].r;
         for(const auto& s:g.triangles){
             if(length(r-s.a)>s.longest+std::max(g.reach,cutoff))continue;
             const bool self=i>=s.first && i<s.first+s.count;
@@ -95,7 +133,7 @@ NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* acti
             bool near=self||dist<sq(g.reach);
             if(!near && dist>=sq(cutoff))continue;
             for(int j=s.first;j<s.first+s.count;j++)if(i!=j){
-                double d=length(r-g.points[j].r);
+                double d=length(r-points[j].r);
                 if(!near && d>=cutoff)continue;
                 double f=(near?0.:1.)-split(d,cutoff);
                 if(f!=0)rows[i].push_back({near ? ~j : j});
@@ -105,7 +143,7 @@ NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* acti
     size_t count=0;
     for(const auto& row:rows)count+=row.size();
     const size_t extra=count*sizeof(Correction)+(n+1)*sizeof(Offset);
-    if(extra>budget-bytes)throw std::runtime_error("GMRES arrays exceed budget for pFFT corrections");
+    if(extra>=budget)throw std::runtime_error("GMRES arrays exceed budget for pFFT corrections");
     pairs.reserve(count);
     offsets.reserve(n+1);offsets.push_back(0);
     for(auto& row:rows){
@@ -113,11 +151,6 @@ NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* acti
         offsets.push_back(pairs.size());
         std::vector<Correction>().swap(row);
     }
-    std::vector<Tensor> kernel;
-    if(!fftwf_init_threads())throw std::runtime_error("FFTW threads");
-    fftwf_plan_with_nthreads(1);
-    Spectrum{g,dims,space,oct,step,cutoff,kernel}.build_kernel();
-    fft.reset(create_gpu(dims,block,n,width,origin.data(),weights.data(),kernel.data(),2));
-    if(fft->bytes()+extra>budget)throw std::runtime_error("GMRES arrays exceed budget for cuFFT");
+    fft=build_grid(points,g.material,1.18,budget-extra)(budget-extra);
 }
 }

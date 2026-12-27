@@ -147,6 +147,75 @@ def test_cpu_factorization_reports_use_published_reruns(folder, points, field):
         )
 
 
+def test_fixed_column_krylov_measurements():
+    timings = rows("benchmarks/d6h-fixed-krylov.csv")
+    errors = rows("benchmarks/d6h-fixed-krylov-errors.csv")
+    direct = {r["ka"]: r for r in rows("benchmarks/d6h-resources.csv") if r["task"] == "fixed"}
+    cases = {(r["ka"], r["variant"]): r for r in timings}
+    assert len(cases) == len(timings)
+    assert {40, 60, 80, 90, 100, 120, 150, 175, 200, 250} <= {
+        int(k) for k, variant in cases if variant == "default"}
+    assert ("300", "compact-tensor") in cases and ("300", "compact") in cases
+    assert len(errors) == 16 * sum(int(r["n"]) for r in timings)
+    for (ka, variant), row in cases.items():
+        if ka in direct:
+            assert row["points"] == direct[ka]["points"]
+            assert float(row["lu_wall_s"]) == float(direct[ka]["wall_s"])
+        assert float(row["min_s"]) <= float(row["wall_s"]) <= float(row["max_s"])
+        ratio = float(row["lu_wall_s"]) / float(row["wall_s"])
+        assert float(row["speedup"]) == pytest.approx(ratio, abs=5.1e-6)
+        assert 1 <= int(row["direct_checks"]) <= int(row["cycles"])
+        assert 0 <= int(row["orbit_checks"]) < int(row["direct_checks"])
+        assert float(row["initial_s"]) + float(row["operator_s"]) < float(row["trial_wall_s"])
+        assert 0 < float(row["direct_s"]) <= float(row["operator_s"])
+        assert 0 < float(row["local_s"]) <= float(row["operator_s"])
+        assert int(row["pfft_batch"]) in (1, 2)
+        assert 0 < float(row["gmres_residual"]) <= 3e-6
+        assert int(row["check"]) == 128
+        angles = [r for r in errors if (r["ka"], r["variant"]) == (ka, variant)]
+        for i in range(int(row["n"])):
+            part = [r for r in angles if int(r["trial"]) == i]
+            assert {r["element"] for r in part} == {
+                f"M{a}{b}" for a in range(1, 5) for b in range(1, 5)}
+            assert all(0 <= float(r["theta_deg"]) <= 180 for r in part)
+        peak = max(angles, key=lambda r: float(r["max_pct"]))
+        assert row["trial_of_max"] == peak["trial"]
+        assert row["element"] == peak["element"] and row["theta_deg"] == peak["theta_deg"]
+        assert float(row["max_pct"]) == pytest.approx(float(peak["max_pct"]))
+        back = next(r for r in angles if r["trial"] == peak["trial"] and r["element"] == "M11")
+        assert float(row["m11_back_pct"]) == pytest.approx(float(back["back_pct"]))
+
+
+def test_column_fp64_defects_include_all_physical_nodes():
+    cases = rows("benchmarks/d6h-fixed-krylov-refine.csv")
+    keys = {(int(c["ka"]), c["variant"]) for c in cases}
+    assert len(keys) == len(cases)
+    assert {(200, "lu"), (200, "default"), (300, "lu"), (300, "compact-tensor")} <= keys
+    for r in cases:
+        nodes = {200: 210696, 300: 463944}[int(r["ka"])]
+        assert int(r["sites_before"]) == int(r["sites_after"]) == nodes
+        assert 0 < float(r["fp64_after"]) < float(r["fp64_before"])
+        assert int(r["correction_steps"]) > 0
+        assert 0 < float(r["m11_back_pct"]) <= float(r["m11_max_pct"]) <= float(r["max_pct"])
+        assert 0 < float(r["m12_at_102p3_pct"]) <= float(r["max_pct"])
+        assert 0 <= float(r["theta_deg"]) <= 180
+
+
+def test_column_grid_refinement_has_three_distinct_surfaces():
+    cases = rows("benchmarks/d6h-fixed-krylov-grid.csv")
+    grids = {"standard": 210696, "fine": 269376, "finer": 326544}
+    assert len(cases) == 3
+    assert {(c["grid"], c["reference"]) for c in cases} == {
+        ("standard", "fine"), ("standard", "finer"), ("fine", "finer")}
+    for c in cases:
+        assert c["ka"] == "200"
+        assert int(c["points"]) == grids[c["grid"]] < grids[c["reference"]] == int(c["ref_points"])
+        assert 0 < float(c["median_pct"]) <= float(c["p95_pct"]) <= float(c["max_pct"])
+        assert 0 <= float(c["m11_back_pct"]) <= float(c["m11_max_pct"]) <= float(c["max_pct"])
+        assert 0 <= float(c["theta_deg"]) <= 180 and 0 <= float(c["under1_pct"]) <= 100
+        assert 0 < max(float(c["residual"]), float(c["ref_residual"])) <= 3.e-6
+
+
 def test_saved_orientation_benchmarks():
     compact = rows("benchmarks/orientations.csv")
     saved = {(float(r["ka"]), r["device"]): r for r in compact}

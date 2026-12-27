@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 
-from . import average_t, backscatter, direct, direct_orientations, facets, prism, tuning
+from . import average_t, backscatter, column_krylov, direct, direct_orientations, facets, prism, tuning
 from .cases import ASPECT, THETA, WAVE
 from .mesh import load_mesh
 
@@ -210,7 +210,7 @@ def common(p, ensemble=False):
         "--residual-sites",
         type=prism.site_count,
         help="число узлов проверки невязки или all. Автоматический блочный LU D6h проверяет "
-             "до 128 для fixed и T-матрицы, явный --economy по умолчанию до 32",
+             "до 128 для fixed и T-матрицы, --krylov на D6h до 128 орбит, явный --economy до 32",
     )
     angle_args(p)
     orient = p.add_argument_group("Плоские волны")
@@ -312,6 +312,7 @@ def common(p, ensemble=False):
         type=int,
         help="бит на вещественное число в ОЗУ при --stream-lu, по умолчанию 32",
     )
+    column_krylov.arguments(p, positive)
     gpu.add_argument(
         "--krylov", action="store_true", help="GMRES без плотной матрицы для fixed и --rqmc"
     )
@@ -324,7 +325,7 @@ def common(p, ensemble=False):
         help="MLFMA для --krylov с выбором по времени и контролем по прямому произведению",
     )
     fft.add_argument(
-        "--pfft", action="store_true", help="экспериментальная FFT дальнего поля для --krylov"
+        "--pfft", action="store_true", help="FFT дальних взаимодействий для --krylov на D6h и facets"
     )
     fft.add_argument(
         "--pfft-bricks", dest="pfft", action="store_const", const="bricks",
@@ -332,10 +333,12 @@ def common(p, ensemble=False):
     )
     gpu.add_argument(
         "--pfft-d6h", choices=("off", "mesh", "near", "lists"),
-        help="для --pfft или --pfft-bricks, призмы и --ref 0 по умолчанию lists "
+        help="только для --method facets с --pfft или --pfft-bricks, призмы и --ref 0 по умолчанию lists "
         "(общие веса и списки), near только веса, mesh контроль без сжатия, off исходная сетка",
     )
-    gpu.add_argument("--gmres-restart", type=int, help="размер подпространства GMRES, по умолчанию 96")
+    gpu.add_argument("--gmres-restart", type=int,
+                     help="шагов до перезапуска, D6h с pFFT и секторами при ka ≥ 60 берёт 28 или 40, "
+                          "остальные D6h 64, facets 96")
     gpu.add_argument("--gmres-limit", type=int, help="предел итераций GMRES, по умолчанию 1536")
     gpu.add_argument(
         "--gmres-window-mib",
@@ -350,7 +353,7 @@ def common(p, ensemble=False):
     tiles.add_argument(
         "--gpu-arrays-gib",
         type=positive,
-        help="бюджет массивов GPU для --economy или для T и GMRES на треугольниках, ГиБ",
+        help="бюджет массивов GPU для --economy, GMRES или T на треугольниках, ГиБ",
     )
     js = p.add_argument_group("Призма D6h")
     js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
@@ -593,6 +596,7 @@ def validate(a):
         threshold = 20 if a.device == "cpu" else 60 if a.harmonic else 80
         wide = a.auto_tune and not a.generic and a.ka >= threshold
         a.threads = min(16 if wide else 8, n)
+    a.native_gmres = column_krylov.options(a)
     a.tune_reason = ""
     a.tune_d6h = tuning.eligible(a)
     a.forced_block = a.block_lu
@@ -736,7 +740,7 @@ def validate(a):
         )
     if a.pfft and not a.krylov:
         raise ValueError("--pfft требует --krylov")
-    if a.krylov and (
+    if a.krylov and not a.native_gmres and (
         not a.generic or (a.task != "fixed" and not a.rqmc) or a.device != "cuda" or a.fp64
     ):
         raise ValueError(
@@ -752,8 +756,8 @@ def validate(a):
         raise ValueError("--stream-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
     if a.tensor_lu and (not a.generic or not a.harmonic or a.device != "cuda" or a.fp64):
         raise ValueError("--tensor-lu требует --method facets, CUDA FP32 и расчёт через T-матрицу")
-    if a.gpu_arrays_gib is not None and not (a.generic or a.economy):
-        raise ValueError("--gpu-arrays-gib требует --method facets или --economy")
+    if a.gpu_arrays_gib is not None and not (a.generic or a.economy or a.native_gmres):
+        raise ValueError("--gpu-arrays-gib требует --method facets, --economy или --krylov")
     if a.device != "cuda" and (
         a.paired_assembly
         or a.mixed_assembly
@@ -781,7 +785,7 @@ def validate(a):
         or (a.pinned_transfer and not direct_blocks)
         or a.mmax is not None
         or a.raw
-        or (a.check is not None and not a.generic and not (direct_blocks and a.task == "fixed"))
+        or (a.check is not None and not a.native_gmres and not a.generic and not (direct_blocks and a.task == "fixed"))
     ):
         raise ValueError("параметры сборки T несовместимы с прямой плоской волной")
     if a.task not in ("analytic-average", "backscatter") and a.batch is not None:
@@ -803,6 +807,7 @@ def validate(a):
         a.paired_assembly = (
             a.device == "cuda"
             and not a.mixed_assembly
+            and not a.native_gmres
             and not a.generic
             and not a.fp64
             and not a.block_lu
@@ -1306,6 +1311,7 @@ def incident(a):
         overflow=a.lu_overflow,
         scratch_gib=a.lu_scratch_gib,
         checks=a.check,
+        native_gmres=a.native_gmres,
         gpu_weights=a.gpu_weights,
         fold=not a.full_orbit,
         low_memory=a.low_memory,

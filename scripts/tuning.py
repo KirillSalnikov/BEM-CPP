@@ -66,7 +66,7 @@ def hardware(a):
             return
         if a.generic and not (a.krylov or a.tensor_lu or a.stream_lu):
             return
-        if not a.generic and not (a.economy or a.block_lu or a.panel_fft or a.spectral_azimuth
+        if not a.generic and not (a.krylov or a.economy or a.block_lu or a.panel_fft or a.spectral_azimuth
                                   or a.fast_panel or a.schur_stream or a.lu_scratch
                                   or a.lu_cache_gib is not None or a.mixed_assembly or a.gpu_weights
                                   or a.gpu_tile is not None or a.paired_assembly or a.weight_storage):
@@ -78,7 +78,7 @@ def hardware(a):
         binary = facets.solver_binary("cuda", a.pfft, a.mlfma)
     else:
         name = "prism" if a.harmonic else "backscatter" if a.task == "backscatter" else "fixed"
-        binary = prism.ROOT / "build" / (name + "_cuda")
+        binary = prism.ROOT / "build" / ("column_fft" if a.krylov else name + "_cuda")
     if os.access(binary, os.X_OK):
         a.gpu_free_gib = free_gpu_gib()
     if not a.gpu_free_gib:
@@ -94,7 +94,7 @@ def hardware(a):
 def eligible(a):
     """Explicit solver and precision settings keep their original meaning."""
     return (
-        a.auto_tune and not a.generic and a.device == "cuda" and a.task != "backscatter"
+        a.auto_tune and not a.generic and not a.krylov and a.device == "cuda" and a.task != "backscatter"
         and not a.fp64 and .8 <= a.index <= 2 and abs(a.index - 1) >= .02
         and not (a.economy or a.schur_stream or a.mixed_assembly or a.spectral_azimuth
                  or a.low_memory or a.pinned_transfer or a.gpu_tile is not None
@@ -234,6 +234,19 @@ def describe(a, report):
         if a.pfft:
             profile = "pfft-bricks" if a.pfft == "bricks" else "pfft"
             flags += ["--" + profile, "--pfft-d6h", a.pfft_d6h or "off"]
+    elif a.native_gmres:
+        profile = "d6h-pfft" if a.pfft else "d6h-gmres"
+        flags += ["--method", "d6h", "--krylov"]
+        if a.pfft:
+            flags.append("--pfft")
+        for key, v in a.native_gmres.items():
+            if key == "gmres_refine":
+                if v:
+                    flags.append("--gmres-refine")
+            elif key == "gmres_check_kernel" and (not a.pfft or a.native_gmres["gmres_sectors"] != "on"):
+                continue
+            elif not key.startswith("pfft_") or a.pfft:
+                flags += ["--" + key.replace("_", "-"), str(v)]
     elif a.device == "cuda":
         if a.economy:
             profile = "economy"
@@ -274,11 +287,25 @@ def describe(a, report):
     if a.check is not None:
         flags.extend(["--check", "all" if a.check == 2**31 - 1 else str(a.check)])
     reasons = [s for s in (a.device_reason, a.tune_reason) if s]
+    if a.native_gmres:
+        block = a.native_gmres["gmres_block"]
+        if block == -1:
+            reasons.append("предобуславливание на целых гранях")
+        elif block:
+            reasons.append(f"участки до {block} узлов, связь {a.native_gmres['gmres_pair']}")
+        else:
+            reasons.append("без локальных блоков")
+        if a.native_gmres["gmres_panels"] in ("compact", "compact-tensor"):
+            reasons.append("копия весов FP32 в ОЗУ, сжатые веса на GPU")
+        if a.native_gmres["pfft_batch"] == 1:
+            reasons.append("общая решётка БПФ для двух поляризаций по очереди")
     if a.auto_panel and a.panel_fft:
         reasons.append("густая сетка детектора, БПФ по граням")
     if not reasons:
         reasons.append("явные параметры или штатный режим выбранного метода")
     info = dict(profile=profile, reason=", ".join(reasons), flags=flags)
+    if a.native_gmres:
+        info.update(gpu_free_gib=a.gpu_free_gib, gpu_budget_gib=a.native_gmres["gpu_arrays_gib"])
     if a.tune_d6h or a.economy:
         info["gpu_free_gib"] = a.gpu_free_gib
         info["gpu_budget_gib"] = a.gpu_arrays_gib if a.economy else gpu_budget(a)
@@ -328,7 +355,8 @@ def brief(report):
         minimum = max(r.get("gpu_solver_bytes_min", 0), r.get("gpu_angular_bytes_min", 0),
                       r.get("gpu_panel_bytes_estimate", 0)) / GIB
         if minimum:
-            line = f"GPU  минимум массивов {size_label(minimum)}"
+            label = "оценка массивов" if "gpu_estimate_gib" in r else "минимум массивов"
+            line = f"GPU  {label} {size_label(minimum)}"
             if info.get("gpu_budget_gib") is not None:
                 label = "бюджет" if info["profile"] == "economy" else "ориентир"
                 line += f", {label} {info['gpu_budget_gib']:.2f} ГиБ"

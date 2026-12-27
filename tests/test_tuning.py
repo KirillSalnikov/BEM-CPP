@@ -166,3 +166,112 @@ def test_panel_selection_and_pfft_controls(plan):
         for flags in (["--pfft-d6h", "off"], ["--no-auto-tune"], ["--ref", 1], ["--shape", "sphere"]):
             assert "pfft_d6h" not in plan(*args, fft, *flags)
     assert "pfft_d6h" not in plan(*args)
+
+
+def test_fixed_native_krylov_plan_and_memory(plan):
+    common = ["--task", "fixed", "--ka", 200, "--cavity-mu", .8, "--incident", 60, 15,
+              "--ntheta", 1801, "--device", "cuda", "--preset", "standard"]
+    direct = plan(*common)
+    fast = plan(*common, "--krylov", "--pfft")
+    assert fast["optimization"]["profile"] == "d6h-pfft"
+    assert fast["method"] == "d6h" and not fast["block_lu"]
+    assert fast["grid"] == direct["grid"]
+    assert fast["gmres_sectors"] == "on" and fast["gmres_recycle"] > 0
+    assert fast["gmres_block"] == -1 and fast["gmres_pair"] == "none"
+    r = fast["resources"]
+    assert r["points"] == direct["resources"]["points"] == 210696
+    assert r["unknowns"] == 4 * r["points"]
+    assert r["residual_sites"] == 128
+    assert r["gpu_fits_estimate"] and r["pfft_gpu_gib"] < r["gpu_estimate_gib"]
+    assert len(r["pfft_grid"]) == 3 and all(k % 2 == 0 for k in r["pfft_grid"])
+    smaller = plan(*common, "--krylov", "--pfft", "--gpu-arrays-gib", 12)
+    assert smaller["grid"] == direct["grid"]
+    assert smaller["resources"]["gpu_fits_estimate"]
+    assert smaller["gmres_block"] > 0 and smaller["gmres_pair"] == "mirror"
+    tight = plan(*common, "--krylov", "--pfft", "--gpu-arrays-gib", 8)
+    assert tight["grid"] == fast["grid"] and tight["resources"]["gpu_fits_estimate"]
+    assert tight["gmres_panels"] == "warp" and tight["gmres_recycle"] == fast["gmres_recycle"]
+    assert tight["pfft_batch"] == 1 and fast["pfft_batch"] == 2
+    wide = plan(*common, "--krylov", "--pfft", "--gpu-arrays-gib", 8, "--pfft-batch", 2)
+    assert wide["pfft_batch"] == 2 and wide["resources"]["gpu_fits_estimate"]
+    assert wide["gmres_recycle"] < tight["gmres_recycle"]
+    assert tight["resources"]["pfft_gpu_gib"] < wide["resources"]["pfft_gpu_gib"]
+    assert tight["resources"]["pfft_grid"] == wide["resources"]["pfft_grid"]
+    locked = plan(*common, "--krylov", "--pfft", "--gpu-arrays-gib", 8,
+                  "--gmres-panels", "gemm", "--gmres-recycle", 30)
+    assert locked["gmres_panels"] == "gemm" and locked["gmres_recycle"] == 30
+    assert not locked["resources"]["gpu_fits_estimate"]
+    low = plan(*common, "--krylov", "--pfft", "--gpu-arrays-gib", 1)
+    assert not low["resources"]["gpu_fits_estimate"]
+    kept = plan(*common, "--krylov", "--pfft", "--gpu-arrays-gib", 12, "--gmres-block", -1)
+    assert not kept["resources"]["gpu_fits_estimate"] and kept["gmres_block"] == -1
+    replay = plan(*common, "--no-auto-tune", *fast["optimization"]["flags"])
+    assert [f for f in replay["optimization"]["flags"] if f != "--no-auto-tune"] == fast["optimization"]["flags"]
+    assert replay["resources"]["gpu_solver_bytes_min"] == r["gpu_solver_bytes_min"]
+
+
+def test_large_column_uses_separate_setup_and_iteration_budgets(plan):
+    p = plan("--task", "fixed", "--ka", 250, "--cavity-mu", .8, "--device", "cuda",
+             "--preset", "standard", "--krylov", "--pfft", "--gpu-arrays-gib", 20)
+    r = p["resources"]
+    assert r["points"] == 325128 and r["gpu_fits_estimate"]
+    assert p["gmres_block"] == 128 and p["gmres_recycle"] == 30
+    assert r["gmres_basis_bytes"] < 2.7 * 2**30
+    assert r["gpu_solver_bytes_min"] <= 20 * 2**30
+
+
+def test_native_krylov_modes(plan):
+    common = ["--device", "cuda", "--task", "fixed", "--ka", 15, "--krylov"]
+    r = plan(*common, "--gmres-block", 32, "--gmres-pair", "opposite",
+             "--gmres-recycle", 2, "--gmres-coarse", 4, "--gmres-sectors", "off")
+    assert not r["pfft"] and r["gmres_pair"] == "opposite" and r["gmres_block"] == 32
+    assert r["optimization"]["profile"] == "d6h-gmres"
+    assert 0 < r["resources"]["coarse_sites"] < r["resources"]["points"]
+    assert "--pfft-step" not in r["optimization"]["flags"]
+    assert "--gmres-check-kernel" not in r["optimization"]["flags"]
+    assert "--gmres-recycle" in r["optimization"]["flags"]
+    assert "--gmres-refine" not in r["optimization"]["flags"]
+    refined = plan(*common, "--gmres-refine", "--pfft", "--gmres-check-kernel", "orbit")
+    rf = refined["optimization"]["flags"]
+    assert "--gmres-refine" in rf and rf[rf.index("--gmres-check-kernel")+1] == "orbit"
+    assert refined["resources"]["fp64_defect_sites"] == refined["resources"]["points"]
+
+
+def test_native_auto_panels_check_both_budgets(plan):
+    args = ["--device", "cuda", "--task", "fixed", "--ka", 300, "--cavity-mu", .8,
+            "--incident", 60, 15, "--preset", "standard", "--krylov", "--pfft",
+            "--gpu-arrays-gib", 20]
+    fast = plan(*args, "--memory-gib", 49)
+    assert fast["resources"]["gpu_fits_estimate"] and fast["resources"]["points"] == 463944
+    assert fast["gmres_panels"] == "compact-tensor" and fast["pfft_batch"] == 1
+    assert fast["gmres_block"] == 128 and fast["gmres_recycle"] == 15
+    assert fast["pfft_step"] == pytest.approx(1.977) and fast["pfft_width"] == 16
+    assert "ОЗУ" in fast["optimization"]["reason"]
+    small = plan(*args, "--memory-gib", 20)
+    assert small["gmres_panels"] == "warp" and not small["resources"]["gpu_fits_estimate"]
+    assert fast["grid"] == small["grid"]
+    fixed = plan(*args, "--memory-gib", 49, "--gmres-panels", "gemm", "--pfft-width", 12)
+    assert fixed["gmres_panels"] == "gemm" and fixed["pfft_width"] == 12
+    assert not fixed["resources"]["gpu_fits_estimate"]
+
+
+def test_native_compact_panels(plan):
+    args = ["--device", "cuda", "--task", "fixed", "--ka", 300, "--cavity-mu", .8,
+            "--incident", 60, 15, "--preset", "standard", "--krylov", "--pfft",
+            "--pfft-step", 2.03, "--gpu-arrays-gib", 21.75, "--memory-gib", 49,
+            "--gmres-block", 128, "--gmres-recycle", 15]
+    packed = plan(*args, "--gmres-panels", "compact")
+    fast = plan(*args, "--gmres-panels", "compact-tensor")
+    dense = plan(*args, "--gmres-panels", "gemm")
+    r, d = packed["resources"], dense["resources"]
+    assert r["gpu_fits_estimate"] and not d["gpu_fits_estimate"]
+    assert r["points"] == d["points"] and r["pfft_grid"] == d["pfft_grid"]
+    assert r["panel_host_bytes"] == 2*r["panel_compact_bytes"] == 4*r["near_bytes"]//3
+    assert r["array_bytes"] - d["array_bytes"] == r["panel_host_bytes"]
+    assert "compact" in packed["optimization"]["flags"]
+    assert fast["resources"]["gpu_fits_estimate"]
+    assert fast["resources"]["gpu_estimate_gib"] > r["gpu_estimate_gib"]
+    streamed = plan(*args, "--gmres-panels", "compact-tensor", "--pfft-batch", 1)
+    assert streamed["pfft_batch"] == 1 and fast["pfft_batch"] == 2
+    assert streamed["resources"]["pfft_grid"] == r["pfft_grid"]
+    assert streamed["resources"]["gpu_estimate_gib"] < r["gpu_estimate_gib"] - 2

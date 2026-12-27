@@ -27,7 +27,7 @@ double split(double r, double radius) {
     return reflect ? 1. - y : y;
 }
 struct Spectrum {
-    const Products &g;
+    const Material &material;
     const int *m;
     size_t space,oct;
     double h,cut;
@@ -42,7 +42,7 @@ struct Spectrum {
     }
     void build_kernel() {
         kernel.resize(oct);
-        const Z index = g.material.m, e = g.material.eps;
+        const Z index = material.m, e = material.eps;
 #pragma omp parallel for schedule(static)
         for (int x = 0; x < m[0]; x++)
             for (int y = 0; y < m[1]; y++)

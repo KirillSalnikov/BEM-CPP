@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from . import facets, prism
+from . import column_krylov, facets, prism
 from .cases import THETA, ASPECT, WAVE
 
 
@@ -112,6 +112,7 @@ def column(
     memory_gib=None,
     plan=False,
     scratch=None,
+    native_gmres=None,
 ):
     """Excite independent incident rays once, rotate the two columns at detection."""
     start = time.monotonic()
@@ -130,7 +131,7 @@ def column(
         raise ValueError("--lu-scratch-gib requires a nonnegative disk limit")
     if checks is None:
         checks = 32 if economy_gpu_gib is not None else 0
-    if checks:
+    if checks and not native_gmres:
         if not block_lu or euler is not None or not isinstance(checks, int) or not 1 <= checks < 2**31:
             raise ValueError("direct residual needs fixed block LU and a positive site count")
         lu.extend(["--residual-sites", str(checks)])
@@ -165,7 +166,9 @@ def column(
             rays = fold_d6h(rays, euler)
     if panel_fft and (len(rolls) * len(theta) > 1_000_000 or len(rays) * len(rolls) == 1):
         raise ValueError("--panel-fft needs multiple orientations and at most 1,000,000 detectors per ray")
-    name = "fixed_cuda" if device == "cuda" and not plan else "fixed"
+    if native_gmres and (len(rays) != 1 or euler or device != "cuda" or bits != 32 or block_lu):
+        raise ValueError("native GMRES needs one explicit CUDA FP32 incidence")
+    name = "fixed_cuda" if device == "cuda" and not plan and not native_gmres else "fixed"
     binary = facets.ROOT / "build" / name
     if not binary.is_file():
         prism.build_if_needed(binary, "gauss")
@@ -215,11 +218,15 @@ def column(
         ]
 
         def command(estimate):
+            if native_gmres and not estimate:
+                exe = facets.ROOT / "build" / "column_fft"
+                prism.build_if_needed(exe, "none")
+                return column_krylov.command(exe, params, cavity_mu, native_gmres, checks, work)
             flags = int(paired) + 2 * int(low_memory) + 4 * int(estimate) + 8 * int(gpu_weights)
             flags += 16 * int(plan and device == "cuda")
             flags += 32 * int(block_lu) + 64 * int(mixed_assembly) + 128 * int(pinned_transfer)
             flags += 256 * int(panel_fft) + (512 + 1024) * int(spectral_azimuth) + 2048 * int(fast_panel)
-            flags += 8192 * int(axial_reciprocity)
+            flags += 8192 * int(axial_reciprocity) + 16384 * int(bool(native_gmres))
             cmd = [binary, *map(str, params), str(flags), work, str(cavity_mu)]
             if block_lu and scratch is not None:
                 cmd.append(str(int((lu_cache_gib or 0) * facets.GIB)))
@@ -227,6 +234,8 @@ def column(
 
         while True:
             sizes = json.loads(subprocess.check_output(command(True), env=env))
+            if native_gmres:
+                column_krylov.resources(sizes, native_gmres, checks, budget)
             peak = 1.1 * sizes["array_bytes"] / facets.GIB + 0.16
             if budget is None or peak <= budget or low_memory or device == "cuda":
                 break
@@ -270,6 +279,11 @@ def column(
             orientations=len(rays) * len(rolls),
             theta_count=len(theta),
         )
+        if native_gmres:
+            report.update(krylov=True, pfft=bool(native_gmres["pfft_step"]), **native_gmres)
+            if not plan and not sizes["gpu_fits_estimate"]:
+                raise MemoryError(f"native D6h GMRES estimates {sizes['gpu_estimate_gib']:.2f} GiB "
+                                  f"of GPU arrays, budget {sizes['gpu_array_budget_gib']:.2f} GiB")
         if economy_gpu_gib is not None:
             if (sizes.get("economy_gpu_budget_bytes") != int(economy_gpu_gib * facets.GIB)
                     or "lu_gpu_only_parts" not in sizes):
@@ -338,13 +352,24 @@ def column(
             )
         subprocess.run(command(False), env=env, check=True)
         meta = json.loads((work / "surface.json").read_text())
+        if native_gmres:
+            if (not math.isfinite(meta["gmres_residual"])
+                    or meta["gmres_residual"] > native_gmres["gmres_rtol"]):
+                raise ArithmeticError("native GMRES stopped without a verified solution")
+            if native_gmres["gmres_refine"] and (
+                    meta.get("defect_sites") != sizes["points"] or not math.isfinite(meta["defect_relative"])
+                    or not math.isfinite(meta["correction_relative"])
+                    or meta["correction_relative"] > meta["correction_rtol"]):
+                raise ArithmeticError("invalid GMRES defect correction")
+            report.update(meta)
         if block_lu:
             report.update(prism.lu_report(meta))
             report["gpu_array_bytes"] = meta.get("gpu_array_bytes")
         if checks:
             residual = json.loads((work / "residual.json").read_text())
             if (residual["sites"] != sizes["residual_sites"]
-                    or len(residual["systems"]) != meta["lu_systems"]
+                    or not residual["systems"]
+                    or (not native_gmres and len(residual["systems"]) != meta["lu_systems"])
                     or not math.isfinite(residual["max_relative"])):
                 raise ArithmeticError("invalid plane-wave residual check")
             report.update(residual=residual, residual_sites=residual["sites"],

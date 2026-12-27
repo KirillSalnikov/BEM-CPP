@@ -30,7 +30,7 @@ def fingerprint():
         "pyproject.toml",
     ]
     files = [ROOT / n for n in names]
-    for folder in ("scripts", "surface", "vendor", "tests", "facets", "examples"):
+    for folder in ("scripts", "surface", "vendor", "tests", "facets", "examples", "experiments/pfft"):
         files.extend(
             p
             for p in (ROOT / folder).rglob("*")

@@ -47,7 +47,7 @@ struct Plan {
         count=int(strips.size());
     }
 };
-struct BasisData { int n; double angle,beta; const Node* nodes; };
+struct BasisData { int n; double angle,beta; const Node* nodes; double leading; };
 struct Curve {
     DeviceBuffer<Node> buffer;
     BasisData axis;
@@ -56,7 +56,9 @@ struct Curve {
         std::vector<Node> data;
         for(int i=0;i<a.n;++i) data.push_back({g.x[i],a.bary[i]});
         buffer.put(data.data(),data.size());
-        axis={a.n,a.angle,a.beta,buffer.ptr};
+        double c=(a.n%2?1.:-1.)/std::sqrt(2.);
+        for(int k=1;k<=a.n;k++)c*=(2.*k-1)/k;
+        axis={a.n,a.angle,a.beta,buffer.ptr,c};
     }
 };
 struct Project { int row,col,transfer; };
@@ -93,7 +95,7 @@ struct Transfers {
 __device__ double reciprocal(double x) {
     return 1./x;
 }
-template<int nf,int lanes>
+template<int nf,int lanes,bool mixed>
 __global__ void horizontal(BasisData x,const DeviceImage* images,const Strip* strips,
                            const Interval* pieces,const Node* nodes,double m,double* result) {
     constexpr int threads=lanes<=128?128:256;
@@ -101,10 +103,12 @@ __global__ void horizontal(BasisData x,const DeviceImage* images,const Strip* st
     const int tid=threadIdx.x,i=tid%lanes,group=tid/lanes;
     const auto strip=strips[blockIdx.x];
     const auto im=images[strip.image];
-    const double dv=im.pos.y-strip.v;
+    [[maybe_unused]] const double dv=im.pos.y-strip.v;
     const bool active=i<x.n;
     const Node node=active?x.nodes[i]:Node{1.,0.};
-    __shared__ double field[nf][threads],abscissa[threads];
+    using Field=std::conditional_t<mixed,float,double>;
+    __shared__ Field field[nf][threads];
+    __shared__ double abscissa[threads];
     __shared__ int exact[threads];
     double acc[nf]={};
     int j=strip.begin;
@@ -118,18 +122,35 @@ __global__ void horizontal(BasisData x,const DeviceImage* images,const Strip* st
             // Relative distances can be many orders smaller than |seg.a|.
             const double p=__dadd_rn(seg.a,__dmul_rn(sample.t,seg.b-seg.a));
             const double t=sin(p/strip.half*x.angle)/x.beta;
-            double sum=0.;
+            double scale=1.;
             int hit=-1;
-            for(int a=0;a<x.n;++a) {
-                const auto r=x.nodes[a];
-                const double delta=t-r.t;
-                if(fabs(delta)<2.e-15) {hit=a;break;}
-                sum+=r.w*reciprocal(delta);
+            if constexpr(mixed) {
+                // For Gauss roots, w_j = (-1)^(n-1) sqrt(2)/P_n'(x_j).
+                // Partial fractions give the inverse barycentric sum as
+                // (-1)^(n-1) P_n(t)/sqrt(2). The native horizontal order
+                // is even. Form both linear factors separately near a root.
+                double left=1.,right=1.;
+                for(int a=0;a<x.n/2;++a) {
+                    const double root=x.nodes[a].t;
+                    const double u=t-root,v=t+root;
+                    if(fabs(u)<2.e-15)hit=a;
+                    if(fabs(v)<2.e-15)hit=x.n-1-a;
+                    left*=u;right*=v;
+                }
+                if(hit<0)scale=x.leading*(left*right);
+            } else {
+                double sum=0.;
+                for(int a=0;a<x.n;++a) {
+                    const auto r=x.nodes[a];
+                    const double delta=t-r.t;
+                    if(fabs(delta)<2.e-15) {hit=a;break;}
+                    sum+=r.w*reciprocal(delta);
+                }
+                if(hit<0)scale=1./sum;
             }
             double kernel_values[12];
             const double area=sample.w*fabs(seg.b-seg.a)*strip.w;
             kernel<false,nf==3>(kernel_values,m,im.axes,{im.pos.x-p,dv,im.pos.z},area);
-            const double scale=hit<0?1./sum:1.;
             #pragma unroll
             for(int c=0;c<nf;++c) field[c][tid]=kernel_values[c]*scale;
             abscissa[tid]=t;
@@ -138,11 +159,32 @@ __global__ void horizontal(BasisData x,const DeviceImage* images,const Strip* st
         __syncthreads();
         if(active) {
             const int last=min(threads,strip.count-base);
-            for(int a=group;a<last;a+=groups) {
-                const int hit=exact[a];
-                const double l=hit>=0?double(hit==i):node.w*reciprocal(abscissa[a]-node.t);
-                #pragma unroll
-                for(int c=0;c<nf;++c) acc[c]+=l*field[c][a];
+            if constexpr(mixed) {
+                // Evaluate the singular kernel and the difference from a
+                // Gauss root in double. Round only the regularized values.
+                // Accumulate short groups in float, long sums in double.
+                constexpr int span=16;
+                for(int start=group;start<last;start+=span*groups) {
+                    float tmp[nf]={};
+                    const int end=min(last,start+span*groups);
+                    for(int a=start;a<end;a+=groups) {
+                        const int hit=exact[a];
+                        const float l=hit>=0?float(hit==i):
+                            float(node.w)*__frcp_rn(float(abscissa[a]-node.t));
+                        #pragma unroll
+                        for(int c=0;c<nf;++c)tmp[c]+=l*field[c][a];
+                    }
+                    #pragma unroll
+                    for(int c=0;c<nf;++c)acc[c]+=tmp[c];
+                }
+            } else {
+                for(int a=group;a<last;a+=groups) {
+                    const int hit=exact[a];
+                    const double d=abscissa[a]-node.t;
+                    const double l=hit>=0?double(hit==i):node.w*reciprocal(d);
+                    #pragma unroll
+                    for(int c=0;c<nf;++c) acc[c]+=l*field[c][a];
+                }
             }
         }
         __syncthreads();
@@ -224,7 +266,56 @@ struct RuleList {
         }
     }
 };
+// Only for FP32 weights in the iterative column solver. Keep the
+// integration of singular rows and the long sum in double. Eight
+// products per FP32 partial limit cancellation in the vertical rule.
+template<int chunk>
+__global__ void panel_integral(const double* a,const double* b,double* matrix,
+                               int w,int nv,const int* offsets) {
+    constexpr int width=64,height=32,threads=128;
+    const int row=blockIdx.x*width,col=blockIdx.y*height;
+    const int start=offsets[blockIdx.z],end=offsets[blockIdx.z+1],lane=threadIdx.x;
+    const int x=lane%16,y=lane/16;
+    __shared__ float u[chunk][width],v[chunk][height];
+    double acc[4][4]{};
+    for(int k=start;k<end;k+=chunk) {
+        #pragma unroll
+        for(int p=lane;p<width*chunk;p+=threads) {
+            const int i=row+p%width,j=k+p/width;
+            u[p/width][p%width]=(i<w && j<end)?float(a[i+w*j]):0.f;
+        }
+        #pragma unroll
+        for(int p=lane;p<height*chunk;p+=threads) {
+            const int i=col+p%height,j=k+p/height;
+            v[p/height][p%height]=(i<nv && j<end)?float(b[i+nv*j]):0.f;
+        }
+        __syncthreads();
+        float partial[4][4]{};
+        #pragma unroll
+        for(int p=0;p<chunk;p++)
+            #pragma unroll
+            for(int j=0;j<4;j++)
+                #pragma unroll
+                for(int i=0;i<4;i++)
+                    partial[j][i]+=u[p][x+16*i]*v[p][y+8*j];
+        __syncthreads();
+        #pragma unroll
+        for(int j=0;j<4;j++)
+            #pragma unroll
+            for(int i=0;i<4;i++)acc[j][i]+=partial[j][i];
+    }
+    #pragma unroll
+    for(int j=0;j<4;j++)
+        #pragma unroll
+        for(int i=0;i<4;i++) {
+            const int r=row+x+16*i,t=col+y+8*j;
+            if(r<w && t<nv)matrix[size_t(blockIdx.z)*w*nv+t*w+r]=acc[j][i];
+        }
+}
+
 struct Engine {
+    DeviceBuffer<int> limit;
+    bool mixed;
     DeviceBuffer<double> inner,outer,matrix;
     DeviceBuffer<Strip> strips;
     DeviceBuffer<Interval> pieces;
@@ -232,10 +323,10 @@ struct Engine {
     RuleList rules;
     ProductInfo info;
     cublasHandle_t blas;
-    explicit Engine(cublasHandle_t h):blas(h) {}
-    template<int nf>
+    explicit Engine(cublasHandle_t h,bool fast):mixed(fast),blas(h) {}
+    template<int nf,bool fast>
     void launch(BasisData x,int n,double m) {
-        #define DO_HORIZONTAL(L) horizontal<nf,L><<<n,(L<=128?128:256)>>>(x,images.ptr,strips.ptr,pieces.ptr,rules.gpu.ptr,m,inner.ptr)
+        #define DO_HORIZONTAL(L) horizontal<nf,L,fast><<<n,(L<=128?128:256)>>>(x,images.ptr,strips.ptr,pieces.ptr,rules.gpu.ptr,m,inner.ptr)
         if(x.n<=32) DO_HORIZONTAL(32);
         else if(x.n<=64) DO_HORIZONTAL(64);
         else if(x.n<=128) DO_HORIZONTAL(128);
@@ -249,6 +340,7 @@ struct Engine {
         const auto& u=p.rows.front().x;
         const int nu=u.n,nv=p.v.n,width=nu*nf,size=nf*p.full;
         check_product_size(p);
+        if(mixed && nu%2)throw std::runtime_error("expected even Gauss order");
         const auto setup=seconds();
         Curve x(u),y(p.v);
         Transfers transfer(p);
@@ -307,18 +399,33 @@ struct Engine {
             inner.reserve(size_t(width)*rows.size());
             outer.reserve(size_t(nv)*rows.size());
             matrix.reserve(size_t(width)*nv*count);
-            if(nf==3) launch<3>(x.axis,rows.size(),m);
-            else launch<12>(x.axis,rows.size(),m);
+            if(mixed) {
+                if(nf==3)launch<3,true>(x.axis,rows.size(),m);
+                else launch<12,true>(x.axis,rows.size(),m);
+            } else {
+                if(nf==3)launch<3,false>(x.axis,rows.size(),m);
+                else launch<12,false>(x.axis,rows.size(),m);
+            }
             vertical<<<rows.size(),32>>>(y.axis,strips.ptr,p.mid,p.half,outer.ptr);
             checked(cudaGetLastError(),"compute vertical polynomials");
-            const double one=1.,zero=0.;
-            int prev=0;
-            for(int j=0;j<count;++j) {
-                const auto z=jobs[first+j].count;
-                checked(cublasDgemm(blas,CUBLAS_OP_N,CUBLAS_OP_T,width,nv,z,&one,
-                     inner.ptr+size_t(prev)*width,width,outer.ptr+size_t(prev)*nv,nv,
-                     &zero,matrix.ptr+size_t(j)*width*nv,width),"integrate vertical quadrature");
-                prev+=z;
+            if(mixed) {
+                std::vector<int> prefix(count+1);
+                for(int j=0;j<count;j++)prefix[j+1]=prefix[j]+jobs[first+j].count;
+                limit.put(prefix.data(),prefix.size());
+                info.upload+=prefix.size()*sizeof(int);
+                const dim3 grid((width+63)/64,(nv+31)/32,count);
+                panel_integral<8><<<grid,128>>>(inner.ptr,outer.ptr,matrix.ptr,width,nv,limit.ptr);
+                checked(cudaGetLastError(),"mixed vertical quadrature");
+            } else {
+                const double one=1.,zero=0.;
+                int prev=0;
+                for(int j=0;j<count;++j) {
+                    const auto z=jobs[first+j].count;
+                    checked(cublasDgemm(blas,CUBLAS_OP_N,CUBLAS_OP_T,width,nv,z,&one,
+                         inner.ptr+size_t(prev)*width,width,outer.ptr+size_t(prev)*nv,nv,
+                         &zero,matrix.ptr+size_t(j)*width*nv,width),"integrate vertical quadrature");
+                    prev+=z;
+                }
             }
             if(!destination) packed.reserve(size_t(size)*count);
             reorder<<<dim3((size+255)/256,count),256>>>(matrix.ptr,images.ptr,transfer.ids.ptr,
@@ -328,7 +435,7 @@ struct Engine {
             info.integrate+=seconds()-issue;
             const auto after=seconds();
             info.peak=std::max(info.peak,sizeof(double)*(inner.capacity+outer.capacity+matrix.capacity+transfer.map.capacity)
-                +sizeof(Strip)*strips.capacity+sizeof(Interval)*pieces.capacity+sizeof(DeviceImage)*images.capacity
+                +sizeof(int)*limit.capacity+sizeof(Strip)*strips.capacity+sizeof(Interval)*pieces.capacity+sizeof(DeviceImage)*images.capacity
                 +sizeof(Node)*(rules.gpu.capacity+nu+nv)+sizeof(Project)*p.full+sizeof(T)*packed.capacity);
             if(!destination) {
                 host.resize(size_t(size)*count);
@@ -350,7 +457,8 @@ struct Engine {
 } // namespace products
 
 ProductInfo device_product(Near& tables,double reach,int margin,bool reduced,cublasHandle_t blas,
-                           void* destination,int first,int last) {
+                           void* destination,int first,int last,bool mixed) {
+    if(mixed && !reduced)throw std::invalid_argument("short sums require FP32 output");
     if(last<0) last=tables.mesh.n;
     if(first<0 || first>=last || last>tables.mesh.n ||
        (destination && (first || last!=tables.mesh.n)))
@@ -369,7 +477,7 @@ ProductInfo device_product(Near& tables,double reach,int margin,bool reduced,cub
         offset+=size_t(nf)*panel.full;
         jobs[image.kind][nf==12].push_back(std::move(job));
     }
-    products::Engine engine(blas);
+    products::Engine engine(blas,mixed);
     for(int cap=0;cap<2;++cap) for(int large=0;large<2;++large) {
         const auto& panel=tables.mesh.patches[cap];
         auto& work=jobs[cap][large];

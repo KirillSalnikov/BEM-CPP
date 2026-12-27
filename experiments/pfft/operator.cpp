@@ -67,7 +67,7 @@ struct Pfft {
         if (!FFT(init_threads)())
             throw std::runtime_error("FFTW threads");
         FFT(plan_with_nthreads)(1);
-        Spectrum{g,m,space,oct,h,cut,kernel}.build_kernel();
+        Spectrum{g.material,m,space,oct,h,cut,kernel}.build_kernel();
         FFT(plan_with_nthreads)(threads);
         stride = block ? space / 4 : space;
 #ifdef USE_GPU

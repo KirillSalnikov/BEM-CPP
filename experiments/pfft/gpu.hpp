@@ -10,6 +10,10 @@ struct DeviceFFT {
     virtual void upload_near(size_t first, size_t length, const int *cols, const void *coeff) = 0;
     virtual void near(const void *src, void *dst) = 0;
     virtual size_t bytes() const = 0;
+    virtual int fused_axes() const { return 0; }
+    // Scratch valid only between calls to convolve(), on its CUDA stream.
+    // May be smaller than the requested workspace or absent.
+    virtual void *temporary_grid(size_t) { return nullptr; }
 };
 DeviceFFT *create_gpu(const int *m, int block, int n, int w, const void *origins,
-                      const void *weights, const void *kernel, int columns);
+                      const void *weights, const void *kernel, int columns, bool grouped=false, bool fast=true);

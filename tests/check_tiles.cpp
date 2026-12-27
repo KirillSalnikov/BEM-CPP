@@ -6,6 +6,7 @@
 #include "../surface/lu_plan.hpp"
 #include "../surface/sector_panels.hpp"
 #include "../surface/residual.hpp"
+#include "../surface/column_check.hpp"
 #include "../surface/source_panels.hpp"
 #include <iostream>
 #include <limits>
@@ -511,7 +512,64 @@ void check_high_degree() {
     std::cout<<"Wigner norm at L "<<L<<" error "<<worst<<"\n";
 }
 
+// Independent physical-space contraction. Exercise all rotations and both
+// reflections, including the reversed second tangent of the lower cap.
+void check_column_orbits(double mu) {
+    const Mesh mesh(4.,1.43,2.14,7,6,1.,mu);
+    const Probes probe(mesh,1,false,true);
+    const int n=mesh.n;
+    constexpr double m=1.3116;
+    Matrix<Z> x(96*n,2),defect(96*n,2);
+    for(size_t j=0;j<x.data.size();j++)x.data[j]=Z(std::sin(.13*j),std::cos(.671*j));
+    check_column(probe,x,mesh,m,10.,11,n,"",&defect);
+    auto sign=[](int g,int a){return (a==0 || a==3?g%2:g>=12)?-1.:1.;};
+    for(int i=0;i<n;++i) {
+        std::vector<Image> rows;
+        for(int r=0;r<6;r++) {
+            rows.emplace_back(mesh.points[i],mesh.patches[0],r,1);
+            for(int z:{1,-1})rows.emplace_back(mesh.points[i],mesh.patches[1],r,z);
+        }
+        for(auto& row:rows)row.correct(mesh.patches[row.kind],m,10.,11);
+        Z sum[24][2][4]{};
+        for(int j=0;j<n;j++)for(int sx:{1,-1})for(int sz:{1,-1}) {
+            Samples w;
+            w.evaluate(rows,mesh.points[j],mesh.source_id(j,sx,sz),sx,sz,m);
+            for(int r=0;r<6;r++)for(int q=0;q<24;q++) {
+                const int rot=(q/2+(q%2?6-r:r))%6;
+                const int g=2*rot+(q%2!=(sx<0))+12*((q>=12)!=(sz<0));
+                for(int h=0;h<2;h++)for(int v=0;v<2;v++) {
+                    const double cap=v && sz<0 && mesh.points[j].cap?-1.:1.;
+                    const int col=4*(j+n*g)+v;
+                    const Z J=cap*sign(q,v)*x(col,h),K=cap*sign(q,v+2)*x(col+2,h);
+                    for(int u=0;u<2;u++) {
+                        const int t=2*u+v;
+                        const Z curl(w.r[r][t],w.q[r][t]),dual(w.r[r][4+t],w.q[r][4+t]);
+                        const Z dyad(-w.q[r][8+t],w.r[r][8+t]);
+                        sum[q][h][u]-=curl*J+dyad*K;
+                        sum[q][h][u+2]+=dyad*J-dual*K;
+                    }
+                }
+            }
+        }
+        for(int q=0;q<24;q++)for(int h=0;h<2;h++) {
+            const auto& p=probe.cloud[i+n*q];
+            const auto& wave=probe.rays[h];
+            const auto H=wave.d.cross(wave.e),b=p.b*(q<12?1.:-1.);
+            const double rhs[4]={-b.dot(H),p.a.dot(H),b.dot(wave.e),-p.a.dot(wave.e)};
+            for(int a=0;a<4;a++) {
+                const int k=4*(i+n*q)+a;
+                const Z expected=std::polar(1.,wave.d.dot(p.r))*rhs[a]-
+                    (a<2?1.:.5*(1.+m*m))*x(k,h)-sign(q,a)*sum[q][h][a];
+                if(!(std::abs(defect(k,h)-expected)<1.e-11*(1.+std::abs(expected))))
+                    throw std::runtime_error("D6h physical residual mismatch");
+            }
+        }
+    }
+}
+
 int main() {
+    check_column_orbits(0.);
+    check_column_orbits(.8);
     omp_set_num_threads(2);
     check_plane_codes();
     check_storage();
