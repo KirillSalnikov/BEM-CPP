@@ -1,0 +1,19 @@
+mode,test,ref,other,max_pct,integral_pct
+fixed,nr x2,h20-L72-r1076-t564-prior_fixed,h20-L72-r538-t564-fast_fixed,0.479603324,0.04512800254
+fixed,nt x2,h20-L72-r538-t1128-prior_fixed,h20-L72-r538-t564-fast_fixed,0.1819522551,0.002759010208
+fixed,L 72-104,h20-L104-r538-t564-prior_fixed,h20-L72-r538-t564-fast_fixed,18.11554305,1.627144828
+fixed,L 104-128,h20-L128-r538-t564-prior_fixed,h20-L104-r538-t564-prior_fixed,6.41383717,0.582108506
+fixed,L 128-160,h20-L160-r538-t564-densegpu_fixed,h20-L128-r538-t564-prior_fixed,5.246288081,0.4866315272
+fixed,L 160-192 plus nt,h20-L192-r538-t768-densegpu_fixed,h20-L160-r538-t564-densegpu_fixed,3.314555008,0.2853610969
+fixed,CPU-CUDA,h20-L72-r538-t564-fast_fixed,h20-L72-r538-t564-densegpu_fixed,0.004881737916,6.065932285e-05
+fixed,CUDA compression,h20-L72-r269-t564-densegpu_fixed,h20-L72-r269-t564-chart_fixed,0.05642201822,0.001699517058
+average,nr x2,h20-L72-r1076-t564-prior_average,h20-L72-r538-t564-fast_average,0.06906757992,0.01264258558
+average,nt x2,h20-L72-r538-t1128-prior_average,h20-L72-r538-t564-fast_average,0.003098446051,0.0004798909892
+average,L 72-104,h20-L104-r538-t564-prior_average,h20-L72-r538-t564-fast_average,1.456680703,0.3863184115
+average,L 104-128,h20-L128-r538-t564-prior_average,h20-L104-r538-t564-prior_average,0.7448394238,0.1359989861
+average,L 128-160,h20-L160-r538-t564-densegpu_average,h20-L128-r538-t564-prior_average,0.6853217455,0.1139633779
+average,L 160-192 plus nt,h20-L192-r538-t768-densegpu_average,h20-L160-r538-t564-densegpu_average,0.4804362492,0.06780003619
+average,CPU-CUDA,h20-L72-r538-t564-fast_average,h20-L72-r538-t564-densegpu_average,8.66360594e-05,4.828320032e-06
+average,CUDA compression,h20-L72-r269-t564-densegpu_average,h20-L72-r269-t564-chart_average,0.001494622928,0.0002347427773
+average,contraction 56-72,h20-L192-r538-t768-densegpu-A72,h20-L192-r538-t768-densegpu-A56,0.000178090282,2.039062511e-05
+average,contraction 56-72,s20-L192-r538-t768-densegpu-A72,s20-L192-r538-t768-densegpu-A56,6.152963214e-05,1.255779419e-05

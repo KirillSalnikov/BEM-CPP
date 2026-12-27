@@ -7,6 +7,7 @@ cell-centre rasterization in the *particle* frame, not ADDA's solid prism.
 import argparse
 import json
 import math
+import re
 import shlex
 import subprocess
 import time
@@ -123,6 +124,18 @@ def reference(folder, ka, ntheta):
         return data["mueller_um2_per_sr"]
 
 
+def operator_counts(raw):
+    """ADDA counts products for both polarizations, including residual checks."""
+
+    def count(label):
+        matches = re.findall(rf"^Total number of {label}:\s*(\d+)\s*$", raw, re.MULTILINE)
+        if len(matches) != 1 or int(matches[0]) < 1:
+            raise ValueError(f"missing or ambiguous ADDA count for {label}")
+        return int(matches[0])
+
+    return {"iterations": count("iterations"), "matvecs": count("matrix-vector products")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ka", required=True, type=float)
@@ -131,12 +144,15 @@ def main():
     parser.add_argument("--solver", default="bcgs2")
     parser.add_argument("--eps", default=5, type=float)
     parser.add_argument("--adda", default="adda_single_slice")
+    parser.add_argument("--maxiter", type=int, default=5000, help="ADDA iteration limit per polarization")
     parser.add_argument("--precon", help="optional ADDA-CUDA preconditioner, e.g. lanier_full")
     parser.add_argument("--reliable", action="store_true", help="also pass -reliable_resid")
     parser.add_argument("--compare", type=Path, help="directory of a matching ./bem solve --task fixed")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("-o", type=Path, required=True)
     a = parser.parse_args()
+    if a.maxiter < 1:
+        parser.error("--maxiter must be positive")
     if a.ntheta < 3 or not (math.isfinite(a.eps) and a.eps > 0):
         parser.error("--ntheta must be at least 3 and --eps must be positive")
     ref = reference(a.compare, a.ka, a.ntheta) if a.compare else None
@@ -144,7 +160,7 @@ def main():
     start = time.perf_counter()
     info, args = prepare(a.o, a.ka, a.dpl, a.ntheta, a.solver, a.eps)
     info["prepare_s"] = time.perf_counter() - start
-    cmd = [a.adda, *args]
+    cmd = [a.adda, *args, "-maxiter", str(a.maxiter)]
     if a.precon:
         cmd += ["-precon", a.precon]
     if a.reliable:
@@ -157,11 +173,13 @@ def main():
         info["wall_s"] = time.perf_counter() - start
         out = a.o / "out"
         prefix = "Final (recalculated) residual norm:"
-        norms = [float(t[len(prefix):]) for t in (out / "log").read_text().splitlines()
+        raw = (out / "log").read_text()
+        norms = [float(t[len(prefix):]) for t in raw.splitlines()
                  if t.startswith(prefix)]
         if len(norms) != 2 or not all(0 <= v <= 10 ** -a.eps for v in norms):
             raise RuntimeError(f"unconfirmed physical residuals for both polarizations: {norms}")
         info["residuals"] = norms
+        info.update(operator_counts(raw))
         matrix = mueller_grid(out / "mueller_scatgrid", a.ntheta)
         np.savez_compressed(a.o / "mueller.npz", theta_deg=np.linspace(0, 180, a.ntheta),
                             mueller_um2_per_sr=matrix)

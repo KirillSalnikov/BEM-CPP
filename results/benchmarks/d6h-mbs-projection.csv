@@ -1,0 +1,5 @@
+ka,method,ref,max_pct,integral_pct,theta,element
+20,MBS-cuda-q1-d8,MBS-cuda-q2-d8,12.96043115,0.509450922,172,M11
+20,MBS-cuda-q1.5-d8,MBS-cuda-q2-d8,1.733511599,0.1303977944,180,M11
+40,MBS-cuda-q1-d8,MBS-cuda-q2-d8,7.88034555,0.4266278971,168,M11
+40,MBS-cuda-q1.5-d8,MBS-cuda-q2-d8,0.8403134284,0.05909833405,132,M11

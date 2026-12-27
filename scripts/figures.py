@@ -35,6 +35,17 @@ STYLE = {
 plt.rcParams.update(STYLE)
 
 
+def elapsed_guides(ax, label_x=1.008, size=8.6):
+    """Add clock landmarks only to visible parts of a seconds axis."""
+    low, high = ax.get_ylim()
+    for seconds, label in ((60, "1 мин"), (3600, "1 час"), (86400, "1 день"), (604800, "1 неделя")):
+        if low < seconds < high:
+            ax.axhline(seconds, color="#586b7a", lw=1.0, ls=(0, (1.1, 2.1)), zorder=1.6)
+            ax.text(label_x, seconds, label, fontsize=size, color="#41566b",
+                    ha="left", va="center", transform=ax.get_yaxis_transform(),
+                    bbox={"fc": "white", "ec": "none", "alpha": .94, "pad": .5})
+
+
 def save(fig, folder, name):
     folder.mkdir(exist_ok=True, parents=True)
     for ext in ["png", "pdf"]:
@@ -421,6 +432,7 @@ def d6h_resources(folder, series):
         ax.xaxis.set_minor_formatter(NullFormatter())
         ax.tick_params(which="minor", length=0)
         ax.margins(y=.10)
+    elapsed_guides(axes[0, 0], label_x=.024)
     for ax in axes[1]:
         ax.set_xlabel("Размерный параметр $ka$")
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper right",
@@ -482,6 +494,7 @@ def d6h_krylov(folder, series):
         if key != "wall_s":
             a.set_yticks([.3, .5, 1, 2, 5, 10, 20, 40])
             a.set_ylim(.22, 52)
+    elapsed_guides(grid[0, 0], label_x=.024)
     fig.legend(*grid[0, 0].get_legend_handles_labels(), loc="upper right",
                bbox_to_anchor=(.98, .986), ncol=2, **legend)
     error = grid[0, 1]
@@ -515,7 +528,7 @@ def d6h_adda(folder, series):
     with series.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     data = {key: np.array([float(r[key]) for r in rows]) for key in
-            ("ka", "bem_auto_s", "bem_cuda_s", "adda_s", "bem_cuda_q25_s", "bem_cuda_q75_s",
+            ("ka", "bem_auto_s", "bem_cuda_s", "adda_s", "adda_matvecs", "bem_cuda_q25_s", "bem_cuda_q75_s",
              "adda_q25_s", "adda_q75_s", "adda_over_cuda")}
     size = data["ka"]
     mask = (size >= 10) & (size <= 35)
@@ -563,14 +576,24 @@ def d6h_adda(folder, series):
     for ax, pos in ((main, "upper left"), (near, "upper left")):
         ax.legend(loc=pos, frameon=True, edgecolor="#afc6ce", facecolor="white", framealpha=1,
                   fontsize=9, borderpad=.7)
+    calls = np.polyfit(np.log(size[mask]), np.log(data["adda_matvecs"][mask]), 1)[0]
+    q = decimal(calls).replace(",", "{,}")
+    work = decimal(3 + calls).replace(",", "{,}")
+    main.text(.036, .58, "ADDA-CUDA   ·   $x=ka$ от 10 до 35", fontsize=9.4, weight="bold",
+              color=ORANGE, transform=main.transAxes)
+    main.text(.036, .48, rf"$I_A \sim x^{{{q}}}$    ·    работа $O(x^{{{work}}}\log x)$",
+              fontsize=10, color=ORANGE, transform=main.transAxes)
+    main.text(.036, .38, r"BEM   ·   плотное LU   $O(x^6)$", fontsize=9.6,
+              color=BLUE, transform=main.transAxes)
+    elapsed_guides(main, label_x=.592)
     near.margins(y=.16)
     fig.text(.072, .292, "Отношение времени ADDA-CUDA к времени BEM на GPU", fontsize=12, weight="bold")
     highlight = np.flatnonzero(mask & (size % 5 == 0))
     for index, x in zip(highlight, np.linspace(.075, .889, len(highlight))):
         fig.text(x, .247, f"ka = {int(size[index])}", fontsize=9.5)
         fig.text(x, .198, decimal(data["adda_over_cuda"][index]) + "×", weight="bold", fontsize=14)
-    fig.text(.072, .132, "BEM   ·   LU на сетке standard, автовыбор с 25 использует GPU."
-             "     ADDA-CUDA   ·   BCGS2, FP32, около 20 диполей на длину волны.", fontsize=9.5)
+    fig.text(.072, .132, "BEM   ·   standard, с 25 работает на GPU."
+             "     ADDA-CUDA   ·   BCGS2, FP32, 20 диполей на λ.     $I_A$ учитывает вызовы за обе поляризации.", fontsize=9.5)
     fig.text(.072, .09, "Слева обе шкалы логарифмические. Степень p получена из времени при 10 ≤ ka ≤ 35."
              " Справа медиана и центральные 50 % девяти запусков.", fontsize=9.5)
     fig.text(.072, .048, "Ryzen 9 7950X   ·   RTX 3090 Ti   ·   Включены подготовка, решение и запись."
