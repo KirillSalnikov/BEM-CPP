@@ -21,6 +21,87 @@ abstract interface
  end subroutine
 end interface
 contains
+#ifdef IITM_BLAS_SO3
+! All v in a batch at fixed M=v-t have the same endpoints, t1 and t3.
+! Only the seeds and t2 change. Keep vcfunc's FP64 operation order and
+! its criterion for switching ends. Descending M visits each slot's t
+! in increasing order. No symmetry of the matrix is assumed.
+subroutine dense_panel(nodr,w,n,first,nv,lo,hi,offset,packed,am)
+ integer,intent(in)::nodr,w,n,first,nv,lo,hi
+ integer(8),intent(in)::offset(-nodr:,-2*nodr:)
+ complex(8),intent(in)::packed(2,2,*)
+ complex(8),intent(inout)::am(2,2,nodr,batch)
+ integer,parameter::width=8
+ integer::mk,v,t,j,l,top,bot,slot,left,right,limit,first_v,i,active,mags(width),cut(width),shift
+ integer(8)::idx
+ real(8)::x(0:w+n),t1(0:w+n),t3(0:w+n),t2,peak(width),pair,lanes(width,0:w+n)
+ top=w+n
+ do mk=min(hi,first+nv-1+n),max(-hi,first-n),-1
+    left=max(first,mk-n)
+    right=min(first+nv-1,mk+n)
+    bot=max(abs(w-n),abs(mk))
+    do j=top,bot+2,-1
+       t1(j)=2*j*fnr(2*j+1)*fnr(2*j-1)/(fnr(j+mk)*fnr(j-mk) &
+         *fnr(w-n+j)*fnr(n-w+j)*fnr(w+n-j+1)*fnr(w+n+j+1))
+       t3(j)=fnr(j-mk-1)*fnr(j+mk-1)*fnr(n-w+j-1)*fnr(w-n+j-1) &
+         *fnr(w+n-j+2)*fnr(w+n+j)/(dble(2*(j-1))*fnr(2*j-3)*fnr(2*j-1))
+    enddo
+    do first_v=left,right,width
+       active=min(width,right-first_v+1)
+       do i=1,active
+          v=first_v+i-1
+          t=v-mk
+          mags(i)=v+t
+          lanes(i,top)=bcof(w+v,n-t)*bcof(w-v,n+t)/bcof(2*w,2*n)
+          if(top>bot)then
+             lanes(i,top-1)=lanes(i,top)*(n*v+t*w)*fnr(2*top-1)/fnr(n)/fnr(w)/fnr(top+mk)/fnr(top-mk)
+          endif
+       enddo
+!      Fill the tail with a valid seed. Only active slots contribute.
+       if(active<width)then
+          mags(active+1:)=mags(1)
+          lanes(active+1:,top)=lanes(1,top)
+          if(top>bot)lanes(active+1:,top-1)=lanes(1,top-1)
+       endif
+       cut=bot-1
+       if(top>bot+1)then
+          shift=mk*(n*(n+1)-w*(w+1))
+          peak=abs(lanes(:,top))+abs(lanes(:,top-1))
+          do j=top,bot+2,-1
+!$omp simd private(t2)
+             do i=1,width
+                t2=dble(mags(i)*j*(j-1)+shift)/dble(2*j*(j-1))
+                lanes(i,j-2)=(t2*lanes(i,j-1)-lanes(i,j)/t1(j))/t3(j)
+             enddo
+             if(mod(top-j,2)==1)then
+!$omp simd private(pair)
+                do i=1,width
+                   pair=abs(lanes(i,j-2))+abs(lanes(i,j-1))
+                   peak(i)=max(peak(i),pair)
+                   if(pair/peak(i)<.01d0.and.cut(i)<bot)cut(i)=j-3
+                enddo
+                if(all(cut(:active)>=bot))exit
+             endif
+          enddo
+       endif
+!      Switch each lane at its own turning point. Only the valid part
+!      of the downward recurrence is copied out, even for an early exit.
+       do i=1,active
+          v=first_v+i-1
+          t=v-mk
+          slot=v-first+1
+          limit=cut(i)
+          x(limit+1:hi)=lanes(i,limit+1:hi)
+          if(limit>=bot)call vcfuncuprec(v,w,-t,n,limit,x)
+          idx=offset(t,v)
+          do l=max(lo,abs(mk)),hi
+             am(:,:,l,slot)=am(:,:,l,slot)+x(l)*packed(:,:,idx+l)
+          enddo
+       enddo
+    enddo
+ enddo
+end subroutine
+#endif
 subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows,read_degree,input_path,mirror_polarization,vertical_pairs,azimuth_limit,azimuth_batch)
          integer,intent(in)::nodr,cyclic_order
          integer,optional,intent(in)::azimuth_limit,azimuth_batch
@@ -43,6 +124,7 @@ subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows,read_degree,input_p
          real(8)::vc(0:4*nodr+2),fl,fl2
 
 #ifdef IITM_BLAS_SO3
+         logical::dense_batch
          integer::vmax,vq,lstart,ldpanel,qlo,qhi,qend,qspan
          integer(8)::count_l
          integer(8),allocatable::degree_offset(:,:,:)
@@ -120,6 +202,9 @@ subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows,read_degree,input_p
 !        Place all incident degrees for an (n,t,v) triple next to each other.
 !        The same rows are then read many times for different total degrees w.
          vmax=2*nodr/cyclic_order
+!        Keep the two-endpoint recurrence for large orders. Only the
+!        dense tiled reader supplies both signs of v with unit stride.
+         dense_batch=present(read_degree).and.cyclic_order==1.and.initialized_order<=512
          allocate(degree_offset(-nodr:nodr,-vmax:vmax,nodr))
          qend=2*mcap/cyclic_order
          qspan=2*vmax+1
@@ -142,15 +227,27 @@ subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows,read_degree,input_p
          degree_offset=-int(nodr,8)-1
          count_l=0
          do n=1,nodr
-          do vq=qlo,qhi
-           v=vq*cyclic_order
-           do t=-min(n,mcap),min(n,mcap)
-            if(abs(t-v)>mcap)cycle
-            lstart=max(1,abs(t-v))
-            degree_offset(t,vq,n)=count_l+1-lstart
-            count_l=count_l+max(0,nodr-lstart+1)
-           enddo
-          enddo
+          if(dense_batch)then
+!            Consecutive slots at fixed v-t are read together in dense_panel.
+             do k=mcap,-mcap,-1
+                do vq=k-n,k+n
+                   t=vq-k
+                   lstart=max(1,abs(k))
+                   degree_offset(t,vq,n)=count_l+1-lstart
+                   count_l=count_l+nodr-lstart+1
+                enddo
+             enddo
+          else
+             do vq=qlo,qhi
+                v=vq*cyclic_order
+                do t=-min(n,mcap),min(n,mcap)
+                   if(abs(t-v)>mcap)cycle
+                   lstart=max(1,abs(t-v))
+                   degree_offset(t,vq,n)=count_l+1-lstart
+                   count_l=count_l+max(0,nodr-lstart+1)
+                enddo
+             enddo
+          endif
          enddo
          allocate(packed_degree(2,merge(1,2,single_incident),count_l))
          if(present(read_degree))then
@@ -201,6 +298,11 @@ subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows,read_degree,input_p
                   if(paired)call panel_factors(w,n,factors)
 #endif
                   am(:,:,lo:hi,1:npositive)=0d0
+#ifdef IITM_BLAS_SO3
+                  if(dense_batch)then
+                     call dense_panel(nodr,w,n,first,npositive,lo,hi,degree_offset(:,:,n),packed_degree,am)
+                  else
+#endif
                   do slot=1,npositive
                      v=first+(slot-1)*cyclic_order
                      do t=-min(n,mcap),min(n,mcap)
@@ -236,6 +338,7 @@ subroutine coefficients(nodr,tc,sm,cyclic_order,compact_rows,read_degree,input_p
                      enddo
                   enddo
 #ifdef IITM_BLAS_SO3
+                  endif
 !                    ip = mod(l + n + op,2) for the native mirror-parity sectors.
 !                    This sign is constant throughout the sum over azimuth t.
                   if(single_incident.and..not.d6h)then

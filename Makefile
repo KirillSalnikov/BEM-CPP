@@ -55,9 +55,13 @@ $(BUILD)/check_tiles: tests/check_tiles.cpp facets/near_index.hpp $(wildcard sur
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< -o $@
 $(BUILD)/check_exact: tests/check_tiles.cpp facets/near_index.hpp $(wildcard surface/*.hpp) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -ffp-contract=off -DPRISM_CHECK_EXACT -std=c++17 -fopenmp -Wall -Wextra $< -o $@
+$(BUILD)/check_dense_panel: tests/check_dense_panel.f90 $(filter-out vendor/iitm/compact_so3.f90,$(SO3)) | $(BUILD)
+	mkdir -p $(BUILD)/check_so3_mod
+	$(FC) $(FFLAGS) -ffp-contract=off -fopenmp -cpp -DIITM_BLAS_SO3 -ffree-line-length-none -J$(BUILD)/check_so3_mod $(filter-out vendor/iitm/compact_so3.f90,$(SO3)) $< $(BLAS) -o $@
 .PHONY: check check-gpu check-exact check-column-gpu
-check-exact: $(BUILD)/check_exact
+check-exact: $(BUILD)/check_exact $(BUILD)/check_dense_panel
 	$(BUILD)/check_exact
+	OPENBLAS_NUM_THREADS=1 $(BUILD)/check_dense_panel
 check: cpu $(BUILD)/check_tiles $(BUILD)/attribution
 	$(BUILD)/check_tiles
 	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m pytest -q tests --ignore=tests/test_gpu.py

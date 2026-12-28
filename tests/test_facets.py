@@ -19,9 +19,9 @@ def tmp_path():
         yield Path(work)
 
 
-@pytest.mark.parametrize("order", [3, 26])
+@pytest.mark.parametrize("order", [1, 3, 8, 17, 26])
 def test_tiled_dense_average(tmp_path, monkeypatch, order):
-    """Include a second tile and a non-square last pair of columns."""
+    """Include a single degree, short SIMD tails, several v batches and a second file tile."""
     rng = np.random.default_rng(order)
     q = 2 * order * (order + 2)
     theta = np.linspace(0, 180, 91)

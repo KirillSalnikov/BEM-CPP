@@ -932,7 +932,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`SectorReader`](../surface/post.cpp#L23) · `surface/post.cpp`, строка 23
 - [`evaluate`](../surface/angular.cpp#L256) · `surface/angular.cpp`, строка 256
 - [`integrate`](../surface/angular.cpp#L358) · `surface/angular.cpp`, строка 358
-- [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
+- [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L105) · `vendor/iitm/mstm/so3_average.f90`, строка 105
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
 - [`resample`](../scripts/bem_cli.py#L1573) · `scripts/bem_cli.py`, строка 1573
 
