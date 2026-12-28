@@ -226,7 +226,9 @@ def describe(a, report):
         if a.krylov:
             profile = "krylov"
             flags.append("--krylov")
-        for key in ("gmres_restart", "gmres_recycle", "gmres_check_period", "gmres_block", "lu_vram_gib", "stream_bits"):
+        for key in ("gmres_restart", "gmres_limit", "gmres_rtol", "gmres_window_mib",
+                    "gmres_recycle", "gmres_check_period", "gmres_block", "lu_vram_gib",
+                    "stream_bits", "gpu_arrays_gib", "gpu_tile", "max_patch_edge"):
             if getattr(a, key, None) is not None:
                 flags += ["--" + key.replace("_", "-"), str(getattr(a, key))]
         for key in ("stream_lu", "tensor_lu"):

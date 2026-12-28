@@ -185,6 +185,20 @@ def test_irregular_gmres_budget_keeps_near_rows(plan):
     assert tight["gmres_block"] == 0 and tight["resources"]["gmres_windows"] == 0
     manual = plan(*args, "--gmres-block", 32, "--gmres-window-mib", 1, "--gpu-arrays-gib", cap)
     assert manual["gmres_block"] == 32 and manual["resources"]["gmres_windows"] > 0
+    for rec in (tight, manual):
+        flags = rec["optimization"]["flags"]
+        assert {"--gmres-window-mib", "--gpu-arrays-gib", "--max-patch-edge"} <= set(flags)
+        replay = plan("--ka", 36, "--shape", "sphere", "--ref", 0, "--task", "fixed",
+                      "--density", .58, "--index", 1.465, "--no-auto-tune", *flags)
+        assert replay["points"] == rec["points"]
+        assert replay["gmres_block"] == rec["gmres_block"]
+        for key in ("gmres_windows", "gmres_near_pairs", "gpu_array_gib"):
+            assert replay["resources"][key] == rec["resources"][key]
+    opts = plan(*args, "--gmres-rtol", "1e-5", "--gmres-limit", 1024)
+    assert {"--gmres-limit", "--gmres-rtol"} <= set(opts["optimization"]["flags"])
+    dense = plan("--ka", 5, "--device", "cuda", "--shape", "sphere", "--ref", 0,
+                 "--task", "tmatrix", "--gpu-tile", 128)
+    assert "--gpu-tile" in dense["optimization"]["flags"]
     for rec in (off, large, tight, manual):
         assert rec["points"] == off["points"]
         assert rec["resources"]["gmres_near_pairs"] == off["resources"]["gmres_near_pairs"]
