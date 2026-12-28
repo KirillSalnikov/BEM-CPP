@@ -2,8 +2,17 @@
 // residual helpers. Only normalized upper blocks and Y reside on host.
 #pragma once
 #include <cstdlib>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 
 namespace prism::facets {
+inline bool stream_option(const char* key) {
+    const char* text=std::getenv(key);
+    if(!text || !*text || !std::strcmp(text,"0"))return false;
+    if(!std::strcmp(text,"1"))return true;
+    throw std::invalid_argument(std::string(key)+" must be 0 or 1");
+}
 // Opt in per solver process. The upper stripes already counted in the
 // host memory plan are pinned directly, without a second copy.
 inline size_t stream_pin_limit() {
@@ -18,21 +27,58 @@ inline size_t stream_pin_limit() {
 // Every stripe boundary is a complete site (four complex coefficients).
 // Only memory used for the normalized upper rows has reduced precision.
 struct HostStripe {
+    enum Storage { Ordinary, Pinned, Registered };
     struct Release {
-        bool pinned;
+        Storage storage;
+        size_t length;
         void operator()(unsigned char* ptr) const noexcept {
-            if(pinned)cudaFreeHost(ptr);
+#ifdef __linux__
+            if(storage==Registered) {
+                cudaHostUnregister(ptr);
+                munmap(ptr,length);
+                return;
+            }
+#endif
+            if(storage==Pinned)cudaFreeHost(ptr);
             else delete[] ptr;
         }
     };
     int nr,nc,bits;
     std::unique_ptr<unsigned char[],Release> data;
-    HostStripe(int m,int n,int s,size_t budget):nr(m),nc(n),bits(s),data(nullptr,Release{false}) {
+    HostStripe(int m,int n,int s,size_t budget,bool register_pages):
+            nr(m),nc(n),bits(s),data(nullptr,Release{Ordinary,0}) {
         if(bytes()<=budget) {
+#ifdef __linux__
+            // A private mapping never shares registered pages with other
+            // stripes. Touch once per huge page in parallel before pinning.
+            if(register_pages) {
+                const size_t len=bytes();
+                void* raw=mmap(nullptr,len,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+                if(raw!=MAP_FAILED) {
+                    auto ptr=static_cast<unsigned char*>(raw);
+                    madvise(raw,len,MADV_HUGEPAGE);
+                    constexpr size_t step=2<<20;
+                    #pragma omp parallel for schedule(static) if(len>=8*step)
+                    for(size_t p=0;p<len;p+=step)std::memset(ptr+p,0,std::min(step,len-p));
+                    const auto status=cudaHostRegister(raw,len,cudaHostRegisterDefault);
+                    if(status==cudaSuccess) {
+                        data.get_deleter()={Registered,len};
+                        data.reset(ptr);
+                        return;
+                    }
+                    munmap(raw,len);
+                    if(status!=cudaErrorMemoryAllocation && status!=cudaErrorNotSupported)
+                        checked(status,"register upper row stripe");
+                    cudaGetLastError();
+                }
+            }
+#else
+            (void)register_pages;
+#endif
             unsigned char* ptr=nullptr;
             auto status=cudaMallocHost(reinterpret_cast<void**>(&ptr),bytes());
             if(status==cudaSuccess) {
-                data.get_deleter().pinned=true;
+                data.get_deleter().storage=Pinned;
                 data.reset(ptr);
                 return;
             }
@@ -42,7 +88,8 @@ struct HostStripe {
         }
         data.reset(new unsigned char[bytes()]);
     }
-    bool pinned() const {return data.get_deleter().pinned;}
+    bool pinned() const {return data.get_deleter().storage!=Ordinary;}
+    bool registered() const {return data.get_deleter().storage==Registered;}
     size_t bytes() const {return size_t(nr)*nc*bits/4;}
     unsigned char* col(int j) const {return data.get()+size_t(j)*nr*bits/4;}
 };
@@ -50,8 +97,31 @@ struct HostStripe {
 struct StreamTimes {
     double assembly=0.,waves=0.,projection=0.,updates=0.,transfer=0.,back=0.;
     double send=0.,get=0.,alloc=0.,release=0.;
-    size_t pinned=0,pin_limit=0;
+    size_t pinned=0,pin_limit=0,registered=0,prefetched=0;
     size_t upper=0,uploaded=0,downloaded=0;
+};
+
+// The diagonal and RHS slots are both idle during left-looking updates.
+// Fill them in turn, retaining the usual default-stream GEMM ordering.
+// Only the copy stream touches the packed transfer window during this phase.
+struct RowPrefetch {
+    cudaStream_t copy=nullptr;
+    cudaEvent_t ready=nullptr,used[2]={};
+    RowPrefetch()=default;
+    RowPrefetch(const RowPrefetch&)=delete;
+    RowPrefetch& operator=(const RowPrefetch&)=delete;
+    void start() {
+        checked(cudaStreamCreateWithFlags(&copy,cudaStreamNonBlocking),"row copy stream");
+        checked(cudaEventCreateWithFlags(&ready,cudaEventDisableTiming),"row ready event");
+        for(auto& ev:used)
+            checked(cudaEventCreateWithFlags(&ev,cudaEventDisableTiming),"row reuse event");
+    }
+    ~RowPrefetch() {
+        if(copy)cudaStreamSynchronize(copy);
+        for(auto ev:used)if(ev)cudaEventDestroy(ev);
+        if(ready)cudaEventDestroy(ready);
+        if(copy)cudaStreamDestroy(copy);
+    }
 };
 
 // A_ij <- A_ij - A_ik X_kj. The last row block can have fewer
@@ -97,8 +167,11 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         checked(cudaMemset(status.ptr,0,sizeof(int)),"initialize compressed row flag");
     }
     time.pin_limit=stream_pin_limit();
+    const bool register_pages=stream_option("BEM_STREAM_REGISTER");
     std::vector<HostStripe> host;
     host.reserve(count);
+    RowPrefetch prefetch;
+    if(time.pin_limit && stream_option("BEM_STREAM_PREFETCH"))prefetch.start();
     if(job.check>0) {
         right=Matrix<Z>(n,2);
         compressed=Matrix<Z>(n,2);
@@ -114,14 +187,22 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         g.peak=std::max(g.peak,sizeof(C)*words+sizeof(int)*(g.info.capacity+g.piv.capacity)+
                        g.geometry_bytes()+transient+stage.capacity+sizeof(int)*status.capacity);
     };
-    auto upload=[&](DeviceBuffer<C>& to,const unsigned char* data,size_t items) {
+    auto upload=[&](DeviceBuffer<C>& to,const unsigned char* data,size_t items,cudaStream_t stream=nullptr) {
         to.reserve(items);
         const double tic=seconds();
-        if(!packed)channel.send(reinterpret_cast<unsigned char*>(to.ptr),data,items*sizeof(C));
+        auto send=[&](unsigned char* dst,const unsigned char* src,size_t len) {
+            if(!stream)channel.send(dst,src,len);
+            else {
+                checked(cudaMemcpyAsync(dst,src,len,cudaMemcpyHostToDevice,stream),"prefetch row");
+                channel.sent+=len;
+                time.prefetched+=len;
+            }
+        };
+        if(!packed)send(reinterpret_cast<unsigned char*>(to.ptr),data,items*sizeof(C));
         else for(size_t k=0;k<items;k+=cells) {
             const size_t batch=std::min(cells,items-k);
-            channel.send(stage.ptr,data+22*k/4,22*batch/4);
-            unpack_rows(stage.ptr,to.ptr+k,int(batch));
+            send(stage.ptr,data+22*k/4,22*batch/4);
+            unpack_rows(stage.ptr,to.ptr+k,int(batch),stream);
         }
         const double dt=seconds()-tic;
         time.transfer+=dt;
@@ -173,14 +254,29 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         }
         // Eliminate previous block columns from left to right. Each update
         // includes all remaining columns and the incident vectors.
+        // For partially pinned jobs use the synchronous path for this
+        // entire step. Both paths share a single packed staging window.
+        const bool overlap=prefetch.copy && time.upper==time.pinned;
+        int slot=0;
         for(int k=0;k<i;++k) {
             const auto& row=host[k];
             const int pos=(k+1)*w;
             const C* left=stripe.ptr+size_t(k*w)*m;
             for(int j=0;j<row.nc;j+=w) {
                 const int z=std::min(w,row.nc-j);
-                upload(g.b,row.col(j),size_t(z)*w);
-                stream_update(g,m,z,w,left,g.b.ptr,stripe.ptr+size_t(pos+j)*m,g.fast);
+                auto& next=slot?g.a:g.b;
+                if(overlap)
+                    checked(cudaStreamWaitEvent(prefetch.copy,prefetch.used[slot],0),"wait for row slot");
+                upload(next,row.col(j),size_t(z)*w,overlap?prefetch.copy:nullptr);
+                if(overlap) {
+                    checked(cudaEventRecord(prefetch.ready,prefetch.copy),"record row ready");
+                    checked(cudaStreamWaitEvent(nullptr,prefetch.ready,0),"wait for row upload");
+                }
+                stream_update(g,m,z,w,left,next.ptr,stripe.ptr+size_t(pos+j)*m,g.fast);
+                if(overlap) {
+                    checked(cudaEventRecord(prefetch.used[slot],nullptr),"release row slot");
+                    slot^=1;
+                }
             }
         }
         if(g.fast) {
@@ -196,10 +292,11 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         // Normalize the upper part, including Y_i = D_i^-1 B'_i.
         // No lower block or intermediate T file survives this step.
         before=seconds();
-        host.emplace_back(m,n-end+q,job.stream_bits,time.pin_limit-time.pinned);
+        host.emplace_back(m,n-end+q,job.stream_bits,time.pin_limit-time.pinned,register_pages);
         time.alloc+=seconds()-before;
         auto& current=host.back();
         if(current.pinned())time.pinned+=current.bytes();
+        if(current.registered())time.registered+=current.bytes();
         time.upper+=current.bytes();
         for(int j=0;j<current.nc;j+=m) {
             const int z=std::min(m,current.nc-j);

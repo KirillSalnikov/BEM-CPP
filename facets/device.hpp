@@ -18,7 +18,7 @@ inline bool supported_on_device(const Products& g) {
     return g.points.size()<=65535 && supported_patches(g);
 }
 void pack_rows(const C*,unsigned char*,int,int*);
-void unpack_rows(const unsigned char*,C*,int);
+void unpack_rows(const unsigned char*,C*,int,void* stream=nullptr);
 struct KrylovOptions {
     bool compact_waves=false;
     bool near_orbits=false,correction_orbits=false;

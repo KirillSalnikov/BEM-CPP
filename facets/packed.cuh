@@ -61,9 +61,10 @@ void pack_rows(const C* src,unsigned char* dst,int cells,int* error) {
     checked(cudaGetLastError(),"pack upper rows");
 }
 
-void unpack_rows(const unsigned char* src,C* dst,int cells) {
+void unpack_rows(const unsigned char* src,C* dst,int cells,void* stream) {
     if(cells<=0 || cells%4 || cells>(8<<20))throw std::invalid_argument("invalid row unpack size");
-    packed::load<<<(cells/4+127)/128,128>>>(reinterpret_cast<const packed::Word*>(src),
+    packed::load<<<(cells/4+127)/128,128,0,static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const packed::Word*>(src),
         reinterpret_cast<float*>(dst),cells/4);
     checked(cudaGetLastError(),"unpack upper rows");
 }

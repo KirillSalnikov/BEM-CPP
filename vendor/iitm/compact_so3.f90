@@ -204,13 +204,64 @@ subroutine read_blocks(block_folder,order,vmax,offset,phase,coeff)
  enddo
  if(d6h)optics_done=.true.
 end subroutine
+! Dense columns from a general boundary have no symmetry. Convert the two
+! incident polarizations directly into the degree table in bounded tiles.
+! Each n owns distinct offsets. Use the same operations as coefficients().
+#if defined(IITM_BLAS_SO3) && BEM_SO3_STORAGE_KIND == 8
+subroutine read_dense(path,order,vmax,offset,phase,coeff)
+ character(*),intent(in)::path
+ integer,intent(in)::order,vmax
+ integer(8),intent(in)::offset(-order:,-vmax:,:)
+ complex(8),intent(in)::phase(:)
+ complex(8),intent(out)::coeff(:,:,:)
+ complex(8),allocatable::tile(:,:,:,:)
+ complex(8)::a,b
+ integer::blk,width,unit,first,cols,n,l,j,m,t,p,tn
+ integer(8)::idx,bytes
+ blk=order*(order+2)
+ if(vmax/=2*order.or.size(coeff,2)/=2.or.size(coeff,3,kind=8)/=int(blk,8)*blk) &
+      error stop 'invalid dense degree layout'
+ width=min(blk,max(1,33554432/(64*blk)))
+ allocate(tile(2,blk,2,width))
+ open(newunit=unit,file=path,access='stream',form='unformatted',status='old',action='read')
+ inquire(unit=unit,size=bytes)
+ if(bytes/=64_8*blk*blk)error stop 'incompatible dense T file'
+ do first=1,blk,width
+  cols=min(width,blk-first+1)
+  read(unit)tile(:,:,:,1:cols)
+!$omp parallel do schedule(dynamic) private(j,l,m,t,p,tn,a,b,idx)
+  do n=1,order
+   do j=1,cols
+    l=int(sqrt(dble(first+j-1)))
+    m=first+j-1-l*(l+1)
+    do t=-n,n
+     tn=n*(n+1)+t
+     idx=offset(t,t-m,n)+l
+     do p=1,2
+      a=tile(p,tn,1,j)*phase(l)
+      b=tile(p,tn,2,j)*phase(l)
+      coeff(p,1,idx)=a-b
+      coeff(p,2,idx)=-a-b
+     enddo
+    enddo
+   enddo
+  enddo
+!$omp end parallel do
+ enddo
+ close(unit)
+ deallocate(tile)
+end subroutine
+#endif
 end module
 program bem_so3
 use bem_mstm_average
+#if defined(IITM_BLAS_SO3) && BEM_SO3_STORAGE_KIND == 8
+use iitm_block_input, only: read_dense
+#endif
 use iitm_block_input, only: read_blocks,both_polarizations,vertical_pairs,azimuth_limit, &
      report_path,power,extinction,energy_defect,passivity_defect
 implicit none
-logical::compact,native
+logical::compact,native,tiled
 integer::n,nt,blk,j,cyclic,rows,l,m,qbatch,stat_batch
 character(32)::batch_option
 integer,allocatable::counts(:)
@@ -237,6 +288,11 @@ if(n<1.or.n>440.or.nt<1)error stop 'invalid order/angular count'
 call get_command_argument(6,arg);read(arg,*)cyclic
 if(cyclic<1)error stop "invalid symmetry order"
 call get_command_argument(7,arg);compact=trim(arg)=='compact'
+tiled=.false.
+#if defined(IITM_BLAS_SO3) && BEM_SO3_STORAGE_KIND == 8
+tiled=trim(arg)=='dense-tiled'
+if(tiled.and.cyclic/=1)error stop 'dense-tiled requires the full dense T'
+#endif
 native=.false.
 #ifdef IITM_BLAS_SO3
 vertical_pairs=trim(arg)=='iitm-c6v-pairs'.or.trim(arg)=='iitm-d6h-pairs'
@@ -268,7 +324,7 @@ else if(n>300.and.(azimuth_limit==0.or.azimuth_limit>178))then
 endif
 if(n>256.and..not.native)error stop 'large analytic orders require native IITM blocks'
 if(native.and.cyclic/=6)error stop 'native blocks require sixfold rotation'
-if(len_trim(arg)>0.and..not.(compact.or.native))error stop 'unknown storage layout'
+if(len_trim(arg)>0.and..not.(compact.or.native.or.tiled))error stop 'unknown storage layout'
 rows=blk
 if(compact)then
  allocate(counts(0:cyclic-1));counts=0
@@ -281,7 +337,7 @@ if(compact)then
 endif
 allocate(theta(nt),smc(4,4,0:2*n),mueller(4,4,nt))
 call get_command_argument(3,file)
-if(native)then
+if(native.or.tiled)then
  block_folder=file
 else
  allocate(tc(2,rows,2,blk))
@@ -295,6 +351,10 @@ read(10)theta
 close(10)
 if(native)then
  call coefficients(n,sm=smc,cyclic_order=cyclic,read_degree=read_blocks,input_path=block_folder,mirror_polarization=.not.both_polarizations,vertical_pairs=vertical_pairs,azimuth_limit=azimuth_limit,azimuth_batch=qbatch)
+#if defined(IITM_BLAS_SO3) && BEM_SO3_STORAGE_KIND == 8
+else if(tiled)then
+ call coefficients(n,sm=smc,cyclic_order=1,read_degree=read_dense,input_path=trim(block_folder))
+#endif
 else
  call coefficients(n,tc,smc,cyclic,compact)
 endif

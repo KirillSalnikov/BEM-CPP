@@ -256,6 +256,13 @@ def fixed_output(work, report, theta, members):
     return fields[0].copy() if count == 1 else None
 
 
+def tiled_so3():
+    mode = os.environ.get("BEM_SO3_TILED", "0")
+    if mode not in ("0", "1"):
+        raise ValueError("BEM_SO3_TILED must be 0 or 1")
+    return mode == "1"
+
+
 def angular(work, L, wavelength, theta, threads):
     """Haar average without imposing any plane of symmetry."""
     tfile = work / "t.bin"
@@ -271,7 +278,7 @@ def angular(work, L, wavelength, theta, threads):
             work / "theta.bin",
             work / "mean.bin",
             "1",
-            "compact",
+            "dense-tiled" if tiled_so3() else "compact",
         ],
         env=environment(threads, False),
         check=True,
@@ -339,6 +346,9 @@ def estimate(
         if L and average
         else 0
     )
+    if so3 and tiled_so3():
+        # Only the packed table and a bounded column tile are resident.
+        so3 -= max(0, 16 * q * q - (32 << 20))
     return dict(
         points=points,
         unknowns=n,

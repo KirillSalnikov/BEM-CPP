@@ -19,6 +19,30 @@ def tmp_path():
         yield Path(work)
 
 
+@pytest.mark.parametrize("order", [3, 26])
+def test_tiled_dense_average(tmp_path, monkeypatch, order):
+    """Include a second tile and a non-square last pair of columns."""
+    rng = np.random.default_rng(order)
+    q = 2 * order * (order + 2)
+    theta = np.linspace(0, 180, 91)
+    for _ in range(q):
+        with (tmp_path / "t.bin").open("ab") as f:
+            rng.standard_normal(q * 2).tofile(f)
+
+    def run(value):
+        monkeypatch.setenv("BEM_SO3_TILED", value)
+        mem = facets.estimate(10, q, order, 32, 2, True, len(theta))
+        return facets.angular(tmp_path, order, 0.34, theta, 2), mem["so3_arrays_gib"]
+
+    reference, before = run("0")
+    tiled, after = run("1")
+    assert 0 < after <= before
+    assert (after < before) == (order == 26)
+    np.testing.assert_allclose(tiled, reference, rtol=2e-13, atol=1e-13)
+    with pytest.raises(ValueError, match="BEM_SO3_TILED"):
+        run("invalid")
+
+
 def particle(folder, x=0.83):
     f = folder / "irregular.obj"
     f.write_text("""v 0 0 0

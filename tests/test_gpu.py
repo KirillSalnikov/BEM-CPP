@@ -390,17 +390,19 @@ def test_tensor_lu_and_panels(tmp_path, check, width):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("pin_gib", [0, 1])
+@pytest.mark.parametrize("pin_gib,register,prefetch", [(0, 0, 0), (1, 0, 0), (1, 1, 1), (1, 0, 1)])
 @pytest.mark.parametrize(
     "fast,check,bits",
     [(False, -1, 32), (True, 32, 32), (True, -1, 32), (True, 32, 22), (False, -1, 22), (True, -1, 22)],
 )
-def test_streamed_matches_resident_lu(tmp_path, fast, check, bits, monkeypatch, pin_gib):
+def test_streamed_matches_resident_lu(tmp_path, fast, check, bits, monkeypatch, pin_gib, register, prefetch):
     """Cover both local LU variants and a partial final row block."""
     from scripts import facets, mesh
 
     body = mesh.load_mesh("sphere", 3.9, ref=0)
     monkeypatch.setenv("BEM_STREAM_PIN_GIB", str(pin_gib))
+    monkeypatch.setenv("BEM_STREAM_REGISTER", str(register))
+    monkeypatch.setenv("BEM_STREAM_PREFETCH", str(prefetch))
     opts = dict(
         index=1.465,
         loss=0.009653489,
@@ -436,6 +438,9 @@ def test_streamed_matches_resident_lu(tmp_path, fast, check, bits, monkeypatch, 
     assert r["stream_upload_bytes"] > 0 and r["stream_download_bytes"] > 0
     assert r["stream_pin_limit_bytes"] == pin_gib * facets.GIB
     assert r["stream_pinned_bytes"] == (r["stream_upper_bytes"] if pin_gib else 0)
+    assert 0 <= r["stream_registered_bytes"] <= r["stream_pinned_bytes"]
+    assert 0 <= r["stream_prefetch_bytes"] < r["stream_upload_bytes"]
+    assert bool(r["stream_prefetch_bytes"]) == bool(prefetch)
     np.testing.assert_allclose(r["stream_transfer_wait_s"], r["stream_send_s"] + r["stream_get_s"])
     assert r["stream_upper_bytes"] == mem["stream_upper_gib"] * facets.GIB
     assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB

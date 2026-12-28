@@ -646,6 +646,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("stream_transfer_wait_s",streamed.transfer);
         field("stream_send_s",streamed.send);field("stream_get_s",streamed.get);
         field("stream_pin_limit_bytes",streamed.pin_limit);
+        field("stream_registered_bytes",streamed.registered);
+        field("stream_prefetch_bytes",streamed.prefetched);
         field("stream_pin_alloc_s",streamed.alloc);field("stream_pin_free_s",streamed.release);
         field("stream_upload_bytes",streamed.uploaded);field("stream_download_bytes",streamed.downloaded);
     }
