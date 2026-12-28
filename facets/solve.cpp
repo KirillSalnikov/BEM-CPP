@@ -554,18 +554,41 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         double norm=0.,ext=0.,gap=0.;
         std::ofstream out(job.dir+"/t.bin",std::ios::binary);
         out.exceptions(std::ios::failbit|std::ios::badbit);
-        std::vector<Z> col(q);
-        for(int j=0;j<q;++j) {
-            double power=0.;
-            for(int i=0;i<q;++i) {
-                col[i]=Z(t(i,j));
-                power+=std::norm(col[i]);
-                gap+=std::norm(col[i]-double(sign[i]*sign[j])*Z(t(opposite[j],opposite[i])));
+        // Read short adjacent strips of the reciprocal transpose while
+        // converting the T columns. Keep one bounded, ordered output buffer.
+        constexpr int tile=8;
+        const int width=std::min(q,std::max(tile,std::min(16*tile,
+            int((size_t(32)<<20)/(sizeof(Z)*q*tile))*tile)));
+        std::vector<Z> cols(size_t(width)*q);
+        std::vector<double> power(width),errors(width);
+        for(int start=0;start<q;start+=width) {
+            const int count=std::min(width,q-start);
+            #pragma omp parallel for schedule(static) if(q>=512 && count>tile)
+            for(int off=0;off<count;off+=tile) {
+                double norm2[tile]={},diff2[tile]={};
+                const int num=std::min(tile,count-off);
+                for(int i=0;i<q;++i) {
+                    auto mirror=t.col(opposite[i]);
+                    for(int s=0;s<num;++s) {
+                        const int j=start+off+s;
+                        const Z value(t(i,j));
+                        cols[size_t(off+s)*q+i]=value;
+                        norm2[s]+=std::norm(value);
+                        diff2[s]+=std::norm(value-double(sign[i]*sign[j])*Z(mirror[opposite[j]]));
+                    }
+                }
+                for(int s=0;s<num;++s) {
+                    power[off+s]=norm2[s];
+                    errors[off+s]=diff2[s];
+                }
             }
-            norm+=power;ext-=col[j].real();
-            const auto v=power+col[j].real();
-            column_defect=std::max(column_defect,(job.loss?std::max(0.,v):std::abs(v))/(1.+power));
-            out.write(reinterpret_cast<char*>(col.data()),sizeof(Z)*q);
+            for(int s=0;s<count;++s) {
+                const double diag=cols[size_t(s)*q+start+s].real();
+                norm+=power[s];ext-=diag;gap+=errors[s];
+                const auto v=power[s]+diag;
+                column_defect=std::max(column_defect,(job.loss?std::max(0.,v):std::abs(v))/(1.+power[s]));
+            }
+            out.write(reinterpret_cast<char*>(cols.data()),sizeof(Z)*q*count);
         }
         out.close();
         reciprocity=std::sqrt(gap/std::max(norm,1.e-300));
@@ -621,6 +644,9 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("stream_upper_bytes",streamed.upper);field("stream_update_s",streamed.updates);
         field("stream_pinned_bytes",streamed.pinned);field("stream_back_s",streamed.back);
         field("stream_transfer_wait_s",streamed.transfer);
+        field("stream_send_s",streamed.send);field("stream_get_s",streamed.get);
+        field("stream_pin_limit_bytes",streamed.pin_limit);
+        field("stream_pin_alloc_s",streamed.alloc);field("stream_pin_free_s",streamed.release);
         field("stream_upload_bytes",streamed.uploaded);field("stream_download_bytes",streamed.downloaded);
     }
     if(job.krylov) {

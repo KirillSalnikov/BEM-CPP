@@ -202,8 +202,8 @@ $V_{ij}$ и $X_{ij}$. Для вычисления $Y_i$ и $J_i$ оставле�
 Проекция на выходные сферические волны сохраняет обычное комплексное
 умножение с эрмитовым сопряжением.
 
-- [`test_lu_wide_pivoted_panels`](../tests/test_gpu.py#L1098) · `tests/test_gpu.py`, строка 1098
-- [`test_device_lu_cached_and_spilled`](../tests/test_gpu.py#L954) · `tests/test_gpu.py`, строка 954
+- [`test_lu_wide_pivoted_panels`](../tests/test_gpu.py#L1103) · `tests/test_gpu.py`, строка 1103
+- [`test_device_lu_cached_and_spilled`](../tests/test_gpu.py#L959) · `tests/test_gpu.py`, строка 959
 
 ### Распределение ОЗУ для полной T-матрицы
 
@@ -230,7 +230,7 @@ $$
 от файлового кэша. Математические операции над полями остаются прежними.
 
 - [`lu_lower_savings`](../surface/lu_plan.hpp#L160) · `surface/lu_plan.hpp`, строка 160
-- [`test_spherical_lower_cache_traffic`](../tests/test_gpu.py#L997) · `tests/test_gpu.py`, строка 997
+- [`test_spherical_lower_cache_traffic`](../tests/test_gpu.py#L1002) · `tests/test_gpu.py`, строка 1002
 
 ### Предел памяти одной ориентации
 
@@ -290,7 +290,7 @@ $$
 
 - [`CodedCurrents`](../surface/residual.hpp#L14) · `surface/residual.hpp`, строка 14
 - [`residual_site`](../surface/residual.hpp#L11) · `surface/residual.hpp`, строка 11
-- [`test_fixed_economy_panels`](../tests/test_gpu.py#L1142) · `tests/test_gpu.py`, строка 1142
+- [`test_fixed_economy_panels`](../tests/test_gpu.py#L1147) · `tests/test_gpu.py`, строка 1147
 
 ### Панельная запись T-матрицы
 
@@ -324,7 +324,7 @@ $$
 
 - [`spherical_span`](../surface/lu_plan.hpp#L42) · `surface/lu_plan.hpp`, строка 42
 - [`SectorPanels`](../surface/sector_panels.hpp#L12) · `surface/sector_panels.hpp`, строка 12
-- [`check_sector_panels`](../tests/check_tiles.cpp#L445) · `tests/check_tiles.cpp`, строка 445
+- [`check_sector_panels`](../tests/check_tiles.cpp#L464) · `tests/check_tiles.cpp`, строка 464
 
 Порядок записи влияет на расход места. Обозначим через $S_j$ сумму
 размеров файлов после записи $j$ секторов, $S_0=0$, через $D_j$ —
@@ -395,10 +395,10 @@ $2^{-40}$. Это ограничение одной записи. Накопле
 Выбор ведущего элемента в резервной схеме ограничен диагональным блоком.
 
 - [`_stream_arrays`](../scripts/facets.py#L400) · `scripts/facets.py`, строка 400
-- [`stream_project`](../facets/stream_lu.hpp#L44) · `facets/stream_lu.hpp`, строка 44
+- [`stream_project`](../facets/stream_lu.hpp#L79) · `facets/stream_lu.hpp`, строка 79
 - [`encode`](../facets/packed.cuh#L13) · `facets/packed.cuh`, строка 13
 - [`check_packing`](../tests/check_tensor.cpp#L12) · `tests/check_tensor.cpp`, строка 12
-- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L397) · `tests/test_gpu.py`, строка 397
+- [`test_streamed_matches_resident_lu`](../tests/test_gpu.py#L398) · `tests/test_gpu.py`, строка 398
 
 ## Одна плоская волна без плотной матрицы
 
@@ -449,8 +449,8 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 - [`distant_field`](../facets/matvec.cuh#L129) · `facets/matvec.cuh`, строка 129
 - [`corrected_field`](../facets/krylov.cuh#L11) · `facets/krylov.cuh`, строка 11
 - [`krylov_solve`](../facets/krylov.cuh#L431) · `facets/krylov.cuh`, строка 431
-- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L448) · `tests/test_gpu.py`, строка 448
-- [`test_gmres_host_bands`](../tests/test_gpu.py#L611) · `tests/test_gpu.py`, строка 611
+- [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L453) · `tests/test_gpu.py`, строка 453
+- [`test_gmres_host_bands`](../tests/test_gpu.py#L616) · `tests/test_gpu.py`, строка 616
 
 ### Одна ориентация на исходных панелях D6h
 
@@ -631,8 +631,8 @@ $$
 - [`sectors`](../surface/column_sector.cuh#L395) · `surface/column_sector.cuh`, строка 395
 - [`slow`](../surface/column_sector.cuh#L81) · `surface/column_sector.cuh`, строка 81
 - [`check_column`](../surface/column_check.hpp#L11) · `surface/column_check.hpp`, строка 11
-- [`test_fixed_column_krylov`](../tests/test_gpu.py#L1325) · `tests/test_gpu.py`, строка 1325
-- [`test_fixed_column_krylov_refinement`](../tests/test_gpu.py#L1364) · `tests/test_gpu.py`, строка 1364
+- [`test_fixed_column_krylov`](../tests/test_gpu.py#L1330) · `tests/test_gpu.py`, строка 1330
+- [`test_fixed_column_krylov_refinement`](../tests/test_gpu.py#L1369) · `tests/test_gpu.py`, строка 1369
 
 ### Одни ближние интегралы для 24 положений
 
@@ -668,7 +668,7 @@ $$
 - [`column_orbit`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
 - [`NearOrbit`](../facets/near_orbit.hpp#L5) · `facets/near_orbit.hpp`, строка 5
 - [`product`](../facets/near_orbit.hpp#L19) · `facets/near_orbit.hpp`, строка 19
-- [`test_pfft_d6h_equivalence`](../tests/test_gpu.py#L1235) · `tests/test_gpu.py`, строка 1235
+- [`test_pfft_d6h_equivalence`](../tests/test_gpu.py#L1240) · `tests/test_gpu.py`, строка 1240
 
 ### Дальнее поле при применении матрицы в GMRES
 
@@ -924,7 +924,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`reset_band`](../surface/angular.hpp#L161) · `surface/angular.hpp`, строка 161
 - [`read_sectors`](../surface/main.cpp#L180) · `surface/main.cpp`, строка 180
 - [`band_work`](../scripts/average_t.py#L22) · `scripts/average_t.py`, строка 22
-- [`test_spherical_economy_matches_saved_sectors`](../tests/test_gpu.py#L1023) · `tests/test_gpu.py`, строка 1023
+- [`test_spherical_economy_matches_saved_sectors`](../tests/test_gpu.py#L1028) · `tests/test_gpu.py`, строка 1028
 
 - [`fold_d6h`](../scripts/direct.py#L26) · `scripts/direct.py`, строка 26
 - [`compact_offsets`](../surface/angular.hpp#L45) · `surface/angular.hpp`, строка 45
