@@ -84,12 +84,19 @@ __global__ void restrict_currents(CoarseMesh g,const F* fine,const F* base,F* co
         initial[pos]=b;
     }
 }
-__global__ void assemble_images(int width,const F* v,F* output) {
+// Apply each relative image to all 48 physical columns once, then sum
+// the corresponding orbit products. Keeping the last reduction separate
+// avoids a single dot product of length 24*width in single precision.
+__global__ void sum_images(int width,const F* v,F* output) {
     const int i=blockDim.x*blockIdx.x+threadIdx.x;
-    if(i>=width*24)return;
+    if(i>=width)return;
     const int q=blockIdx.y%24,p=blockIdx.y/24;
-    const int j=Orbit{1}(q,i/width);
-    output[i+blockIdx.y*width*24]=v[i%width+width*(j+24*p)];
+    double re=0.,im=0.;
+    for(int t=0;t<24;t++){
+        const F a=v[i+width*(Orbit{1}(q,t)+24*p+48*t)];
+        re+=a.x;im+=a.y;
+    }
+    output[i+blockIdx.y*width]={float(re),float(im)};
 }
 __global__ void prolong_currents(CoarseMesh g,F* out,const F* coarse,const F* initial,float alpha) {
     const int i=blockDim.x*blockIdx.x+threadIdx.x;
@@ -99,7 +106,8 @@ __global__ void prolong_currents(CoarseMesh g,F* out,const F* coarse,const F* in
     const int q=blockIdx.y%24;
     for(int k=0;k<4;k++) {
         const int t=4*(j+g.n*blockIdx.y)+k,c=4*(i/g.span+g.count*blockIdx.y)+k;
-        out[t]=out[t]+(coarse[c]-initial[c])*(alpha*signature(q,k));
+        if(g.span==1 && alpha==1.f)out[t]=coarse[c]*signature(q,k);
+        else out[t]=out[t]+(coarse[c]-initial[c])*(alpha*signature(q,k));
     }
 }
 
@@ -188,10 +196,10 @@ struct CoarseSolve {
         const double t=seconds();
         const int w=mesh.count*4;
         restrict_currents<<<dim3(mesh.count,192),32>>>(mesh,(const F*)a,(const F*)z,(F*)mean.ptr,(F*)initial.ptr);
-        assemble_images<<<dim3((w*24+255)/256,48),256>>>(w,(const F*)mean.ptr,(F*)rhs.ptr);
         const float2 one{1.f,0.f},zero{};
-        checked(cublasCgemm(blas,CUBLAS_OP_N,CUBLAS_OP_N,w,48,w*24,&one,inverse.ptr,w,
-                rhs.ptr,w*24,&zero,x.ptr,w),"apply coarse correction");
+        checked(cublasCgemmStridedBatched(blas,CUBLAS_OP_N,CUBLAS_OP_N,w,48,w,&one,
+                inverse.ptr,w,w*w,mean.ptr,w,0,&zero,rhs.ptr,w,w*48,24),"apply coarse images");
+        sum_images<<<dim3((w+127)/128,48),128>>>(w,(const F*)rhs.ptr,(F*)x.ptr);
         prolong_currents<<<dim3((mesh.count*mesh.span+127)/128,48),128>>>(mesh,(F*)z,
                             (const F*)x.ptr,(const F*)initial.ptr,alpha);
         checked(cudaDeviceSynchronize(),"coarse interpolation");
