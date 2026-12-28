@@ -346,3 +346,50 @@ def test_irregular_gmres_unsupported_modes(plan):
                   ["--krylov", "--gmres-panels", "gemm", "--pfft", "--pfft-d6h", "near"]):
         with pytest.raises(SystemExit):
             plan(*opts, *extra)
+
+
+def test_automatic_stream_uses_identical_patches_and_precision(plan):
+    common = ["--task", "analytic-average", "--ka", 4, "--density", .6, "--L", 10, "--device", "cuda",
+              "--loss", .009653489, "--index", 1.465, "--shape", "sphere", "--check", 32]
+    for algo in ([], ["--tensor-lu"]):
+        resident = plan(*common, *algo, "--gpu-arrays-gib", 2)
+        assert not resident["stream_rows"] and "auto_stream_reason" not in resident
+        stream = plan(*common, *algo, "--gpu-arrays-gib", .26)
+        assert stream["auto_stream_reason"] == "gpu_arrays"
+        assert stream["resources"]["gpu_array_gib"] <= .26
+        assert stream["stream_bits"] == 32 and stream["stream_rows"] > 0
+        assert stream["tensor_lu_requested"] == bool(algo)
+        assert all(stream[k] == resident[k] for k in ("points", "mesh", "degree", "order", "columns", "bits"))
+        assert "Потоковый LU" in plan(*common, *algo, "--gpu-arrays-gib", .26, brief=True)
+        flags = stream["optimization"]["flags"]
+        assert {"--stream-lu", "--stream-bits", "--gpu-arrays-gib"} <= set(flags)
+        replay = plan(*common, *flags)
+        assert stream["resources"] == replay["resources"]
+        assert "auto_stream_reason" not in replay
+        with pytest.raises(SystemExit):
+            plan(*common, *algo, "--gpu-arrays-gib", .26, "--no-auto-tune")
+    with pytest.raises(SystemExit):
+        plan(*common, "--gpu-arrays-gib", .26, "--check", 8)
+    with pytest.raises(SystemExit):
+        plan(*common, "--gpu-arrays-gib", .26, "--fp64")
+    with pytest.raises(SystemExit):
+        plan(*common, "--gpu-arrays-gib", .26, "--gpu-tile", 128)
+    with pytest.raises(SystemExit):
+        plan(*common, "--gpu-arrays-gib", .2)
+    forced = plan(*common, "--gpu-arrays-gib", 2, "--stream-lu", "--stream-bits", 22)
+    assert forced["stream_bits"] == 22 and "auto_stream_reason" not in forced
+
+
+def test_auto_stream_tensor_row_limit_and_wave_tiles(plan):
+    data = ["--device", "cuda", "--shape", "sphere", "--density", .92, "--L", 10, "--ka", 36,
+            "--gpu-arrays-gib", 64, "--task", "tmatrix"]
+    direct = plan(*data)
+    assert direct["unknowns"] > 65535 and direct["stream_rows"] is None
+    blocked = plan(*data, "--tensor-lu")
+    assert blocked["auto_stream_reason"] == "tensor_rows"
+    assert 0 < blocked["stream_rows"] < 65535 and direct["points"] == blocked["points"]
+    # When full waves do not fit, a panel is preferred over a host LU.
+    tiled = plan("--device", "cuda", "--shape", "sphere", "--density", .6, "--L", 65, "--ka", 8,
+                 "--gpu-arrays-gib", .5, "--task", "tmatrix")
+    assert tiled["gpu_tile"] and not tiled["stream_rows"]
+    assert tiled["resources"]["gpu_array_gib"] <= .5

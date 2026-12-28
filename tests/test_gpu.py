@@ -1544,3 +1544,21 @@ def test_facets_batched_panels_and_refinement(tmp_path, mode, sampled):
     else:
         assert np.max(abs(exact.jones - result.jones))/np.max(abs(exact.jones)) < 1.e-7
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("tensor", [False, True])
+def test_auto_stream_incident_grid_and_storage(tmp_path, tensor):
+    """Streaming should be exactly the requested FP32 path on the same panels."""
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("sphere", 3.9, ref=0)
+    opts = dict(index=1.465, loss=.009653489, order=8, density=.63, check=32, reach=2.3, quad=5,
+                theta=np.arange(181.), tensor_lu=tensor, gpu_arrays_gib=.2525, scratch=tmp_path)
+    with facets.Session(device="cuda", threads=2) as session:
+        auto = session.solve(body, **opts, auto_stream=True)
+        explicit = session.solve(body, **opts, stream_lu=True, stream_bits=32)
+    assert auto.report["auto_stream_reason"] == "gpu_arrays" and auto.report["stream_bits"] == 32
+    assert auto.report["resources"] == explicit.report["resources"]
+    assert auto.report["residual_max"] < 5.e-5
+    np.testing.assert_array_equal(auto.matrix, explicit.matrix)
+    assert not list(tmp_path.iterdir())

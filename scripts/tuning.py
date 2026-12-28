@@ -380,6 +380,10 @@ def brief(report):
                              "кэш сокращается по доступной памяти")
         elif "gpu_array_gib" in r:
             lines.append(f"GPU  массивы {r['gpu_array_gib']:.2f} ГиБ")
+            if r.get("stream_blocks"):
+                lines.append(f"Потоковый LU  {r['stream_blocks']} полос по ≤{r['stream_rows']} строк, "
+                             f"верхние блоки в ОЗУ {r['stream_upper_gib']:.2f} ГиБ, "
+                             f"{report['stream_bits']} бит")
     disk = report.get("disk")
     if disk:
         if report["t_disk_gib"]:

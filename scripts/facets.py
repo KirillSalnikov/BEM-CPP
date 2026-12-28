@@ -543,6 +543,7 @@ def solve(
     gpu_arrays_gib=None,
     tensor_lu=False,
     stream_lu=False,
+    auto_stream=False,
     stream_bits=None,
     lu_vram_gib=None,
     max_patch_edge=None,
@@ -753,6 +754,16 @@ def solve(
     if lu_vram_gib is not None and (not stream_lu or type(lu_vram_gib) not in (int, float)
                                     or not 0 <= lu_vram_gib < 2**30):
         raise ValueError("--lu-vram-gib requires --stream-lu and a finite nonnegative cache limit")
+    # A fallback changes the LU storage only. Explicit streams, custom
+    # tiles and checks outside the streaming backend keep their own rules.
+    if type(auto_stream) is not bool:
+        raise ValueError("auto_stream requires a boolean")
+    allow_stream = (
+        auto_stream and not stream_lu and gpu_arrays_gib is not None and gpu_ok
+        and harmonic and bits == 32 and density is not None and padding < 32
+        and gpu_weights is not False and not verify_gpu and gpu_tile is None
+        and (check < 0 or check >= 16)
+    )
     if stream_lu:
         if (
             not gpu_ok
@@ -777,7 +788,7 @@ def solve(
             or gpu_weights is False
             or verify_gpu
             or not gpu_ok
-            or (not stream_lu and 4 * npnt > 65535)
+            or (not (stream_lu or allow_stream) and 4 * npnt > 65535)
             or (0 <= check < 16)
         ):
             raise ValueError(
@@ -840,6 +851,34 @@ def solve(
         verify_gpu,
     )
     stream_rows = None
+    stream_reason = None
+    if allow_stream:
+        if tensor_lu and 4 * npnt > 65535:
+            stream_reason = "tensor_rows"
+        else:
+            # Probe a copy, so a rejected plan cannot leak resident-only
+            # scratch estimates into the selected streaming plan.
+            trial = resources.copy()
+            try:
+                gpu_tile, trial["gpu_array_gib"] = _device_arrays(
+                    trial, npnt, L, bits, check, gpu_weights, None, gpu_arrays_gib, tensor_lu
+                )
+            except MemoryError:
+                stream_reason = "gpu_arrays"
+            else:
+                resources = trial
+                resources["gpu_array_budget_gib"] = gpu_arrays_gib
+        if stream_reason:
+            if max_patch_edge is None:
+                from .krylov import subdivide_patches
+
+                # Explicit --stream-lu must reproduce this exact grid,
+                # including the triangle order and the computed quadrature.
+                compatible = subdivide_patches(mesh.corners, density, padding, max(1., abs(complex(index, loss))))
+                if len(compatible) != faces:
+                    raise MemoryError("automatic streamed LU would change the surface grid. "
+                                      "Set --max-patch-edge explicitly and recheck the grid.")
+            stream_lu = True
     if krylov:
         from .krylov import host_memory, memory
 
@@ -881,7 +920,7 @@ def solve(
         stream_rows = _stream_arrays(
             resources, npnt, L, check, gpu_arrays_gib, stream_bits or 32, lu_vram_gib
         )
-    elif device == "cuda":
+    elif device == "cuda" and not allow_stream:
         gpu_tile, resources["gpu_array_gib"] = _device_arrays(
             resources, npnt, L, bits, check, gpu_weights, gpu_tile, gpu_arrays_gib, tensor_lu
         )
@@ -938,6 +977,8 @@ def solve(
         host_budget_gib=budget / GIB if budget is not None else None,
         angular_order_supported=L <= 256,
     )
+    if stream_reason:
+        report["auto_stream_reason"] = stream_reason
     if krylov or stream_lu or max_patch_edge is not None:
         if stream_lu:
             report["stream_bits"] = stream_bits or 32

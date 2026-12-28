@@ -353,7 +353,8 @@ def common(p, ensemble=False):
     tiles.add_argument(
         "--gpu-arrays-gib",
         type=positive,
-        help="бюджет массивов GPU для --economy, GMRES или T на треугольниках, ГиБ",
+        help="бюджет массивов GPU для --economy, GMRES или T на треугольниках, ГиБ. "
+             "В plan и solve разрешает подбор потокового LU для T с --density и CUDA FP32",
     )
     js = p.add_argument_group("Призма D6h")
     js.add_argument("--engine", choices=("gauss", "mstm"), help="алгоритм аналитического усреднения")
@@ -1009,6 +1010,9 @@ def general(a):
     if (a.krylov and a.auto_tune and a.gmres_block is None and not a.pfft_d6h
             and m.report["ka"] >= 20):
         kw["gmres_block"] = "auto"
+    if (a.auto_tune and a.harmonic and a.device == "cuda" and a.bits == 32
+            and not a.stream_lu and kw["density"] is not None and a.gpu_arrays_gib is not None):
+        kw["auto_stream"] = True
     keep = a.task == "tmatrix" or a.save_t
     if not a.plan:
         build_general(a)
@@ -1026,6 +1030,12 @@ def general(a):
     )
     if a.plan:
         result.report["keep_t"] = keep
+    if result.report.get("auto_stream_reason"):
+        a.stream_lu = True
+        a.stream_bits = result.report["stream_bits"]
+        a.tune_reason = ("потоковый LU, превышен предел строк одной тензорной факторизации"
+                         if result.report["auto_stream_reason"] == "tensor_rows"
+                         else "потоковый LU, матрица оператора превышает бюджет GPU")
     if kw.get("gmres_block") == "auto":
         a.gmres_block = result.report["gmres_block"]
     return result

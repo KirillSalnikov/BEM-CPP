@@ -842,7 +842,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L863) · `scripts/bem_cli.py`, строка 863
+- [`default_euler`](../scripts/bem_cli.py#L864) · `scripts/bem_cli.py`, строка 864
 - [`accumulate`](../facets/directions.hpp#L88) · `facets/directions.hpp`, строка 88
 
 При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
@@ -870,7 +870,7 @@ $C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
 - [`angular_integrals`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
 - [`member_seed`](../scripts/orientation.py#L7) · `scripts/orientation.py`, строка 7
 - [`paired`](../scripts/orientation.py#L188) · `scripts/orientation.py`, строка 188
-- [`ensemble_average`](../scripts/bem_cli.py#L1034) · `scripts/bem_cli.py`, строка 1034
+- [`ensemble_average`](../scripts/bem_cli.py#L1044) · `scripts/bem_cli.py`, строка 1044
 - [`test_resume_scrambled_ensemble`](../tests/test_checkpoint.py#L119) · `tests/test_checkpoint.py`, строка 119
 - [`grid`](../scripts/orientation.py#L29) · `scripts/orientation.py`, строка 29
 - [`estimate`](../scripts/orientation.py#L93) · `scripts/orientation.py`, строка 93
@@ -934,7 +934,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`integrate`](../surface/angular.cpp#L358) · `surface/angular.cpp`, строка 358
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L105) · `vendor/iitm/mstm/so3_average.f90`, строка 105
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1576) · `scripts/bem_cli.py`, строка 1576
+- [`resample`](../scripts/bem_cli.py#L1586) · `scripts/bem_cli.py`, строка 1586
 
 ## Независимое усреднение по направлениям у призмы
 
@@ -1219,6 +1219,6 @@ $$
 - [`incoming_device`](../facets/solve.cpp#L262) · `facets/solve.cpp`, строка 262
 - [`regular_columns`](../facets/device.cu#L615) · `facets/device.cu`, строка 615
 - [`iter_results`](../scripts/ensemble.py#L120) · `scripts/ensemble.py`, строка 120
-- [`per_shape_change`](../scripts/bem_cli.py#L1665) · `scripts/bem_cli.py`, строка 1665
-- [`compare`](../scripts/bem_cli.py#L1745) · `scripts/bem_cli.py`, строка 1745
+- [`per_shape_change`](../scripts/bem_cli.py#L1675) · `scripts/bem_cli.py`, строка 1675
+- [`compare`](../scripts/bem_cli.py#L1755) · `scripts/bem_cli.py`, строка 1755
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9
