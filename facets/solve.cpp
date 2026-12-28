@@ -103,6 +103,12 @@ struct Job {
                     throw std::invalid_argument("invalid GMRES levels or quadrature");
                 gmres.mixed=mixed;
             }
+            input>>std::ws;
+            if(input.peek()=='r') {
+                std::string tag;
+                if(!(input>>tag) || tag!="refine")throw std::invalid_argument("invalid GMRES refinement");
+                gmres.refine=true;
+            }
 #ifdef PRISM_PFFT
             input>>std::ws;
             if(input.peek()=='f') {
@@ -403,6 +409,49 @@ Verification residual(const Job& job,const Mesh& mesh,Matrix<Z>& source,const Ma
     return report;
 }
 
+#ifdef PRISM_CUDA
+// One FP64 defect per incident wave. Apply the physical CPU operator to both
+// columns before scaling the correction. Never round the combined solution
+// back to the precision of the Arnoldi basis.
+struct Refinement {
+    Matrix<Z> solution{0,0},input{0,0},pair{0,0};
+    double factor=1.;
+    void setup(int n,int q) {
+        solution=Matrix<Z>(n,q);input=Matrix<Z>(n,2);pair=Matrix<Z>(n,2);
+    }
+    double defect(const Products& geom,C* data) {
+        const int n=int(geom.points.size());
+        std::copy_n(data,pair.data.size(),pair.raw());
+        double numerator[2]{},denominator[2]{};
+        for(int first=0;first<n;first+=8) {
+            const int count=std::min(n-first,8);
+            auto rows=geom.build<Z>(first,count);
+            Matrix<Z> y(4*count,2);
+            multiply(rows,pair,y);
+            for(int p=0;p<2;++p)for(int j=0;j<4*count;++j) {
+                auto& b=input(4*first+j,p);
+                denominator[p]+=std::norm(b);
+                b-=y(j,p);
+                numerator[p]+=std::norm(b);
+            }
+        }
+        double norm=0.;
+        for(int p=0;p<2;++p) {
+            const double error=std::sqrt(numerator[p]/denominator[p]);
+            if(!std::isfinite(error))throw std::runtime_error("invalid physical FP64 defect");
+            norm=std::max(norm,error);
+        }
+        factor=norm>0.?std::ldexp(1.,std::clamp(-std::ilogb(norm),-120,120)):1.;
+        for(size_t h=0;h<pair.data.size();++h)data[h]=C(input.data[h]*factor);
+        return norm;
+    }
+    void combine(int first,C* data) {
+        Z* dst=solution.col(first);
+        for(size_t h=0;h<pair.data.size();++h)dst[h]=pair.data[h]+Z(data[h])/factor;
+    }
+};
+#endif
+
 template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double start) {
     omp_set_num_threads(job.threads);
     const int np=int(geom.points.size()),n=4*np;
@@ -417,6 +466,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     size_t need=sizeof(T)*(size_t(n)*n+size_t(width)*n*(job.order?2:1)+(job.order?size_t(width)*q:0));
     StreamTimes streamed{};
     KrylovStats iterative{};
+    Refinement refinement;
+    const bool refine=job.krylov && job.gmres.refine;
     if(job.krylov) {
         if((job.grid->replicas==1 && (q!=2 || !job.grid->explicit_beams)) || q>8192)
             throw std::invalid_argument("GMRES requires one incidence or up to 4096 sampled rays");
@@ -497,28 +548,41 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         if constexpr(std::is_same_v<T,C> && std::is_same_v<Mesh,Products>) {
             std::vector<directions::Position> pts;
             KrylovRay ray;
+            if(refine) {
+                refinement.setup(n,b.nc);
+                if(job.check>0)right=Matrix<Z>(0,0);
+                ray.defect=[&](int i,C* data) {
+                    Matrix<Z> unused(0,0);
+                    incoming(job,geom,refinement.input,unused,i);
+                    if(job.check>0)add_codes(refinement.input,right,2*i);
+                    return refinement.defect(geom,data);
+                };
+                ray.combine=[&](int i,C* data) {refinement.combine(pipe?0:2*i,data);};
+            }
             if(pipe) {
                 sampled.resize(job.grid->bins());
                 ray.incident=[&](int i) {
                     const double tic=seconds();
                     incoming(job,geom,b,obs,i);
-                    add_codes(b,right,2*i);
+                    if(!refine)add_codes(b,right,2*i);
                     panel_waves+=seconds()-tic;
                 };
                 ray.observe=[&](int i) {
                     const double tic=seconds();
-                    add_codes(b,compressed,2*i);
+                    if(refine)add_codes(refinement.solution,compressed,2*i);
+                    else add_codes(b,compressed,2*i);
                     if(!i) {
                         pts.reserve(np);
                         for(const auto& p:geom.points)pts.push_back({p.r,p.f.a,p.f.b,p.area});
                     }
-                    const auto bytes=directions::device_radiation_ray(*job.grid,pts,b.raw(),
-                                                                     job.wavelength,i,sampled);
+                    const void* input=refine?static_cast<void*>(refinement.solution.raw()):static_cast<void*>(b.raw());
+                    const auto bytes=directions::device_radiation_ray(*job.grid,pts,input,
+                                                                     job.wavelength,i,sampled,!refine);
                     panel_projection+=seconds()-tic;
                     return bytes;
                 };
             }
-            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,device.ctx.solver,stats,q/2,pipe?&ray:nullptr);
+            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,device.ctx.solver,stats,q/2,(pipe||refine)?&ray:nullptr);
             assembly+=iterative.assembly;
             inputs+=iterative.assembly;
             device.peak=std::max(device.peak,iterative.peak);
@@ -556,7 +620,14 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_CUDA
     device.a.release();device.workspace.release();
 #endif
-    const Verification error=count?residual(job,geom,right,b,count,std::move(compressed)):Verification{};
+    Verification error;
+    if(count) {
+#ifdef PRISM_CUDA
+        if(refine)error=residual(job,geom,right,refinement.solution,count,std::move(compressed));
+        else
+#endif
+        error=residual(job,geom,right,b,count,std::move(compressed));
+    }
     std::vector<Z>().swap(right.data);
     const double checks=seconds();
 #ifdef PRISM_CUDA
@@ -645,7 +716,9 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         for(const auto& pt:geom.points)pts.push_back({pt.r,pt.f.a,pt.f.b,pt.area});
 #ifdef PRISM_CUDA
         device.release_arrays();
-        directions::device_radiation(*job.grid,pts,b.raw(),job.bits==32,
+        if(refine)directions::device_radiation(*job.grid,pts,refinement.solution.raw(),false,false,
+                                                job.wavelength,job.dir);
+        else directions::device_radiation(*job.grid,pts,b.raw(),job.bits==32,
             job.bits==32 && !job.grid->single() && !job.grid->explicit_beams,job.wavelength,job.dir);
 #else
         directions::radiation(*job.grid,pts,b,job.wavelength,job.dir);
@@ -738,6 +811,13 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_coarse_setup_bytes",iterative.coarse_setup_bytes);
         field("gmres_coarse_setup_s",iterative.coarse_setup);
         field("gmres_mixed_quadrature",job.gmres.mixed?"true":"false");
+        if(refine) {
+            field("defect_sites",np);field("defect_rays",iterative.defect_rays);
+            field("defect_relative",iterative.defect_relative);field("defect_s",iterative.defect_s);
+            field("correction_s",iterative.correction_s);field("correction_rtol",.002);
+            field("correction_iterations",iterative.correction_iterations);
+            field("correction_relative",iterative.correction_relative);field("accumulation_bits",64);
+        }
         field("gmres_blocks",iterative.blocks);field("gmres_block_bytes",iterative.block_bytes);
         field("gmres_block_setup_bytes",iterative.block_setup_bytes);
         field("gmres_block_setup_s",iterative.block_setup);

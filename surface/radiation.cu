@@ -208,10 +208,11 @@ size_t evaluate(const Grid& grid,const std::vector<Position>& pts,const Value<In
 } // namespace
 
 size_t device_radiation_ray(const Grid& grid,const std::vector<Position>& pts,const void* input,
-                            double wave,int ray,std::vector<Mueller>& total) {
+                            double wave,int ray,std::vector<Mueller>& total,bool input32) {
     if(grid.replicas<=1 || ray<0 || size_t(ray)>=grid.rays.size() || total.size()!=grid.bins())
         throw std::invalid_argument("invalid streamed RQMC direction");
     std::vector<Jones> unused;
+    if(!input32)return evaluate(grid,pts,static_cast<const Value<double>*>(input),false,wave,ray,1,total,unused);
     return evaluate(grid,pts,static_cast<const Value<float>*>(input),true,wave,ray,1,total,unused);
 }
 

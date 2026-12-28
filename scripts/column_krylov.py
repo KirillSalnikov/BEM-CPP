@@ -28,7 +28,7 @@ def arguments(p, positive):
     group.add_argument("--gmres-check-kernel", choices=CHECK_KERNELS,
                        help="промежуточная проверка в секторном pFFT. orbit переиспользует ядро для 24 "
                             "положений, warp суммирует по всем точкам. Последняя проверка всегда warp")
-    group.add_argument("--gmres-refine", action="store_true", default=None,
+    p.add_argument("--gmres-refine", action="store_true", default=None,
                        help="после сходимости пересчитать все строки в FP64 на CPU и решить поправку на GPU. "
                             "Для проверки точности, заметно увеличивает время")
     p.add_argument("--pfft-backend", choices=("auto", "cufft"),
@@ -41,7 +41,7 @@ def arguments(p, positive):
 
 
 def options(a):
-    names = ("gmres_pair", "gmres_panels", "gmres_check_kernel", "gmres_refine", "gmres_sectors")
+    names = ("gmres_pair", "gmres_panels", "gmres_check_kernel", "gmres_sectors")
     if not (a.krylov and not a.generic):
         if any(getattr(a, k) is not None for k in names):
             raise ValueError("параметры итерационного решателя D6h требуют --krylov на призме")

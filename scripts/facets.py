@@ -559,6 +559,7 @@ def solve(
     gmres_block=0,
     gmres_coarse=0,
     gmres_quadrature="double",
+    gmres_refine=False,
     gmres_recycle=0,
     gmres_check_period=1,
     gmres_limit=1536,
@@ -666,6 +667,8 @@ def solve(
     if (type(gmres_coarse) is not int or not 0 <= gmres_coarse <= 256
             or (gmres_coarse and (not krylov or pfft_d6h is not None))):
         raise ValueError("--gmres-coarse requires --krylov, 0..256 and uncompressed intervals")
+    if not isinstance(gmres_refine, bool) or (gmres_refine and not krylov):
+        raise ValueError("--gmres-refine needs --krylov")
     if gmres_quadrature not in ("double", "mixed") or (gmres_quadrature != "double" and not krylov):
         raise ValueError("--gmres-quadrature requires --krylov and double or mixed")
     if (not (type(gmres_block) is int and 0 <= gmres_block <= 1024
@@ -855,6 +858,7 @@ def solve(
                 ml_compact=mlfma == "compact",
             )
         )
+        resources["gmres_refine"] = gmres_refine
         resources["gmres_block_auto"] = gmres_block == "auto"
         gmres_block = resources["gmres_block_size"]
         resources["dense_equivalent_gib"] = resources.pop("matrix_gib")
@@ -936,7 +940,7 @@ def solve(
         report.update(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol,
             gmres_recycle=gmres_recycle, gmres_check_period=gmres_check_period, gmres_block=gmres_block,
-            gmres_coarse=gmres_coarse, gmres_quadrature=gmres_quadrature,
+            gmres_coarse=gmres_coarse, gmres_quadrature=gmres_quadrature, gmres_refine=gmres_refine,
         )
         if pfft_d6h:
             report["pfft_d6h"] = pfft_d6h
@@ -1011,6 +1015,7 @@ def solve(
                    if gmres_recycle or gmres_check_period != 1 or gmres_block else "")
                 + (f"levels {gmres_coarse} {int(gmres_quadrature == 'mixed')}\n"
                    if gmres_coarse or gmres_quadrature == "mixed" else "")
+                + ("refine\n" if gmres_refine else "")
                 + (f"fft {pfft_batch or 2} {(None, 'cufft', 'auto').index(pfft_backend)} "
                    f"{pfft_step} {pfft_width} {pfft_radius}\n"
                    if pfft_batch == 1 or pfft_backend or custom_fft else "")
@@ -1115,6 +1120,9 @@ def solve(
                 or report.get("gmres_block_requested", 0) != gmres_block
                 or report.get("gmres_coarse_requested", 0) != gmres_coarse
                 or report.get("gmres_mixed_quadrature", False) != (gmres_quadrature == "mixed")
+                or (gmres_refine and (report.get("accumulation_bits") != 64
+                    or report.get("defect_sites") != npnt or report.get("defect_rays") != q // 2
+                    or not 0 <= report.get("correction_relative", -1) <= 0.002))
                 or any(report.get(key, 0) != resources[key] for key in
                        ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes",
                         "gmres_coarse_sites", "gmres_coarse_bytes", "gmres_coarse_setup_bytes"))

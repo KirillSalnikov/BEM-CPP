@@ -232,8 +232,8 @@ def describe(a, report):
                     "stream_bits", "gpu_arrays_gib", "gpu_tile", "max_patch_edge"):
             if getattr(a, key, None) is not None:
                 flags += ["--" + key.replace("_", "-"), str(getattr(a, key))]
-        for key in ("stream_lu", "tensor_lu"):
-            if getattr(a, key):
+        for key in ("stream_lu", "tensor_lu", "gmres_refine"):
+            if getattr(a, key, False):
                 flags.append("--" + key.replace("_", "-"))
         if a.mlfma:
             flags.append("--mlfma-compact" if a.mlfma == "compact" else "--mlfma")

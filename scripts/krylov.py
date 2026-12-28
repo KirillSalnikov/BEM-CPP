@@ -385,6 +385,11 @@ def host_memory(resources, patches, q, check):
     if "d6h_map_bytes" in resources:
         prepare += resources["d6h_map_bytes"] + n + patches * 24 * 4
     solve = round(resources["gmres_host_near_gib"] * 2**30)
+    if resources.get("gmres_refine", False):
+        # FP64 combined solution, both incident columns, their initial
+        # solution and the same 8-target slab as the independent CPU audit.
+        common += 16 * 4 * n * (columns + 4)
+        solve += 16 * (32 * 4 * n + 32 * 2)
     if stream:
         # Two coded source and solution columns in FP64 plus detector geometry.
         solve += n * (2 * 2 * 4 * 16 + 80) + (16 << 20)

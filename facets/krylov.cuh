@@ -482,18 +482,42 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
     double worst=0.;
     for(int i=0;i<rays;++i) {
         result.iterations=0;
-        if(stream)stream->incident(i);
-        C* data=stream?field:field+8ULL*g.points.size()*i;
-        if(pre.local || pre.coarse)mfree::solve(op,handle,data,opts,&pre);
-        else mfree::solve(op,handle,data,opts);
-        if(stream) {
+        const bool streaming=stream && stream->incident;
+        if(streaming)stream->incident(i);
+        C* data=streaming?field:field+8ULL*g.points.size()*i;
+        auto run=[&](const KrylovOptions& mode) {
+            if(pre.local || pre.coarse)mfree::solve(op,handle,data,mode,&pre);
+            else mfree::solve(op,handle,data,mode);
+        };
+        run(opts);
+        total+=result.iterations;
+        worst=std::max(worst,result.residual);
+        if(opts.refine) {
+            if(!stream || !stream->defect || !stream->combine)
+                throw std::logic_error("missing refinement hooks");
+            const double tic=seconds(),norm=stream->defect(i,data);
+            const double start=seconds();
+            result.defect_s+=start-tic;
+            result.defect_relative=std::max(result.defect_relative,norm);
+            ++result.defect_rays;
+            if(norm>0.) {
+                KrylovOptions corr=opts;
+                corr.tolerance=.002;
+                corr.check_period=1;
+                result.iterations=0;
+                run(corr);
+                result.correction_iterations+=result.iterations;
+                result.correction_relative=std::max(result.correction_relative,result.residual);
+            }
+            stream->combine(i,data);
+            result.correction_s+=seconds()-start;
+        }
+        if(streaming) {
             const size_t projection=stream->observe(i);
             result.peak=std::max(result.peak,op.tables+result.block_bytes+result.coarse_bytes+
                                  sizeof(float4)*op.source.capacity+projection);
             if(result.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget in radiation");
         }
-        total+=result.iterations;
-        worst=std::max(worst,result.residual);
     }
     result.iterations=total;
     result.residual=worst;

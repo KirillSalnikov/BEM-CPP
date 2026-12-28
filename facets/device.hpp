@@ -27,7 +27,7 @@ struct KrylovOptions {
     double fft_step=1.18,fft_radius=14.;
     int restart=0,limit=0,recycle=0,check_period=1,block=0;
     int coarse=0;
-    bool mixed=false;
+    bool mixed=false,refine=false;
     double tolerance=0.;
     size_t budget=0,window=0,fft_reserve=0;
     std::vector<int> parent;
@@ -55,12 +55,18 @@ struct KrylovStats {
     double block_setup=0.;
     size_t coarse_sites=0,coarse_bytes=0,coarse_setup_bytes=0;
     double coarse_setup=0.;
+    int correction_iterations=0,defect_rays=0;
+    double defect_s=0.,defect_relative=0.,correction_s=0.,correction_relative=0.;
     bool fast=false;
 };
 // The sampled path keeps one polarization pair in host memory. Once the
 // Arnoldi basis has been freed, the observer consumes that pair immediately.
 struct KrylovRay {
     std::function<void(int)> incident;
+    // Form the independent physical defect, then combine the two solutions
+    // in FP64 on the host. Operates one pair of polarizations at a time.
+    std::function<double(int,C*)> defect;
+    std::function<void(int,C*)> combine;
     std::function<size_t(int)> observe;
 };
 KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,void*,QuadratureStats&,int rays,
