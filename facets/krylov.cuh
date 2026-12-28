@@ -260,24 +260,28 @@ struct Operator {
         if(stats.host)host.reset(new float2[stats.host/sizeof(float2)]);
         mapped::Engine engine;
         engine.setup(g);
-        std::vector<mapped::JobPair> jobs;
+        // Slots already encode which curl components vanish. Integrate
+        // single-face jobs separately, without permuting the final rows.
+        std::vector<mapped::JobPair> jobs[2];
         for(const auto& band:bands) {
             const bool streamed=band.offset>=resident;
             float2* dst=saved.ptr+(streamed?4*resident:0);
-            auto flush=[&]() {
-                engine.near<float>(g,nullptr,mat,jobs,info,0,np,dst);
-                jobs.clear();
+            auto flush=[&](bool flat) {
+                if(flat)engine.near<float,true>(g,nullptr,mat,jobs[1],info,0,np,dst);
+                else engine.near<float>(g,nullptr,mat,jobs[0],info,0,np,dst);
+                jobs[flat].clear();
             };
             for(int i=band.first;i<band.end;++i) {
                 if(!shared || orbit.owner[i]) {
                     for(const auto& job:near[i]) {
-                        jobs.push_back(job);
-                        if(jobs.size()>=2048)flush();
+                        const bool flat=job.slot<0;
+                        jobs[flat].push_back(job);
+                        if(jobs[flat].size()>=2048)flush(flat);
                     }
                 }
                 std::vector<mapped::JobPair>().swap(near[i]);
             }
-            if(!jobs.empty())flush();
+            for(bool flat:{false,true})if(!jobs[flat].empty())flush(flat);
             if(streamed)saved.get(host.get()+4*(band.offset-resident),4*band.items,4*resident);
         }
         stats.peak=tables+std::max(info.temporary_bytes,work);

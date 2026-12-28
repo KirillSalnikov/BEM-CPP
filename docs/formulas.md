@@ -87,9 +87,9 @@ $$
 Грани остаются плоскими.
 
 - [`corrected`](../facets/operator.hpp#L149) · `facets/operator.hpp`, строка 149
-- [`fan_integral`](../facets/device.cu#L448) · `facets/device.cu`, строка 448
+- [`fan_integral`](../facets/device.cu#L459) · `facets/device.cu`, строка 459
 - [`near_weights`](../facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
-- [`horizontal`](../facets/device.cu#L123) · `facets/device.cu`, строка 123
+- [`horizontal`](../facets/device.cu#L135) · `facets/device.cu`, строка 135
 - [`Near`](../surface/weights.hpp#L282) · `surface/weights.hpp`, строка 282
 - [`device_product`](../surface/product.cu#L459) · `surface/product.cu`, строка 459
 
@@ -448,7 +448,7 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 - [`expand_currents`](../facets/matvec.cuh#L84) · `facets/matvec.cuh`, строка 84
 - [`distant_field`](../facets/matvec.cuh#L129) · `facets/matvec.cuh`, строка 129
 - [`corrected_field`](../facets/krylov.cuh#L11) · `facets/krylov.cuh`, строка 11
-- [`krylov_solve`](../facets/krylov.cuh#L454) · `facets/krylov.cuh`, строка 454
+- [`krylov_solve`](../facets/krylov.cuh#L458) · `facets/krylov.cuh`, строка 458
 - [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L489) · `tests/test_gpu.py`, строка 489
 - [`test_gmres_host_bands`](../tests/test_gpu.py#L664) · `tests/test_gpu.py`, строка 664
 
@@ -711,7 +711,7 @@ $\Vert Bv-Av\Vert_2/\Vert Av\Vert_2>10^{-4}$ сохраняем прямое п�
 - [`emit`](../experiments/mlfma/waves.cuh#L35) · `experiments/mlfma/waves.cuh`, строка 35
 - [`translate`](../experiments/mlfma/waves.cuh#L129) · `experiments/mlfma/waves.cuh`, строка 129
 - [`receive`](../experiments/mlfma/waves.cuh#L79) · `experiments/mlfma/waves.cuh`, строка 79
-- [`check_wave_field`](../facets/krylov.cuh#L343) · `facets/krylov.cuh`, строка 343
+- [`check_wave_field`](../facets/krylov.cuh#L347) · `facets/krylov.cuh`, строка 347
 
 ## От токов к наблюдаемым величинам
 
@@ -1217,7 +1217,7 @@ $$
 - [`Residual`](../surface/residual.hpp#L129) · `surface/residual.hpp`, строка 129
 - [`residual`](../facets/solve.cpp#L351) · `facets/solve.cpp`, строка 351
 - [`incoming_device`](../facets/solve.cpp#L241) · `facets/solve.cpp`, строка 241
-- [`regular_columns`](../facets/device.cu#L599) · `facets/device.cu`, строка 599
+- [`regular_columns`](../facets/device.cu#L610) · `facets/device.cu`, строка 610
 - [`iter_results`](../scripts/ensemble.py#L120) · `scripts/ensemble.py`, строка 120
 - [`per_shape_change`](../scripts/bem_cli.py#L1662) · `scripts/bem_cli.py`, строка 1662
 - [`compare`](../scripts/bem_cli.py#L1742) · `scripts/bem_cli.py`, строка 1742

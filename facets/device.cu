@@ -24,13 +24,14 @@ struct Complex {
 struct Medium {Complex m,eps;double scale;};
 
 // Independent device implementation, compared to Material::kernel on CPU.
+template<bool flat=false>
 __device__ void kernel(Complex* out,Medium mat,const Orientation& axes,V d,double area,bool self) {
     const double r2=d.norm2(),r=sqrt(r2);
     const Complex one{1.,0.};
     Complex a{},c{},cc{};
     if(r2<1.e-29) {
         #pragma unroll
-        for(int i=0;i<12;++i)out[i]={};
+        for(int i=0;i<(flat?4:12);++i)out[i]={};
         return;
     }
     if(mat.scale*r<.16) {
@@ -54,7 +55,17 @@ __device__ void kernel(Complex* out,Medium mat,const Orientation& axes,V d,doubl
     }
     const auto b=a*(-1.)-c*2.;
     const double w=area/(4*pi*r2*r);
-    axes.project(out,self?Complex{}:c*w,self?Complex{}:cc*w,a*w,b*(w/r2),d.x,d.y,d.z);
+    if constexpr(flat) {
+        // The sparse operator stores only the radial tensor on the
+        // same face, even when the two subtriangles have rotated frames.
+        // Keep exactly the last four entries of Orientation::project.
+        const auto diag=a*w,radial=b*(w/r2);
+        for(int i=0;i<2;++i) {
+            const double t=axes.a[i]*d.x+axes.b[i]*d.y+axes.n[i]*d.z;
+            out[2*i]=diag*axes.a[i]+radial*(d.x*t);
+            out[2*i+1]=diag*axes.b[i]+radial*(d.y*t);
+        }
+    } else axes.project(out,self?Complex{}:c*w,self?Complex{}:cc*w,a*w,b*(w/r2),d.x,d.y,d.z);
 }
 
 template<class T>
@@ -104,7 +115,7 @@ struct Details {
 struct Transfer {
     int pair,node,n,j,count,weights;
 };
-constexpr int lanes=64,fields=24,capacity=32;
+constexpr int lanes=64,capacity=32;
 struct Projection {
     const Target* pair;
     const Details* axes;
@@ -120,7 +131,9 @@ struct Projection {
     float2* sparse;
 };
 
+template<bool flat>
 __global__ void horizontal(Projection z,Medium mat) {
+    constexpr int fields=flat?8:24;
     const int tid=threadIdx.x;
     const auto strip=z.strip[blockIdx.x];
     const auto im=z.pair[strip.pair];
@@ -152,11 +165,11 @@ __global__ void horizontal(Projection z,Medium mat) {
                 sum+=b;basis[tid][i]=b;
             }
             if(hit>=0)for(int i=0;i<nu;++i)basis[tid][i]=double(hit==i);
-            Complex values[12];
-            kernel(values,mat,im.axes,{im.x.x-x,im.x.y-strip.y,im.x.z},w,im.self);
+            Complex values[fields/2];
+            kernel<flat>(values,mat,im.axes,{im.x.x-x,im.x.y-strip.y,im.x.z},w,im.self);
             const double factor=hit>=0?1.:1./sum;
             #pragma unroll
-            for(int k=0;k<12;++k) {
+            for(int k=0;k<fields/2;++k) {
                 field[tid][2*k]=values[k].x*factor;
                 field[tid][2*k+1]=values[k].y*factor;
             }
@@ -182,8 +195,9 @@ __global__ void horizontal(Projection z,Medium mat) {
     }
 }
 
-template<class T>
+template<class T,bool flat>
 __global__ void vertical(Projection z,ComplexPair<T>* matrix,int n,Complex eps) {
+    constexpr int fields=flat?8:24,channels=fields/2;
     const auto transfer=z.projection[blockIdx.x];
     const auto im=z.pair[transfer.pair];
     const int width=z.axes[im.patch].width;
@@ -197,8 +211,8 @@ __global__ void vertical(Projection z,ComplexPair<T>* matrix,int n,Complex eps) 
         row[idx]=value;
     }
     __syncthreads();
-    for(int idx=threadIdx.x;idx<12*transfer.n;idx+=blockDim.x) {
-        const int i=idx/12,h=idx%12;
+    for(int idx=threadIdx.x;idx<channels*transfer.n;idx+=blockDim.x) {
+        const int i=idx/channels,h=idx%channels;
         Complex v{};
         if(transfer.weights<0)v={row[2*idx],row[2*idx+1]};
         else for(int k=0;k<width;++k) {
@@ -207,13 +221,8 @@ __global__ void vertical(Projection z,ComplexPair<T>* matrix,int n,Complex eps) 
             v.x+=row[off]*weight; v.y+=row[off+1]*weight;
         }
         if(z.sparse) {
-            // All children of one input triangle lie in its plane.
-            // Tangential curl is zero, including off-diagonal children.
-            const bool flat=im.slot<0;
-            if(!flat || h>=8) {
-                size_t offset=(flat?-im.slot-1:im.slot)+(flat?1:3)*(transfer.node+i-im.origin);
-                z.sparse[4*offset+(flat?h-8:h)]={float(v.x),float(v.y)};
-            }
+            const size_t offset=(flat?-im.slot-1:im.slot)+(flat?1:3)*(transfer.node+i-im.origin);
+            z.sparse[4*offset+h]={float(v.x),float(v.y)};
         } else put(matrix,n,im.node,transfer.node+i,h,v,eps,z.first_site);
     }
 }
@@ -308,11 +317,13 @@ struct Engine {
              +sizeof(Strip)*strips.capacity+sizeof(Target)*targets.capacity
              +sizeof(Piece)*pieces.capacity+sizeof(Transfer)*rows.capacity;
     }
-    template<class T>
+    template<class T,bool flat=false>
     void near(const Products& g,ComplexPair<T>* matrix,Medium mat,
               const std::vector<JobPair>& jobs,QuadratureStats& info,int first_site,int sites,
               float2* sparse=nullptr) {
+        constexpr int fields=flat?8:24;
         const int n=4*sites;
+        if(flat && !sparse)throw std::logic_error("missing planar correction storage");
         for(int begin=0;begin<int(jobs.size());) {
             const double start=seconds();
             int last=std::min(int(jobs.size()),begin+1024);
@@ -328,7 +339,10 @@ struct Engine {
                     const auto& tri=g.triangles[jobs[end].patch];
                     const int stride=std::max(pitch,fields*tri.width);
                     const int full=count+int(p.strips.size());
-                    if(end>first && (size_t(full)*stride*sizeof(double)>(96ULL<<20) ||
+                    // Bound the longer batches of four-channel strips too.
+                    // All projection buffers are reused for the other patches.
+                    const size_t limit=(sparse?(flat?40ULL:80ULL):96ULL)<<20;
+                    if(end>first && (size_t(full)*stride*sizeof(double)>limit ||
                                      (vc+p.vertical.size())*sizeof(double)>(32ULL<<20)))break;
                     pitch=stride;count=full;
                     order=std::max(order,p.order);
@@ -367,9 +381,10 @@ struct Engine {
                 work.reserve(size_t(count)*pitch);
                 const Projection proj{targets.ptr,axes.ptr,cardinal.ptr,gauss_nodes.ptr,strips.ptr,
                     pieces.ptr,vertical_basis.ptr,rows.ptr,weights.ptr,work.ptr,pitch,first_site,sparse};
-                horizontal<<<count,lanes>>>(proj,mat);
+                horizontal<flat><<<count,lanes>>>(proj,mat);
                 checked(cudaGetLastError(),"mapped horizontal quadrature");
-                vertical_kernel(proj,matrix,n,mat.eps,row.size());
+                mapped::vertical<T,flat><<<row.size(),128>>>(proj,matrix,n,mat.eps);
+                checked(cudaGetLastError(),"mapped vertical quadrature");
                 checked(cudaDeviceSynchronize(),"mapped quadrature");
                 info.temporary_bytes=std::max(info.temporary_bytes,bytes());
                 info.integrate+=seconds()-before;
@@ -378,10 +393,6 @@ struct Engine {
             info.prepare+=seconds()-start;
             begin=last;
         }
-    }
-    template<class T> static void vertical_kernel(Projection proj,ComplexPair<T>* matrix,int n,Complex eps,int count) {
-        vertical<<<count,128>>>(proj,matrix,n,eps);
-        checked(cudaGetLastError(),"mapped vertical quadrature");
     }
 };
 
