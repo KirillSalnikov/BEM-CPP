@@ -1,21 +1,56 @@
 // General-boundary row streaming. Included after the CUDA wave and
 // residual helpers. Only normalized upper blocks and Y reside on host.
 #pragma once
+#include <cstdlib>
 
 namespace prism::facets {
+// Opt in per solver process. The upper stripes already counted in the
+// host memory plan are pinned directly, without a second copy.
+inline size_t stream_pin_limit() {
+    const char* text=std::getenv("BEM_STREAM_PIN_GIB");
+    if(!text || !*text)return 0;
+    char* end=nullptr;
+    const long gib=std::strtol(text,&end,10);
+    if(*end || gib<0 || gib>64)throw std::invalid_argument("BEM_STREAM_PIN_GIB must be 0..64");
+    return size_t(gib)<<30;
+}
+
 // Every stripe boundary is a complete site (four complex coefficients).
 // Only memory used for the normalized upper rows has reduced precision.
 struct HostStripe {
+    struct Release {
+        bool pinned;
+        void operator()(unsigned char* ptr) const noexcept {
+            if(pinned)cudaFreeHost(ptr);
+            else delete[] ptr;
+        }
+    };
     int nr,nc,bits;
-    std::unique_ptr<unsigned char[]> data;
-    HostStripe(int m,int n,int s):nr(m),nc(n),bits(s),data(new unsigned char[bytes()]) {}
+    std::unique_ptr<unsigned char[],Release> data;
+    HostStripe(int m,int n,int s,size_t budget):nr(m),nc(n),bits(s),data(nullptr,Release{false}) {
+        if(bytes()<=budget) {
+            unsigned char* ptr=nullptr;
+            auto status=cudaMallocHost(reinterpret_cast<void**>(&ptr),bytes());
+            if(status==cudaSuccess) {
+                data.get_deleter().pinned=true;
+                data.reset(ptr);
+                return;
+            }
+            if(status!=cudaErrorMemoryAllocation && status!=cudaErrorNotSupported)
+                checked(status,"pin upper row stripe");
+            cudaGetLastError();
+        }
+        data.reset(new unsigned char[bytes()]);
+    }
+    bool pinned() const {return data.get_deleter().pinned;}
     size_t bytes() const {return size_t(nr)*nc*bits/4;}
     unsigned char* col(int j) const {return data.get()+size_t(j)*nr*bits/4;}
 };
 
 struct StreamTimes {
     double assembly=0.,waves=0.,projection=0.,updates=0.,transfer=0.,back=0.;
-    size_t pinned=0;
+    double send=0.,get=0.,alloc=0.,release=0.;
+    size_t pinned=0,pin_limit=0;
     size_t upper=0,uploaded=0,downloaded=0;
 };
 
@@ -61,18 +96,7 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         status.reserve(1);
         checked(cudaMemset(status.ptr,0,sizeof(int)),"initialize compressed row flag");
     }
-    // Do not register the large host blocks individually. On WSL in
-    // particular, repeated pageable transfers can dominate execution.
-    if(w>=1024) {
-        const size_t bytes=window;
-        auto status=cudaMallocHost(reinterpret_cast<void**>(&channel.pinned),bytes);
-        if(status==cudaSuccess) {
-            channel.capacity=bytes;
-            time.pinned=bytes;
-        } else if(status==cudaErrorMemoryAllocation) {
-            cudaGetLastError();
-        } else checked(status,"pin transfer window");
-    }
+    time.pin_limit=stream_pin_limit();
     std::vector<HostStripe> host;
     host.reserve(count);
     if(job.check>0) {
@@ -99,7 +123,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             channel.send(stage.ptr,data+22*k/4,22*batch/4);
             unpack_rows(stage.ptr,to.ptr+k,int(batch));
         }
-        time.transfer+=seconds()-tic;
+        const double dt=seconds()-tic;
+        time.transfer+=dt;
+        time.send+=dt;
     };
     auto save=[&](unsigned char* dst,size_t items) {
         const double tic=seconds();
@@ -114,7 +140,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             status.get(&flag,1);
             if(flag)throw std::runtime_error("row exceeds 22-bit range, use --stream-bits 32");
         }
-        time.transfer+=seconds()-tic;
+        const double dt=seconds()-tic;
+        time.transfer+=dt;
+        time.get+=dt;
     };
     const size_t square=size_t(w)*w;
     stripe.reserve(size_t(w)*(n+q));
@@ -167,8 +195,11 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         peak();
         // Normalize the upper part, including Y_i = D_i^-1 B'_i.
         // No lower block or intermediate T file survives this step.
-        host.emplace_back(m,n-end+q,job.stream_bits);
+        before=seconds();
+        host.emplace_back(m,n-end+q,job.stream_bits,time.pin_limit-time.pinned);
+        time.alloc+=seconds()-before;
         auto& current=host.back();
+        if(current.pinned())time.pinned+=current.bytes();
         time.upper+=current.bytes();
         for(int j=0;j<current.nc;j+=m) {
             const int z=std::min(m,current.nc-j);
@@ -231,7 +262,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     }
     time.updates+=time.back;
     time.uploaded=channel.sent;time.downloaded=channel.received;
+    const double drop=seconds();
     host.clear();
+    time.release=seconds()-drop;
     const double before=seconds();
     t=Matrix<C>(q,q);
     g.t.get(t.raw(),t.data.size());
