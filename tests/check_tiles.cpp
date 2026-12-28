@@ -28,6 +28,25 @@ bool same_sample(const ComplexPair<T>& a,const ComplexPair<T>& b,double& peak) {
 #endif
 }
 
+void check_kernel_pair() {
+    const Orientation axes(frame(true),frame(false,1));
+    for(double m:{1.,1.3116,1.5}) {
+        // Self, series, crossover, and oscillatory terms.
+        for(double r:{0.,1.e-6,.02,.034,.035,.036,1.,47.}) {
+            const V d={.36*r,.48*r,.8*r};
+            double re[12],im[12],ref_re[12],ref_im[12];
+            kernel_pair(re,im,m,axes,d,.17);
+            kernel<false>(ref_re,m,axes,d,.17);
+            kernel<true>(ref_im,m,axes,d,.17);
+            for(int i=0;i<12;++i) {
+                const double err=std::hypot(re[i]-ref_re[i],im[i]-ref_im[i]);
+                if(!(err<=2.e-12*(1.+std::hypot(ref_re[i],ref_im[i]))))
+                    throw std::runtime_error("paired host kernel differs from scalar kernels");
+            }
+        }
+    }
+}
+
 void check_storage() {
     for(size_t bytes:{0UL,73*sizeof(C),400*sizeof(C)}) {
         Staging pool(".",bytes);
@@ -572,6 +591,7 @@ int main() {
     check_column_orbits(.8);
     omp_set_num_threads(2);
     check_plane_codes();
+    check_kernel_pair();
     check_storage();
     check_lu_layout();
     check_high_degree();

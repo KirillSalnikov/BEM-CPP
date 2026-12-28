@@ -10,6 +10,27 @@ namespace prism {
 // six samples. Matrices stay column-major throughout the solve.
 constexpr int mirror_sign[4]={-1,1,1,-1};
 
+// Host quadrature without a close-panel correction. Evaluate the two
+// wavenumbers once and reuse both sine/cosine pairs for the complex kernel.
+// Retain the scalar series and self term for short separations.
+inline void kernel_pair(double *re,double *im,double m,const Orientation& axes,V d,double area) {
+    const double r2=d.norm2(), r=std::sqrt(r2), s=m*r;
+    if(m==1. || r<.035) {
+        kernel<false>(re,m,axes,d,area);
+        kernel<true>(im,m,axes,d,area);
+        return;
+    }
+    const double e=m*m, w=area*(1./(4*pi))/(r2*r);
+    const double cr=std::cos(r),sr=std::sin(r),cs=std::cos(s),ss=std::sin(s);
+    auto emit=[&](double* out,double u,double v,double g,double h) {
+        const double c1=g-h,c2=g-e*h;
+        const double a=r2*(u-e*v)+c1, b=-a-2*c1;
+        axes.project(out,w*c1,w*c2,w*a,w*b/r2,d.x,d.y,d.z);
+    };
+    emit(re,cr,cs,-r*sr-cr,-s*ss-cs);
+    emit(im,sr,ss, r*cr-sr, s*cs-ss);
+}
+
 struct Samples {
     alignas(64) double r[6][12],q[6][12];
     void evaluate(const std::vector<Image>& images,const Site& point,int id,
@@ -19,9 +40,10 @@ struct Samples {
         for(int g=0;g<6;++g) {
             const auto &image=images[type+3*g];
             const V d={image.pos.x-u,image.pos.y-v,image.pos.z};
-            if(image.weights.corrected()) image.weights.get(r[g],id,image.axes);
-            else kernel<false>(r[g],m,image.axes,d,point.weight);
-            kernel<true>(q[g],m,image.axes,d,point.weight);
+            if(image.weights.corrected()) {
+                image.weights.get(r[g],id,image.axes);
+                kernel<true>(q[g],m,image.axes,d,point.weight);
+            } else kernel_pair(r[g],q[g],m,image.axes,d,point.weight);
         }
     }
     template<int s>

@@ -98,7 +98,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 к локальным базисам секторы $s$ и $6-s$ связаны отражением. Остаются восемь файлов
 и двенадцать независимых факторизаций. Для общей формы решается единая плотная система.
 
-- [`assemble_sector`](../surface/assembly.hpp#L80) · `surface/assembly.hpp`, строка 80
+- [`assemble_sector`](../surface/assembly.hpp#L102) · `surface/assembly.hpp`, строка 102
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
 - [`compute`](../facets/solve.cpp#L369) · `facets/solve.cpp`, строка 369
@@ -930,8 +930,8 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`compact_offsets`](../surface/angular.hpp#L45) · `surface/angular.hpp`, строка 45
 - [`add_columns`](../surface/angular.hpp#L208) · `surface/angular.hpp`, строка 208
 - [`SectorReader`](../surface/post.cpp#L23) · `surface/post.cpp`, строка 23
-- [`evaluate`](../surface/angular.cpp#L213) · `surface/angular.cpp`, строка 213
-- [`integrate`](../surface/angular.cpp#L315) · `surface/angular.cpp`, строка 315
+- [`evaluate`](../surface/angular.cpp#L256) · `surface/angular.cpp`, строка 256
+- [`integrate`](../surface/angular.cpp#L358) · `surface/angular.cpp`, строка 358
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L24) · `vendor/iitm/mstm/so3_average.f90`, строка 24
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
 - [`resample`](../scripts/bem_cli.py#L1559) · `scripts/bem_cli.py`, строка 1559

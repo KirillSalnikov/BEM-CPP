@@ -146,16 +146,23 @@ void rotate_response(Algebra& alg,Layout d,int count,const float* rotation,const
     source_transpose<<<dim3((d.N+31)/32,(d.E+31)/32,8*d.V*count),dim3(32,8)>>>(d,count,src,tmp);
     checked(cudaGetLastError(),"azimuth transpose");
 #else
-    parallel(count*d.N*d.V,ANGLE_LAMBDA(int z) {
-        const int v=z%d.V, n=(z/d.V)%d.N,b=(z/d.V)/d.N;
+    // Keep eight adjacent degrees together. Layout pads N to eight.
+    parallel(count*(d.N/8)*d.V,ANGLE_LAMBDA(int z) {
+        const int v=z%d.V, n=(z/d.V*8)%d.N,b=(z/d.V)/(d.N/8);
+        const int first=6*(v+d.v0),last=2*d.M+1;
+        const int base=d.pair(v+d.v0,first-d.M);
         for(int c=0;c<8;++c) {
             const int ti=c/4,si=c/2%2,channel=(ti!=si?2:0)+c%2;
-            float* dst=tmp+(z*8+c)*d.E;
-            std::fill_n(dst,d.E,0.f);
-            for(int t=6*(v+d.v0)-d.M;t<=d.M;++t) {
-                int p=d.pair(v+d.v0,t);
-                int idx=((p*2*count+2*b+ti)*4+channel)*d.N+n;
-                dst[t+d.M]=src[idx]*float(!ti && (n&1) ? -1:1);
+            float* dst=tmp+(((b*d.N+n)*d.V+v)*8+c)*d.E;
+            const int stride=d.V*8*d.E;
+            for(int lane=0;lane<8;++lane) {
+                std::fill_n(dst+lane*stride,first,0.f);
+                std::fill_n(dst+lane*stride+last,d.E-last,0.f);
+            }
+            for(int t=first;t<last;++t) {
+                const int idx=(((base+t-first)*2*count+2*b+ti)*4+channel)*d.N+n;
+                for(int lane=0;lane<8;++lane)
+                    dst[lane*stride+t]=src[idx+lane]*float(!ti && (lane&1) ? -1:1);
             }
         }
     });
@@ -168,9 +175,13 @@ void rotate_response(Algebra& alg,Layout d,int count,const float* rotation,const
     parallel(count*8*d.V,ANGLE_LAMBDA(int a) {
         const int c=a%8,v=(a/8)%d.V,b=a/(8*d.V);
         const int ti=c/4,si=(c/2)%2;
-        for(int k=0;k<d.K;++k) {
+        for(int k=0;k<d.K;k+=8) {
             const int dst=(((2*k+si)*count*d.V+b*d.V+v)*4+ti*2+c%2)*d.N;
-            for(int n=0;n<d.N;++n) tmp[dst+n]=src[((b*d.N+n)*8*d.V+8*v+c)*d.K+k];
+            const int stride=8*count*d.V*d.N;
+            for(int n=0;n<d.N;++n) {
+                const float* row=src+((b*d.N+n)*8*d.V+8*v+c)*d.K+k;
+                for(int lane=0;lane<8;++lane) tmp[dst+lane*stride+n]=row[lane];
+            }
         }
     });
 #endif
@@ -187,6 +198,37 @@ ANGLE_HD inline double amplitude(const float* a,Layout d,int count,int angle,int
 // Equal Fourier indices v=t-m and u=k-tau survive the alpha and gamma
 // integrals. The reflection pairs v and -v have identical even entries.
 void reduce(Layout d,int count,const float* amp,const double* weight,double* tmp,double* out) {
+#ifndef PRISM_CUDA
+    // Vectorize over angles, never across the Fourier sum. Every lane
+    // visits the same u sequence as the scalar and CUDA implementations.
+    parallel(count*d.V*(d.K/8),ANGLE_LAMBDA(int block) {
+        const int j=(block*8)/d.K,first=(block*8)%d.K;
+        alignas(64) double acc[8][8]={};
+        const float zero[8]={};
+        const int stride=count*d.V*4*d.K;
+        auto pair=[&](int k,int ti) {
+            return amp+((2*k*count*d.V+j)*4+2*ti)*d.K+first;
+        };
+        for(int u=-1;u<=2*d.L+1;++u) {
+            const bool lo=u>=1,hi=u<2*d.L;
+            const float* a=lo?pair(u-1,0):zero;
+            const float* b=hi?pair(u+1,1):zero;
+            const float* c=lo?a+stride:zero;
+            const float* e=hi?b+stride:zero;
+            const int il=lo?d.K:0,ih=hi?d.K:0;
+            #pragma omp simd
+            for(int lane=0;lane<8;++lane) {
+                MuellerSum sum;
+                sum.add(a[lane],a[il+lane],b[lane],b[ih+lane],
+                        c[lane],c[il+lane],e[lane],e[ih+lane]);
+                for(int p=0;p<8;++p) acc[p][lane]+=sum.z[p];
+            }
+        }
+        const double w=weight[j/d.V]*(d.v0==0 && j%d.V==0?1.:2.);
+        for(int p=0;p<8;++p)
+            for(int lane=0;lane<8;++lane) tmp[(j*8+p)*d.K+first+lane]=w*acc[p][lane];
+    });
+#else
     parallel(count*d.V*d.K,ANGLE_LAMBDA(int off) {
         const int angle=off%d.K,j=off/d.K;
         MuellerSum sum;
@@ -203,6 +245,7 @@ void reduce(Layout d,int count,const float* amp,const double* weight,double* tmp
         const double w=weight[j/d.V]*(d.v0==0 && j%d.V==0?1.:2.);
         for(int p=0;p<8;++p) tmp[(j*8+p)*d.K+angle]=w*sum.z[p];
     });
+#endif
     parallel(8*d.K,ANGLE_LAMBDA(int off) {
         double s=0.;
         for(int j=0;j<count*d.V;++j) s+=tmp[j*8*d.K+off];
