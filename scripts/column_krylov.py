@@ -12,17 +12,17 @@ PANELS = ("warp", "gemm", "tensor", "compact", "compact-tensor")
 def arguments(p, positive):
     group = p.add_argument_group("Одна ориентация D6h с --krylov на CUDA")
     p.add_argument("--gmres-block", type=int,
-                   help="узлов на участок, 0 без блоков, для facets до 128, для D6h также -1 на целую грань")
+                   help="узлов на участок, 0 без блоков, до 1024, для D6h также -1 на целую грань")
     group.add_argument("--gmres-sectors", choices=("on", "off"),
                        help="блочный GMRES по симметриям или единый для двух поляризаций")
     group.add_argument("--gmres-pair", choices=PAIRS, help="присоединить противоположный или зеркальный участок")
-    group.add_argument("--gmres-quadrature", choices=("double", "mixed"),
+    p.add_argument("--gmres-quadrature", choices=("double", "mixed"),
                        help="формирование весов FP64 либо с короткими суммами FP32, хранение FP32")
     group.add_argument("--gmres-panels", choices=PANELS,
                        help="warp по точкам, gemm по панелям, tensor с TF32, compact с весами FP16 "
                             "для pFFT, compact-tensor также упаковывает вход GEMM в FP16. "
                             "Прямые проверки используют исходные веса FP32")
-    group.add_argument("--gmres-coarse", type=int, help="сколько узлов объединять во втором уровне, 0 отключает его")
+    p.add_argument("--gmres-coarse", type=int, help="сколько узлов объединять во втором уровне, 0 отключает его")
     p.add_argument("--gmres-recycle", type=int, help="число сохраняемых поправок GMRES, для facets до половины перезапуска")
     p.add_argument("--gmres-check-period", type=int, help="максимум циклов между прямыми проверками, от 1 до 32")
     group.add_argument("--gmres-check-kernel", choices=CHECK_KERNELS,
@@ -41,8 +41,7 @@ def arguments(p, positive):
 
 
 def options(a):
-    names = ("gmres_pair", "gmres_panels", "gmres_coarse",
-             "gmres_check_kernel", "gmres_refine", "gmres_sectors", "gmres_quadrature")
+    names = ("gmres_pair", "gmres_panels", "gmres_check_kernel", "gmres_refine", "gmres_sectors")
     if not (a.krylov and not a.generic):
         if any(getattr(a, k) is not None for k in names):
             raise ValueError("параметры итерационного решателя D6h требуют --krylov на призме")

@@ -674,7 +674,7 @@ def test_stream_and_krylov_cli(capsys):
     fail("plan", *opts, "--task", "fixed", "--gmres-check-period", 4)
     call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-block", 32)
     assert json.loads(capsys.readouterr().out)["gmres_block"] == 32
-    fail("plan", *opts, "--task", "fixed", "--krylov", "--gmres-block", 129)
+    fail("plan", *opts, "--task", "fixed", "--krylov", "--gmres-block", 1025)
     fft = (*opts, "--task", "fixed", "--krylov")
     for mode in ("--pfft", "--pfft-bricks"):
         call("plan", *fft, mode, "--pfft-batch", 2)
@@ -777,4 +777,4 @@ def test_bad_native_gmres_options(extra):
 def test_gmres_column_flags_do_not_change_other_backends():
     fail("plan", "--ka", 10, "--task", "fixed", "--device", "cuda", "--gmres-block", 64)
     fail("plan", "--ka", 10, "--task", "fixed", "--device", "cuda",
-         "--method", "facets", "--krylov", "--gmres-coarse", 3)
+         "--method", "facets", "--krylov", "--gmres-sectors", "on")

@@ -432,6 +432,15 @@ def test_krylov_plan_and_guards():
     assert local["gmres_blocks"] * 32 >= r["points"]
     assert local["gmres_block_setup_bytes"] > local["gmres_block_bytes"] > 0
     assert (local["gmres_vectors_gib"] - mem["gmres_vectors_gib"]) * facets.GIB == 2 * 64 * r["points"]
+    two = facets.solve(body, gmres_block=256, gmres_coarse=1, **opts).report["resources"]
+    n = r["points"]
+    assert two["gmres_block_size"] == 256 and two["gmres_coarse_sites"] == n
+    assert two["gmres_coarse_bytes"] == 8 * n + 8 * (4*n)**2 + 6 * 4*n * 8
+    assert two["gmres_coarse_setup_bytes"] > two["gmres_coarse_bytes"]
+    assert two["gmres_fixed_gib"] * facets.GIB >= two["gmres_coarse_bytes"] + two["gmres_block_setup_bytes"]
+    alone = facets.solve(body, gmres_coarse=16, **opts).report["resources"]
+    assert 0 < alone["gmres_coarse_sites"] < n
+    assert (alone["gmres_vectors_gib"] - mem["gmres_vectors_gib"]) * facets.GIB == 64 * n
     all_near = facets.solve(body, **{**opts, "reach": 100.0}).report
     assert all_near["resources"]["gmres_near_pairs"] == r["points"] ** 2
     for change in (
@@ -445,7 +454,11 @@ def test_krylov_plan_and_guards():
         dict(verify_gpu=True),
         dict(gmres_restart=1),
         dict(gmres_block=-1),
-        dict(gmres_block=129),
+        dict(gmres_block=1025),
+        dict(gmres_coarse=-1),
+        dict(gmres_coarse=257),
+        dict(gmres_coarse=True),
+        dict(gmres_quadrature="single"),
         dict(gmres_block=True),
         dict(gmres_recycle=13),
         dict(gmres_recycle=-1),

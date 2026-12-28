@@ -1,6 +1,7 @@
 // GPU assembly for planar triangles. The host chooses the
 // same near pairs and projections as the CPU implementation. All
-// kernel differences, integrations and transfers use FP64 on the device.
+// kernels, interpolation nodes and transfers use FP64. An opt-in GMRES
+// mode shortens only the 64-term horizontal dot products to FP32.
 #include "device.hpp"
 #include "near_index.hpp"
 #include "../surface/cuda.hpp"
@@ -131,7 +132,7 @@ struct Projection {
     float2* sparse;
 };
 
-template<bool flat>
+template<bool flat,bool mixed=false>
 __global__ void horizontal(Projection z,Medium mat) {
     constexpr int fields=flat?8:24;
     const int tid=threadIdx.x;
@@ -142,8 +143,9 @@ __global__ void horizontal(Projection z,Medium mat) {
     const Node* nodes=z.cardinal+axis.start;
     // The short base is usually resolved by 3--9 points. A block computes
     // all complex tensor coefficients for one strip, reusing each sample.
-    __shared__ double field[lanes][fields+1];
-    __shared__ double basis[lanes][capacity+1];
+    using Short=std::conditional_t<mixed,float,double>;
+    __shared__ Short field[lanes][fields+1];
+    __shared__ Short basis[lanes][capacity+1];
     double acc[fields*capacity/lanes]={};
     int j=strip.start;
     for(int start=0;start<strip.count;start+=lanes) {
@@ -181,9 +183,10 @@ __global__ void horizontal(Projection z,Medium mat) {
             const int index=k*lanes+tid;
             if(index<fields*nu) {
                 const int i=index/fields,h=index%fields;
-                double total=acc[k];
+                Short total=mixed?0.:acc[k];
                 for(int u=0;u<cnt;++u)total+=basis[u][i]*field[u][h];
-                acc[k]=total;
+                if constexpr(mixed)acc[k]+=double(total);
+                else acc[k]=total;
             }
         }
         __syncthreads();
@@ -320,7 +323,7 @@ struct Engine {
     template<class T,bool flat=false>
     void near(const Products& g,ComplexPair<T>* matrix,Medium mat,
               const std::vector<JobPair>& jobs,QuadratureStats& info,int first_site,int sites,
-              float2* sparse=nullptr) {
+              float2* sparse=nullptr,bool mixed=false) {
         constexpr int fields=flat?8:24;
         const int n=4*sites;
         if(flat && !sparse)throw std::logic_error("missing planar correction storage");
@@ -381,7 +384,8 @@ struct Engine {
                 work.reserve(size_t(count)*pitch);
                 const Projection proj{targets.ptr,axes.ptr,cardinal.ptr,gauss_nodes.ptr,strips.ptr,
                     pieces.ptr,vertical_basis.ptr,rows.ptr,weights.ptr,work.ptr,pitch,first_site,sparse};
-                horizontal<flat><<<count,lanes>>>(proj,mat);
+                if(mixed)horizontal<flat,true><<<count,lanes>>>(proj,mat);
+                else horizontal<flat><<<count,lanes>>>(proj,mat);
                 checked(cudaGetLastError(),"mapped horizontal quadrature");
                 mapped::vertical<T,flat><<<row.size(),128>>>(proj,matrix,n,mat.eps);
                 checked(cudaGetLastError(),"mapped vertical quadrature");

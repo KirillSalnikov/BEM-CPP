@@ -138,12 +138,13 @@ def surface_bricks(xyz, dims, step=1.18, width=12):
     return int(np.count_nonzero(directory)), int(np.prod(shape))
 
 
-def block_workspace(counts, n, steps, recycle, check_period, block):
+def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0):
     """Bytes for Arnoldi plus a bounded setup of the two planar systems."""
     vectors = steps + 3 + 2 * recycle + int(recycle > 0)
     blocks = block_bytes = setup = 0
-    if block:
+    if block or coarse:
         vectors += 1 + int(check_period > 1)
+    if block:
         blocks = sum((count + block - 1) // block for count in counts)
         if blocks * block * 8 > 2147483392:
             raise MemoryError("local block indexing limit exceeded")
@@ -159,7 +160,7 @@ def block_workspace(counts, n, steps, recycle, check_period, block):
 def memory(
     corners, layout, edge, reach, restart, parents, *,
     budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None, recycle=0,
-    block=0, check_period=1, pfft_batch=2, pfft_grouped=False,
+    block=0, coarse=0, check_period=1, pfft_batch=2, pfft_grouped=False,
     pfft_step=1.18, pfft_width=12, pfft_radius=14.,
 ):
     """Count near intervals via a ball query and exact point-triangle distances."""
@@ -318,12 +319,21 @@ def memory(
     # Evaluate alternatives without repeating the spatial search or the
     # FFT/MLFMA plan. Never evict a single near row for an automatic block.
     # Very small patches should not pay for padding out to a large inverse.
+    coarse_sites = coarse_bytes = coarse_setup = 0
+    if coarse:
+        coarse_sites = sum((count + coarse - 1) // coarse for count in counts)
+        if coarse_sites > 4096:
+            raise MemoryError("increase --gmres-coarse to reduce the coarse system (max 4096 groups)")
+        w = 4 * coarse_sites
+        matrix = 8 * w * w
+        coarse_bytes = coarse_sites * coarse * 8 + matrix + 6 * w * 8
+        coarse_setup = coarse_bytes + 2 * matrix + 4 * (w + 1)
     auto = block == "auto"
     for candidate in ((128, 64, 32, 0) if auto else (block,)):
         basis, blocks, block_bytes, setup = block_workspace(
-            counts, n, steps, recycle, check_period, candidate
+            counts, n, steps, recycle, check_period, candidate, coarse
         )
-        scratch = max(basis + block_bytes, setup, (256 << 20) + maps)
+        scratch = max(coarse_bytes + max(basis + block_bytes, setup), coarse_setup, (256 << 20) + maps)
         if auto and candidate and (
             blocks * candidate > 2 * n or fixed + scratch + packed > int(budget * 2**30)
         ):
@@ -353,6 +363,9 @@ def memory(
         gmres_block_size=candidate,
         gmres_block_bytes=block_bytes,
         gmres_block_setup_bytes=setup,
+        gmres_coarse_sites=coarse_sites,
+        gmres_coarse_bytes=coarse_bytes,
+        gmres_coarse_setup_bytes=coarse_setup,
         gpu_array_gib=(fixed + resident + stage) / 2**30,
     )
 

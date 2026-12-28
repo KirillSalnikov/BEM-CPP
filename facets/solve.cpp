@@ -89,10 +89,19 @@ struct Job {
                 std::string tag;
                 if(!(input>>tag>>gmres.recycle>>gmres.check_period>>gmres.block) || tag!="policy" ||
                    gmres.recycle<0 || gmres.recycle>gmres.restart/2 ||
-                   gmres.block<0 || gmres.block>128 ||
+                   gmres.block<0 || gmres.block>1024 ||
                    gmres.check_period<1 || gmres.check_period>32 ||
                    (gmres.recycle && gmres.check_period!=1))
                     throw std::invalid_argument("invalid GMRES restart policy");
+            }
+            input>>std::ws;
+            if(input.peek()=='l') {
+                std::string tag;
+                int mixed;
+                if(!(input>>tag>>gmres.coarse>>mixed) || tag!="levels" ||
+                   gmres.coarse<0 || gmres.coarse>256 || (mixed!=0 && mixed!=1))
+                    throw std::invalid_argument("invalid GMRES levels or quadrature");
+                gmres.mixed=mixed;
             }
 #ifdef PRISM_PFFT
             input>>std::ws;
@@ -114,7 +123,7 @@ struct Job {
                 input>>mode;
                 if(mode!="d6h-near" && mode!="d6h-lists")
                     throw std::invalid_argument("invalid pFFT orbit mode");
-                if(gmres.block)throw std::invalid_argument("local blocks require uncompressed near intervals");
+                if(gmres.block || gmres.coarse)throw std::invalid_argument("blocks require uncompressed near intervals");
                 gmres.near_orbits=true;
                 gmres.correction_orbits=mode=="d6h-lists";
             }
@@ -509,7 +518,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
                     return bytes;
                 };
             }
-            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,stats,q/2,pipe?&ray:nullptr);
+            iterative=krylov_solve(geom,b.raw(),job.gmres,device.ctx.blas,device.ctx.solver,stats,q/2,pipe?&ray:nullptr);
             assembly+=iterative.assembly;
             inputs+=iterative.assembly;
             device.peak=std::max(device.peak,iterative.peak);
@@ -723,6 +732,12 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_recycle_requested",job.gmres.recycle);
         field("gmres_check_period_requested",job.gmres.check_period);
         field("gmres_block_requested",job.gmres.block);
+        field("gmres_coarse_requested",job.gmres.coarse);
+        field("gmres_coarse_sites",iterative.coarse_sites);
+        field("gmres_coarse_bytes",iterative.coarse_bytes);
+        field("gmres_coarse_setup_bytes",iterative.coarse_setup_bytes);
+        field("gmres_coarse_setup_s",iterative.coarse_setup);
+        field("gmres_mixed_quadrature",job.gmres.mixed?"true":"false");
         field("gmres_blocks",iterative.blocks);field("gmres_block_bytes",iterative.block_bytes);
         field("gmres_block_setup_bytes",iterative.block_setup_bytes);
         field("gmres_block_setup_s",iterative.block_setup);

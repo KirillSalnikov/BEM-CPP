@@ -162,10 +162,10 @@ struct Operator {
                              +(orbit.target_row.size()+orbit.source_image.size())*sizeof(int);
         const int steps=opts.restart+opts.recycle;
         const int vectors=steps+3+2*opts.recycle+int(opts.recycle>0)
-                          +int(opts.block>0)*(1+int(opts.check_period>1));
+                          +int(opts.block>0 || opts.coarse>0)*(1+int(opts.check_period>1));
         const size_t arnoldi=(size_t(vectors)*8*np+steps)*sizeof(float2)+size_t(np)*8*sizeof(float4);
         if(opts.block) {
-            if(opts.block<1 || opts.block>128 || opts.near_orbits)
+            if(opts.block<1 || opts.block>1024 || opts.near_orbits)
                 throw std::invalid_argument("invalid local GMRES block size or compressed intervals");
             const size_t b=opts.block,width=2*b;
             for(const auto& s:g.triangles)stats.blocks+=(s.count+b-1)/b;
@@ -175,7 +175,20 @@ struct Operator {
             stats.block_setup_bytes=stats.block_bytes+
                 chunk*(matrix+(width+1)*sizeof(int)+2*sizeof(float2*));
         }
-        const size_t work=std::max(arnoldi+stats.block_bytes,stats.block_setup_bytes);
+        if(opts.coarse) {
+            if(opts.coarse<1 || opts.coarse>256 || shared)
+                throw std::invalid_argument("invalid coarse group size or compressed intervals");
+            const size_t span=opts.coarse;
+            for(const auto& s:g.triangles)stats.coarse_sites+=(s.count+span-1)/span;
+            if(stats.coarse_sites>4096)throw std::runtime_error("increase --gmres-coarse to reduce the coarse system");
+            const size_t width=4*stats.coarse_sites, matrix=width*width*sizeof(float2);
+            stats.coarse_bytes=stats.coarse_sites*span*8+matrix+6*width*sizeof(float2);
+            stats.coarse_setup_bytes=stats.coarse_bytes+2*matrix+(width+1)*sizeof(int);
+        }
+        // Invert the coarse matrix first. Its temporary LU and workspace
+        // are released before allocating the local block inverses.
+        const size_t work=std::max(stats.coarse_bytes+std::max(arnoldi+stats.block_bytes,
+                                     stats.block_setup_bytes),stats.coarse_setup_bytes);
         const size_t scratch=std::max(work,(size_t(256)<<20)+maps);
         size_t available,total;
         checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
@@ -267,8 +280,8 @@ struct Operator {
             const bool streamed=band.offset>=resident;
             float2* dst=saved.ptr+(streamed?4*resident:0);
             auto flush=[&](bool flat) {
-                if(flat)engine.near<float,true>(g,nullptr,mat,jobs[1],info,0,np,dst);
-                else engine.near<float>(g,nullptr,mat,jobs[0],info,0,np,dst);
+                if(flat)engine.near<float,true>(g,nullptr,mat,jobs[1],info,0,np,dst,opts.mixed);
+                else engine.near<float>(g,nullptr,mat,jobs[0],info,0,np,dst,opts.mixed);
                 jobs[flat].clear();
             };
             for(int i=band.first;i<band.end;++i) {
@@ -452,27 +465,30 @@ struct Operator {
 };
 
 #include "local_blocks.cuh"
+#include "coarse.cuh"
 #include "gmres.cuh"
 } // namespace mfree
 
-KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,void* blas,
+KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,void* blas,void* solver,
                          QuadratureStats& info,int rays,const KrylovRay* stream) {
     KrylovStats result;
     mfree::Operator op(g,opts,info,result);
     auto handle=static_cast<cublasHandle_t>(blas);
-    std::unique_ptr<mfree::LocalBlocks> pre;
-    if(opts.block)pre=std::make_unique<mfree::LocalBlocks>(op,g,opts.block,handle);
+    mfree::RightInverse pre;
+    if(opts.coarse)pre.coarse=std::make_unique<mfree::Coarse>(op,g,opts.coarse,handle,
+                                                               static_cast<cusolverDnHandle_t>(solver));
+    if(opts.block)pre.local=std::make_unique<mfree::LocalBlocks>(op,g,opts.block,handle);
     int total=0;
     double worst=0.;
     for(int i=0;i<rays;++i) {
         result.iterations=0;
         if(stream)stream->incident(i);
         C* data=stream?field:field+8ULL*g.points.size()*i;
-        if(pre)mfree::solve(op,handle,data,opts,pre.get());
+        if(pre.local || pre.coarse)mfree::solve(op,handle,data,opts,&pre);
         else mfree::solve(op,handle,data,opts);
         if(stream) {
             const size_t projection=stream->observe(i);
-            result.peak=std::max(result.peak,op.tables+result.block_bytes+
+            result.peak=std::max(result.peak,op.tables+result.block_bytes+result.coarse_bytes+
                                  sizeof(float4)*op.source.capacity+projection);
             if(result.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget in radiation");
         }

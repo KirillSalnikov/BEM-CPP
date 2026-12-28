@@ -557,6 +557,8 @@ def solve(
     mlfma=False,
     gmres_restart=96,
     gmres_block=0,
+    gmres_coarse=0,
+    gmres_quadrature="double",
     gmres_recycle=0,
     gmres_check_period=1,
     gmres_limit=1536,
@@ -661,10 +663,15 @@ def solve(
         not krylov or type(gmres_window_mib) is not int or not 1 <= gmres_window_mib <= 8192
     ):
         raise ValueError("--gmres-window-mib needs --krylov and an integer in 1..8192")
-    if (not (type(gmres_block) is int and 0 <= gmres_block <= 128
+    if (type(gmres_coarse) is not int or not 0 <= gmres_coarse <= 256
+            or (gmres_coarse and (not krylov or pfft_d6h is not None))):
+        raise ValueError("--gmres-coarse requires --krylov, 0..256 and uncompressed intervals")
+    if gmres_quadrature not in ("double", "mixed") or (gmres_quadrature != "double" and not krylov):
+        raise ValueError("--gmres-quadrature requires --krylov and double or mixed")
+    if (not (type(gmres_block) is int and 0 <= gmres_block <= 1024
              or type(gmres_block) is str and gmres_block == "auto")
             or (gmres_block and (not krylov or pfft_d6h is not None))):
-        raise ValueError("--gmres-block requires --krylov, 0..128 or auto and uncompressed intervals")
+        raise ValueError("--gmres-block requires --krylov, 0..1024 or auto and uncompressed intervals")
     if (type(gmres_recycle) is not int or type(gmres_check_period) is not int
             or not 1 <= gmres_check_period <= 32 or gmres_recycle < 0
             or (gmres_recycle and gmres_check_period != 1)
@@ -836,7 +843,7 @@ def solve(
                 parents,
                 budget=resources["gpu_array_budget_gib"],
                 recycle=gmres_recycle,
-                block=gmres_block,
+                block=gmres_block, coarse=gmres_coarse,
                 check_period=gmres_check_period,
                 window_mib=gmres_window_mib,
                 pfft=pfft,
@@ -929,6 +936,7 @@ def solve(
         report.update(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol,
             gmres_recycle=gmres_recycle, gmres_check_period=gmres_check_period, gmres_block=gmres_block,
+            gmres_coarse=gmres_coarse, gmres_quadrature=gmres_quadrature,
         )
         if pfft_d6h:
             report["pfft_d6h"] = pfft_d6h
@@ -1001,6 +1009,8 @@ def solve(
                 f"{gmres_restart} {gmres_limit} {gmres_rtol} {capacity}\n"
                 + (f"policy {gmres_recycle} {gmres_check_period} {gmres_block}\n"
                    if gmres_recycle or gmres_check_period != 1 or gmres_block else "")
+                + (f"levels {gmres_coarse} {int(gmres_quadrature == 'mixed')}\n"
+                   if gmres_coarse or gmres_quadrature == "mixed" else "")
                 + (f"fft {pfft_batch or 2} {(None, 'cufft', 'auto').index(pfft_backend)} "
                    f"{pfft_step} {pfft_width} {pfft_radius}\n"
                    if pfft_batch == 1 or pfft_backend or custom_fft else "")
@@ -1103,8 +1113,11 @@ def solve(
                 or report.get("gmres_recycle_requested", 0) != gmres_recycle
                 or report.get("gmres_check_period_requested", 1) != gmres_check_period
                 or report.get("gmres_block_requested", 0) != gmres_block
+                or report.get("gmres_coarse_requested", 0) != gmres_coarse
+                or report.get("gmres_mixed_quadrature", False) != (gmres_quadrature == "mixed")
                 or any(report.get(key, 0) != resources[key] for key in
-                       ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes"))
+                       ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes",
+                        "gmres_coarse_sites", "gmres_coarse_bytes", "gmres_coarse_setup_bytes"))
             ):
                 raise RuntimeError("rebuild facets_cuda to enable --krylov and streamed rays")
             if gmres_window_mib is not None and (

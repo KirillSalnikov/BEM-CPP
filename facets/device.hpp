@@ -26,6 +26,8 @@ struct KrylovOptions {
     int fft_batch=2,fft_width=12;
     double fft_step=1.18,fft_radius=14.;
     int restart=0,limit=0,recycle=0,check_period=1,block=0;
+    int coarse=0;
+    bool mixed=false;
     double tolerance=0.;
     size_t budget=0,window=0,fft_reserve=0;
     std::vector<int> parent;
@@ -51,6 +53,8 @@ struct KrylovStats {
     size_t host=0,window=0,windows=0,uploaded=0;
     size_t blocks=0,block_bytes=0,block_setup_bytes=0;
     double block_setup=0.;
+    size_t coarse_sites=0,coarse_bytes=0,coarse_setup_bytes=0;
+    double coarse_setup=0.;
     bool fast=false;
 };
 // The sampled path keeps one polarization pair in host memory. Once the
@@ -59,7 +63,7 @@ struct KrylovRay {
     std::function<void(int)> incident;
     std::function<size_t(int)> observe;
 };
-KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,QuadratureStats&,int rays,
+KrylovStats krylov_solve(const Products&,C*,const KrylovOptions&,void*,void*,QuadratureStats&,int rays,
                          const KrylovRay* stream=nullptr);
 
 inline bool supported_on_device(const Geometry& g) {
