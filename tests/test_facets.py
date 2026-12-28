@@ -348,9 +348,25 @@ def test_streamed_memory_and_guards():
         r = facets.solve(body, stream_bits=bits, **opts).report
         mem = r["resources"]
         n, w, q = r["unknowns"], r["stream_rows"], r["columns"]
+        count = mem["stream_blocks"]
         cells = sum(min(w, n - j) * (max(0, n - j - w) + q) for j in range(0, n, w))
         assert mem["stream_upper_gib"] * facets.GIB == cells * bits // 4
         assert r["stream_bits"] == bits and mem["gpu_array_gib"] <= 0.27
+        nr = [min(w, n - i * w) for i in range(count)]
+        cached = mem["stream_rhs_cache_rows"]
+        rows = list(range(count - 1, count - 1 - cached, -1))
+        assert 0 < cached < count
+        assert mem["stream_rhs_cache_bytes"] == sum(nr[i] * q * bits // 4 for i in rows)
+        assert mem["stream_rhs_upload_saved_bytes"] == sum(i * nr[i] * q * bits // 4 for i in rows)
+        off = facets.solve(body, stream_bits=bits, lu_vram_gib=0, **opts).report["resources"]
+        assert not off["stream_rhs_cache_bytes"] and not off["stream_rhs_cache_rows"]
+        assert off["gpu_array_gib"] == mem["gpu_array_gib"]
+        limit = nr[-1] * q * bits // 4
+        one = facets.solve(body, stream_bits=bits, lu_vram_gib=limit / facets.GIB, **opts)
+        assert one.report["resources"]["stream_rhs_cache_rows"] == 1
+    for gib in (-1, float("nan"), True, float("inf")):
+        with pytest.raises(ValueError, match="lu-vram-gib"):
+            facets.solve(body, lu_vram_gib=gib, **opts)
     for bits in (0, -1, 22.0, 16, 24, 64, True):
         with pytest.raises(ValueError, match="stream-bits"):
             facets.solve(body, stream_bits=bits, **opts)
@@ -408,6 +424,14 @@ def test_krylov_plan_and_guards():
     assert r["columns"] == 2 and mem["temporary_t_gib"] == 0.0
     assert 0 < mem["gmres_near_pairs"] < r["points"] ** 2
     assert mem["gpu_array_gib"] >= mem["gmres_vectors_gib"] + mem["gmres_near_gib"]
+    bank = facets.solve(body, gmres_recycle=4, **opts).report["resources"]
+    assert (bank["gmres_vectors_gib"] - mem["gmres_vectors_gib"]) * facets.GIB == (
+        13 * 8 * r["points"] + 4
+    ) * 8
+    local = facets.solve(body, gmres_block=32, gmres_check_period=2, **opts).report["resources"]
+    assert local["gmres_blocks"] * 32 >= r["points"]
+    assert local["gmres_block_setup_bytes"] > local["gmres_block_bytes"] > 0
+    assert (local["gmres_vectors_gib"] - mem["gmres_vectors_gib"]) * facets.GIB == 2 * 64 * r["points"]
     all_near = facets.solve(body, **{**opts, "reach": 100.0}).report
     assert all_near["resources"]["gmres_near_pairs"] == r["points"] ** 2
     for change in (
@@ -420,6 +444,15 @@ def test_krylov_plan_and_guards():
         dict(incident=[[0, 0, 0], [34, 0, 0]]),
         dict(verify_gpu=True),
         dict(gmres_restart=1),
+        dict(gmres_block=-1),
+        dict(gmres_block=129),
+        dict(gmres_block=True),
+        dict(gmres_recycle=13),
+        dict(gmres_recycle=-1),
+        dict(gmres_recycle=1, gmres_check_period=2),
+        dict(gmres_recycle=True),
+        dict(gmres_check_period=33),
+        dict(gmres_check_period=0),
         dict(gmres_limit=0),
         dict(gmres_rtol=1.0e-2),
     ):
@@ -554,6 +587,15 @@ def test_pfft_planning_preserves_native_interactions():
     assert bricks["pfft_grid"][0] % 8 == 0
     assert 0 < bricks["pfft_bricks"] <= bricks["pfft_total_bricks"]
     assert bricks["gmres_near_pairs"] == direct["gmres_near_pairs"]
+    for mode in (True, "bricks"):
+        custom = facets.solve(shape, krylov=True, pfft=mode, pfft_step=1.36,
+                              pfft_width=14, pfft_radius=18.5, **options).report
+        assert custom["resources"]["gmres_near_pairs"] == direct["gmres_near_pairs"]
+        assert custom["pfft_step"] == 1.36
+    for invalid in [dict(pfft_width=8.5), dict(pfft_width=25), dict(pfft_width=3), dict(pfft_step=0),
+                    dict(pfft_radius=7.), dict(pfft_radius=81.), dict(pfft_step=3.14)]:
+        with pytest.raises(ValueError, match="pFFT grid"):
+            facets.solve(shape, krylov=True, pfft=True, **options, **invalid)
 
 
 @pytest.mark.parametrize("pfft", [True, "bricks"])

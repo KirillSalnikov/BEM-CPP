@@ -407,7 +407,7 @@ def _device_arrays(resources, points, L, bits, check, gpu_weights, width, budget
     return None, full
 
 
-def _stream_arrays(resources, points, L, check, budget, storage=32):
+def _stream_arrays(resources, points, L, check, budget, storage=32, lu_vram_gib=None):
     """Choose row count for a left-looking factorization with host upper blocks."""
     n = 4 * points
     q = 2 * L * (L + 2)
@@ -449,12 +449,30 @@ def _stream_arrays(resources, points, L, check, budget, storage=32):
         last = n - w * (chunks - 1)
         cells = (n * n - (chunks - 1) * w * w - last * last) // 2 + n * q
         upper = storage * cells // 4
+        # Reuse the front allocation envelope after the last row expires.
+        # Keep only complete solutions in reverse order of reuse count.
+        released = 8 * (w * (n + q) + 2 * w * w - (w + q) ** 2)
+        remain = max(0, released)
+        if lu_vram_gib is not None:
+            remain = min(remain, int(lu_vram_gib * GIB))
+        cache = avoided = rows = 0
+        for i in range(chunks - 1, 0, -1):
+            length = min(w, n - i * w) * q * storage // 4
+            if length > remain:
+                break
+            remain -= length
+            cache += length
+            avoided += i * length
+            rows += 1
         waves = (72 + 48 * (L + 1)) * (w // 4) + 16 * (q + pairs)
         extra = 8 * n * q if check < 0 else 64 * n
         resources.update(
             stream_rows=w,
             stream_blocks=chunks,
             stream_upper_gib=upper / GIB,
+            stream_rhs_cache_bytes=cache,
+            stream_rhs_cache_rows=rows,
+            stream_rhs_upload_saved_bytes=avoided,
             gpu_array_gib=need(w),
             gpu_array_budget_gib=cap,
         )
@@ -526,12 +544,21 @@ def solve(
     tensor_lu=False,
     stream_lu=False,
     stream_bits=None,
+    lu_vram_gib=None,
     max_patch_edge=None,
     krylov=False,
     pfft=False,
     pfft_d6h=None,
+    pfft_batch=None,
+    pfft_backend=None,
+    pfft_step=None,
+    pfft_width=None,
+    pfft_radius=None,
     mlfma=False,
     gmres_restart=96,
+    gmres_block=0,
+    gmres_recycle=0,
+    gmres_check_period=1,
     gmres_limit=1536,
     gmres_rtol=3.0e-6,
     gmres_window_mib=None,
@@ -553,6 +580,19 @@ def solve(
             raise ValueError("MLFMA requires 0.8 <= index <= 2 and 0 <= loss <= 0.025")
     if session is not None and getattr(session, "mlfma", False) != mlfma:
         raise ValueError("MLFMA mode must agree with the session")
+    if pfft_batch is not None and (not pfft or type(pfft_batch) is not int or pfft_batch not in (1, 2)):
+        raise ValueError("--pfft-batch needs --pfft or --pfft-bricks and a value of 1 or 2")
+    if pfft_backend is not None and (pfft is not True or pfft_backend not in ("auto", "cufft")):
+        raise ValueError("--pfft-backend needs --pfft and auto or cufft")
+    custom_fft = any(k is not None for k in (pfft_step, pfft_width, pfft_radius))
+    pfft_step = 1.18 if pfft_step is None else pfft_step
+    pfft_width = 12 if pfft_width is None else pfft_width
+    pfft_radius = 14.0 if pfft_radius is None else pfft_radius
+    if custom_fft and (
+        not pfft or type(pfft_width) is not int or pfft_width % 2 or not 4 <= pfft_width <= 24
+        or not 8 <= pfft_radius <= 80 or not 0 < pfft_step * max(1., index) < np.pi
+    ):
+        raise ValueError("pFFT grid requires --pfft, even width 4..24, radius 8..80, step < pi/max(1,n)")
     if pfft_d6h is not None and (not pfft or pfft_d6h not in ("mesh", "near", "lists")):
         raise ValueError("--pfft-d6h requires pFFT and mesh, near or lists")
     if pfft and not krylov:
@@ -621,6 +661,15 @@ def solve(
         not krylov or type(gmres_window_mib) is not int or not 1 <= gmres_window_mib <= 8192
     ):
         raise ValueError("--gmres-window-mib needs --krylov and an integer in 1..8192")
+    if (not (type(gmres_block) is int and 0 <= gmres_block <= 128
+             or type(gmres_block) is str and gmres_block == "auto")
+            or (gmres_block and (not krylov or pfft_d6h is not None))):
+        raise ValueError("--gmres-block requires --krylov, 0..128 or auto and uncompressed intervals")
+    if (type(gmres_recycle) is not int or type(gmres_check_period) is not int
+            or not 1 <= gmres_check_period <= 32 or gmres_recycle < 0
+            or (gmres_recycle and gmres_check_period != 1)
+            or (not krylov and (gmres_recycle or gmres_check_period != 1))):
+        raise ValueError("--krylov needs a check period of 1..32 and period 1 for recycling")
     if krylov:
         if (
             (rqmc is None and (task != "fixed" or q != 2))
@@ -634,11 +683,12 @@ def solve(
             or not (2 <= gmres_restart <= 1024 and 1 <= gmres_limit <= 100000)
             or not 1e-8 <= gmres_rtol <= 2e-5
             or not isinstance(gmres_restart, int)
+            or gmres_recycle > gmres_restart // 2
             or not isinstance(gmres_limit, int)
         ):
             raise ValueError(
                 "--krylov needs one fixed wave or --rqmc on CUDA FP32 with --density, "
-                "--check >=16 or all, restart 2..1024, limit 1..100000 and rtol 1e-8..2e-5"
+                "--check >=16 or all, restart 2..1024, recycle <= restart/2, limit 1..100000 and rtol 1e-8..2e-5"
             )
         gpu_weights = True
     if max_patch_edge is not None and density is None:
@@ -682,6 +732,9 @@ def solve(
         not stream_lu or stream_bits not in (22, 32) or type(stream_bits) is not int
     ):
         raise ValueError("--stream-bits requires --stream-lu and 22 or 32")
+    if lu_vram_gib is not None and (not stream_lu or type(lu_vram_gib) not in (int, float)
+                                    or not 0 <= lu_vram_gib < 2**30):
+        raise ValueError("--lu-vram-gib requires --stream-lu and a finite nonnegative cache limit")
     if stream_lu:
         if (
             not gpu_ok
@@ -782,13 +835,21 @@ def solve(
                 gmres_restart,
                 parents,
                 budget=resources["gpu_array_budget_gib"],
+                recycle=gmres_recycle,
+                block=gmres_block,
+                check_period=gmres_check_period,
                 window_mib=gmres_window_mib,
                 pfft=pfft,
                 pfft_d6h=pfft_d6h,
+                pfft_batch=pfft_batch or 2,
+                pfft_grouped=pfft_backend is not None,
+                pfft_step=pfft_step, pfft_width=pfft_width, pfft_radius=pfft_radius,
                 ml_index=index if mlfma else None,
                 ml_compact=mlfma == "compact",
             )
         )
+        resources["gmres_block_auto"] = gmres_block == "auto"
+        gmres_block = resources["gmres_block_size"]
         resources["dense_equivalent_gib"] = resources.pop("matrix_gib")
         resources["approx_ram_gib"] = host_memory(resources, faces, q, check) + resources.get(
             "pfft_host_gib", 0
@@ -798,7 +859,9 @@ def solve(
         if resources["gpu_array_gib"] > resources["gpu_array_budget_gib"] and not plan:
             raise MemoryError(f"GMRES needs about {resources['gpu_array_gib']:.2f} GiB GPU arrays")
     elif stream_lu:
-        stream_rows = _stream_arrays(resources, npnt, L, check, gpu_arrays_gib, stream_bits or 32)
+        stream_rows = _stream_arrays(
+            resources, npnt, L, check, gpu_arrays_gib, stream_bits or 32, lu_vram_gib
+        )
     elif device == "cuda":
         gpu_tile, resources["gpu_array_gib"] = _device_arrays(
             resources, npnt, L, bits, check, gpu_weights, gpu_tile, gpu_arrays_gib, tensor_lu
@@ -859,14 +922,19 @@ def solve(
     if krylov or stream_lu or max_patch_edge is not None:
         if stream_lu:
             report["stream_bits"] = stream_bits or 32
+            report["lu_vram_gib"] = lu_vram_gib
         report["surface_patches"] = faces
         report["max_patch_edge"] = max_patch_edge
     if krylov:
         report.update(
-            krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol
+            krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol,
+            gmres_recycle=gmres_recycle, gmres_check_period=gmres_check_period, gmres_block=gmres_block,
         )
         if pfft_d6h:
             report["pfft_d6h"] = pfft_d6h
+        if pfft:
+            report.update(pfft_batch=pfft_batch or 2, pfft_backend=pfft_backend or "classic",
+                          pfft_step=pfft_step, pfft_width=pfft_width, pfft_radius=pfft_radius)
         if mlfma:
             report["mlfma_mode"] = "compact" if mlfma == "compact" else "standard"
         if gmres_window_mib is not None:
@@ -931,6 +999,11 @@ def solve(
             capacity = int(resources["gpu_array_budget_gib"] * GIB)
             (work / "krylov").write_text(
                 f"{gmres_restart} {gmres_limit} {gmres_rtol} {capacity}\n"
+                + (f"policy {gmres_recycle} {gmres_check_period} {gmres_block}\n"
+                   if gmres_recycle or gmres_check_period != 1 or gmres_block else "")
+                + (f"fft {pfft_batch or 2} {(None, 'cufft', 'auto').index(pfft_backend)} "
+                   f"{pfft_step} {pfft_width} {pfft_radius}\n"
+                   if pfft_batch == 1 or pfft_backend or custom_fft else "")
                 + (f"d6h-{pfft_d6h} " if pfft_d6h in ("near", "lists") else "")
                 + " ".join(map(str, parents))
                 + "\n",
@@ -945,7 +1018,10 @@ def solve(
                 reserve = f" {round(resources['pfft_gpu_gib'] * GIB)}" if pfft else ""
                 (work / "gmres_window").write_text(f"{gmres_window_mib}{reserve}\n", encoding="ascii")
         if stream_rows:
-            (work / "stream_lu").write_text(f"{stream_rows} {stream_bits or 32}\n", encoding="ascii")
+            (work / "stream_lu").write_text(
+                f"{stream_rows} {stream_bits or 32} {resources['stream_rhs_cache_bytes']}\n",
+                encoding="ascii",
+            )
         if tensor_lu:
             (work / "tensor_lu").touch()
         if gpu_tile:
@@ -1002,7 +1078,15 @@ def solve(
                     f"bytes {report.get('mlfma_bytes')}/{round(resources['mlfma_gpu_gib'] * GIB)}, "
                     f"applications {report.get('mlfma_applications')})"
                 )
-            if pfft and not report.get("pfft_applications"):
+            if pfft and (
+                not report.get("pfft_applications")
+                or report.get("pfft_batch_used", 2) != (pfft_batch or 2)
+                or report.get("pfft_width_used", 12) != pfft_width
+                or not math.isclose(report.get("pfft_step_used", 1.18), pfft_step)
+                or not math.isclose(report.get("pfft_radius_used", 14.), pfft_radius)
+                or bool(report.get("pfft_grouped")) != (pfft_backend is not None)
+                or (pfft_backend != "auto" and report.get("pfft_fused_axes", 0))
+            ):
                 raise RuntimeError("rebuild facets_pfft for hybrid GMRES")
             if pfft_d6h in ("near", "lists") and (
                 report.get("pfft_near_group") != 24
@@ -1016,6 +1100,11 @@ def solve(
                 "gmres_planar_pairs" not in report
                 or report.get("gmres_ray_stream") != resources["gmres_ray_stream"]
                 or report.get("gmres_rhs_columns") != resources["gmres_rhs_columns"]
+                or report.get("gmres_recycle_requested", 0) != gmres_recycle
+                or report.get("gmres_check_period_requested", 1) != gmres_check_period
+                or report.get("gmres_block_requested", 0) != gmres_block
+                or any(report.get(key, 0) != resources[key] for key in
+                       ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes"))
             ):
                 raise RuntimeError("rebuild facets_cuda to enable --krylov and streamed rays")
             if gmres_window_mib is not None and (
@@ -1030,6 +1119,10 @@ def solve(
             if stream_lu and (
                 report.get("stream_blocks") != resources["stream_blocks"]
                 or report.get("stream_upper_bytes") != round(resources["stream_upper_gib"] * GIB)
+                or report.get("stream_rhs_cache_request_bytes") != resources["stream_rhs_cache_bytes"]
+                or not 0 <= report.get("stream_rhs_cache_bytes", -1) <= resources["stream_rhs_cache_bytes"]
+                or not 0 <= report.get("stream_rhs_cache_rows", -1) <= resources["stream_rhs_cache_rows"]
+                or not 0 <= report.get("stream_rhs_upload_saved_bytes", -1) <= resources["stream_rhs_upload_saved_bytes"]
             ):
                 raise RuntimeError("rebuild facets_cuda to enable --stream-lu")
             if tensor_lu and not (report.get("tensor_lu") or report.get("lu_fallback")):

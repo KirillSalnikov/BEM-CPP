@@ -226,6 +226,9 @@ def describe(a, report):
         if a.krylov:
             profile = "krylov"
             flags.append("--krylov")
+        for key in ("gmres_restart", "gmres_recycle", "gmres_check_period", "gmres_block", "lu_vram_gib", "stream_bits"):
+            if getattr(a, key, None) is not None:
+                flags += ["--" + key.replace("_", "-"), str(getattr(a, key))]
         for key in ("stream_lu", "tensor_lu"):
             if getattr(a, key):
                 flags.append("--" + key.replace("_", "-"))
@@ -234,6 +237,9 @@ def describe(a, report):
         if a.pfft:
             profile = "pfft-bricks" if a.pfft == "bricks" else "pfft"
             flags += ["--" + profile, "--pfft-d6h", a.pfft_d6h or "off"]
+            for key in ("pfft_batch", "pfft_backend", "pfft_radius", "pfft_width", "pfft_step"):
+                if getattr(a, key, None) is not None:
+                    flags += ["--" + key.replace("_", "-"), str(getattr(a, key))]
     elif a.native_gmres:
         profile = "d6h-pfft" if a.pfft else "d6h-gmres"
         flags += ["--method", "d6h", "--krylov"]

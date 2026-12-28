@@ -414,7 +414,7 @@ def common(p, ensemble=False):
                     "(--lu-scratch). С --economy сюда входят веса")
     js.add_argument(
         "--lu-vram-gib", type=float,
-        help="для --block-lu или --economy, лимит дополнительного кэша GPU в ГиБ, "
+        help="для --block-lu, --economy или --stream-lu, лимит кэша GPU в ГиБ, "
              "автоматически по свободной памяти, 0 отключает",
     )
     js.add_argument(
@@ -640,7 +640,9 @@ def validate(a):
         raise ValueError("--axial-reciprocity требует одно осевое падение D6h и задачу fixed")
     if a.spectral_azimuth:
         a.block_lu = a.pinned_transfer = True
-    prism.lu_options(a.block_lu, a.bits, a.lu_vram_gib, a.lu_gemm)
+    if a.stream_lu and a.lu_gemm is not None:
+        raise ValueError("--lu-gemm требует блочного решателя D6h")
+    prism.lu_options(a.block_lu or a.stream_lu, a.bits, a.lu_vram_gib, a.lu_gemm)
     if a.fast_panel or a.spectral_azimuth:
         a.panel_fft = True
     if a.panel_fft and (a.task != "numeric-average" or a.device != "cuda" or a.fp64 or a.generic):
@@ -740,6 +742,9 @@ def validate(a):
         )
     if a.pfft and not a.krylov:
         raise ValueError("--pfft требует --krylov")
+    if not a.pfft and any(v is not None for v in (
+            a.pfft_backend, a.pfft_batch, a.pfft_step, a.pfft_width, a.pfft_radius)):
+        raise ValueError("параметры --pfft-* требуют --pfft или --pfft-bricks")
     if a.krylov and not a.native_gmres and (
         not a.generic or (a.task != "fixed" and not a.rqmc) or a.device != "cuda" or a.fp64
     ):
@@ -747,7 +752,8 @@ def validate(a):
             "--krylov требует --method facets, CUDA FP32 и fixed или numeric-average с --rqmc"
         )
     if not a.krylov and any(
-        v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol, a.gmres_window_mib)
+        v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol, a.gmres_window_mib,
+                                a.gmres_recycle, a.gmres_check_period, a.gmres_block)
     ):
         raise ValueError("параметры --gmres-* применяются только с --krylov")
     if a.stream_bits is not None and not a.stream_lu:
@@ -969,6 +975,7 @@ def general_inputs(a):
         gpu_arrays_gib=a.gpu_arrays_gib,
         **({"tensor_lu": True} if a.tensor_lu else {}),
         **({"stream_lu": True} if a.stream_lu else {}),
+        **({"lu_vram_gib": a.lu_vram_gib} if a.stream_lu and a.lu_vram_gib is not None else {}),
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
         **({"mlfma": a.mlfma} if a.mlfma else {}),
         **({"pfft": a.pfft} if a.pfft else {}),
@@ -977,7 +984,9 @@ def general_inputs(a):
         **({"max_patch_edge": a.max_patch_edge} if a.max_patch_edge is not None else {}),
         **{
             v: getattr(a, v)
-            for v in ("gmres_restart", "gmres_limit", "gmres_rtol", "gmres_window_mib")
+            for v in ("gmres_restart", "gmres_limit", "gmres_rtol", "gmres_window_mib",
+                      "gmres_recycle", "gmres_check_period", "gmres_block", "pfft_batch", "pfft_backend",
+                      "pfft_step", "pfft_width", "pfft_radius")
             if getattr(a, v) is not None
         },
         theta=direct_angles(a, m.report["radius_k"]),
@@ -994,6 +1003,9 @@ def build_general(a):
 
 def general(a):
     m, kw = general_inputs(a)
+    if (a.krylov and a.auto_tune and a.gmres_block is None and not a.pfft_d6h
+            and m.report["ka"] >= 20):
+        kw["gmres_block"] = "auto"
     keep = a.task == "tmatrix" or a.save_t
     if not a.plan:
         build_general(a)
@@ -1011,6 +1023,8 @@ def general(a):
     )
     if a.plan:
         result.report["keep_t"] = keep
+    if kw.get("gmres_block") == "auto":
+        a.gmres_block = result.report["gmres_block"]
     return result
 
 

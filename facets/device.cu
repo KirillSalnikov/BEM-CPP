@@ -2,6 +2,7 @@
 // same near pairs and projections as the CPU implementation. All
 // kernel differences, integrations and transfers use FP64 on the device.
 #include "device.hpp"
+#include "near_index.hpp"
 #include "../surface/cuda.hpp"
 #include <memory>
 #ifdef PRISM_MLFMA

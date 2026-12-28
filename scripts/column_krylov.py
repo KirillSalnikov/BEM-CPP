@@ -11,8 +11,8 @@ PANELS = ("warp", "gemm", "tensor", "compact", "compact-tensor")
 
 def arguments(p, positive):
     group = p.add_argument_group("Одна ориентация D6h с --krylov на CUDA")
-    group.add_argument("--gmres-block", type=int,
-                       help="узлов на участок, 0 без блоков, -1 разложить целые грани")
+    p.add_argument("--gmres-block", type=int,
+                   help="узлов на участок, 0 без блоков, для facets до 128, для D6h также -1 на целую грань")
     group.add_argument("--gmres-sectors", choices=("on", "off"),
                        help="блочный GMRES по симметриям или единый для двух поляризаций")
     group.add_argument("--gmres-pair", choices=PAIRS, help="присоединить противоположный или зеркальный участок")
@@ -23,27 +23,26 @@ def arguments(p, positive):
                             "для pFFT, compact-tensor также упаковывает вход GEMM в FP16. "
                             "Прямые проверки используют исходные веса FP32")
     group.add_argument("--gmres-coarse", type=int, help="сколько узлов объединять во втором уровне, 0 отключает его")
-    group.add_argument("--gmres-recycle", type=int, help="число сохраняемых блоков медленных мод, 0 отключает перенос")
-    group.add_argument("--gmres-check-period", type=int, help="максимум циклов между прямыми проверками")
+    p.add_argument("--gmres-recycle", type=int, help="число сохраняемых поправок GMRES, для facets до половины перезапуска")
+    p.add_argument("--gmres-check-period", type=int, help="максимум циклов между прямыми проверками, от 1 до 32")
     group.add_argument("--gmres-check-kernel", choices=CHECK_KERNELS,
                        help="промежуточная проверка в секторном pFFT. orbit переиспользует ядро для 24 "
                             "положений, warp суммирует по всем точкам. Последняя проверка всегда warp")
     group.add_argument("--gmres-refine", action="store_true", default=None,
                        help="после сходимости пересчитать все строки в FP64 на CPU и решить поправку на GPU. "
                             "Для проверки точности, заметно увеличивает время")
-    group.add_argument("--pfft-backend", choices=("auto", "cufft"),
+    p.add_argument("--pfft-backend", choices=("auto", "cufft"),
                        help="БПФ на подходящих осях совмещать с переносом и умножением или оставить cuFFT")
-    group.add_argument("--pfft-batch", type=int, choices=(1, 2),
+    p.add_argument("--pfft-batch", type=int, choices=(1, 2),
                        help="поляризаций на решётке БПФ одновременно. При 1 решётка используется дважды")
-    group.add_argument("--pfft-radius", type=positive, help="радиус сглаживания ядра в единицах 1/k")
-    group.add_argument("--pfft-width", type=int, help="чётная ширина интерполяции pFFT от 4 до 24")
-    group.add_argument("--pfft-step", type=positive, help="шаг вспомогательной решётки в единицах 1/k, требует --pfft")
+    p.add_argument("--pfft-radius", type=positive, help="радиус сглаживания ядра в единицах 1/k")
+    p.add_argument("--pfft-width", type=int, help="чётная ширина интерполяции pFFT от 4 до 24")
+    p.add_argument("--pfft-step", type=positive, help="шаг вспомогательной решётки в единицах 1/k, требует --pfft")
 
 
 def options(a):
-    names = ("gmres_block", "gmres_pair", "gmres_panels", "gmres_coarse",
-             "gmres_recycle", "gmres_check_period", "gmres_check_kernel", "gmres_refine", "gmres_sectors", "pfft_step",
-             "pfft_width", "pfft_radius", "pfft_backend", "pfft_batch", "gmres_quadrature")
+    names = ("gmres_pair", "gmres_panels", "gmres_coarse",
+             "gmres_check_kernel", "gmres_refine", "gmres_sectors", "gmres_quadrature")
     if not (a.krylov and not a.generic):
         if any(getattr(a, k) is not None for k in names):
             raise ValueError("параметры итерационного решателя D6h требуют --krylov на призме")

@@ -8,6 +8,11 @@ struct Grid {
     const int *start,*ids;
     const float3 *dr;
     F k;
+    // Each incident polarization occupies a contiguous half, with both
+    // transverse components of a box adjacent within that half.
+    __device__ int row(int b,int k)const {
+        return 2*((k/2)*boxes+b)+(k&1);
+    }
 };
 __device__ F shift(float4 s,float3 r,F k){
     float a=s.x*r.x+s.y*r.y+s.z*r.z;
@@ -67,8 +72,8 @@ __global__ void emit(Layout g,Grid a,F* out){
         F *f=field[h];
         F u=a.k*frame.theta(f+3)-frame.phi(f);
         F v=a.k*frame.phi(f+3)+frame.theta(f);
-        out[(4*b+2*h)*a.d+q]=(a.k*u).times_i()*(-1.f);
-        out[(4*b+2*h+1)*a.d+q]=(a.k*v).times_i()*(-1.f);
+        out[a.row(b,2*h)*a.d+q]=(a.k*u).times_i()*(-1.f);
+        out[a.row(b,2*h+1)*a.d+q]=(a.k*v).times_i()*(-1.f);
     }
 }
 __global__ void receive(Layout g,Grid a,const F* in,const int *owner,F* out,float sign){
@@ -86,7 +91,7 @@ __global__ void receive(Layout g,Grid a,const F* in,const int *owner,F* out,floa
 #pragma unroll
         for(int h=0;h<2;h++){
             Frame2 frame(s);
-            F u=in[(4*b+2*h)*a.d+q]*w,v=in[(4*b+2*h+1)*a.d+q]*w;
+            F u=in[a.row(b,2*h)*a.d+q]*w,v=in[a.row(b,2*h+1)*a.d+q]*w;
             auto& e=field.j[h];
             auto& m=field.k[h];
             e[0]=e[0]+u*(frame.z*frame.x)-v*frame.y;
@@ -141,10 +146,10 @@ __global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const 
         int v=(e.flip&4)?a.n-1-y:y;
         F coeff=table[(e.shift*a.n+v)*w+u];
 #pragma unroll
-        for(int k=0;k<4;k++)z[k]=z[k]+coeff*up[(4*e.src+k)*a.d+j];
+        for(int k=0;k<4;k++)z[k]=z[k]+coeff*up[a.row(e.src,k)*a.d+j];
     }
 #pragma unroll
-    for(int k=0;k<4;k++)down[(4*b+k)*a.d+j]=z[k];
+    for(int k=0;k<4;k++)down[a.row(b,k)*a.d+j]=z[k];
 }
 
 struct Map {const int* idx;const Tap* taps;};
@@ -169,37 +174,37 @@ __global__ void ascend(Grid a,int low,Map map,const F* x,F* y){
     int j=blockIdx.x*blockDim.x+threadIdx.x,b=blockIdx.y;
     if(j>=a.d)return;
     int u=j/(2*a.n),v=j%(2*a.n);
-    F z[4]={};
+    F z[2]={};
     for(int i=a.start[b];i<a.start[b+1];i++){
         int c=a.ids[i];
         F coef=shift(a.dir[j],a.dr[c],a.k*(-1.f));
-        F acc[4]={};
+        F acc[2]={};
         for(int t=map.idx[u];t<map.idx[u+1];t++){
             auto w=map.taps[t];
             int pos=polar_index(w.id,v,a.n);
 #pragma unroll
-            for(int k=0;k<4;k++)acc[k]=acc[k]+x[(4*c+k)*low*2*a.n+pos]*w.w;
+            for(int k=0;k<2;k++)acc[k]=acc[k]+x[(2*c+k)*low*2*a.n+pos]*w.w;
         }
 #pragma unroll
-        for(int k=0;k<4;k++)z[k]=z[k]+acc[k]*coef;
+        for(int k=0;k<2;k++)z[k]=z[k]+acc[k]*coef;
     }
 #pragma unroll
-    for(int k=0;k<4;k++)y[(4*b+k)*a.d+j]=z[k];
+    for(int k=0;k<2;k++)y[(2*b+k)*a.d+j]=z[k];
 }
 __global__ void descend(Grid a,int low,Map map,const int* owner,const F* x,F* y){
     int j=blockIdx.x*blockDim.x+threadIdx.x,c=blockIdx.y;
     if(j>=low*2*a.n)return;
     int u=j/(2*a.n),v=j%(2*a.n),b=owner[c];
-    F z[4]={};
+    F z[2]={};
     for(int t=map.idx[u];t<map.idx[u+1];t++){
         auto w=map.taps[t];
         int pos=polar_index(w.id,v,a.n);
         F coef=shift(a.dir[pos],a.dr[c],a.k)*w.w;
 #pragma unroll
-        for(int k=0;k<4;k++)z[k]=z[k]+x[(4*b+k)*a.d+pos]*coef;
+        for(int k=0;k<2;k++)z[k]=z[k]+x[(2*b+k)*a.d+pos]*coef;
     }
 #pragma unroll
-    for(int k=0;k<4;k++)y[(4*c+k)*low*2*a.n+j]=z[k];
+    for(int k=0;k<2;k++)y[(2*c+k)*low*2*a.n+j]=z[k];
 }
 struct Memory {
     size_t bytes=0,limit;
@@ -252,6 +257,7 @@ struct Level {
     DeviceBuffer<F> table;
     Stencil phi,theta,phiT,thetaT;
     size_t off=0;
+    size_t words()const{return size_t(4)*a.boxes*a.d;}
     dim3 grid()const{return dim3((a.d+127)/128,a.boxes);}
     Level(Memory& mem,const Products& g,const Tree& tree,int h,Z k,int low){
         auto& l=tree.levels[h];
@@ -314,7 +320,11 @@ struct Level {
 };
 struct Solver {
     std::vector<std::unique_ptr<Level>> layers[2];
-    DeviceBuffer<F> up,down,temp;
+    // Translated fields accumulate from the start. Only the current
+    // outgoing expansion is live at the other end. During upward
+    // interpolation, scratch can borrow the not-yet-translated suffix.
+    // During descent, both the outgoing field and completed parents are dead.
+    DeviceBuffer<F> arena;
     DeviceBuffer<int> local,offset;
     size_t bytes=0,direct=0;
     Solver(const Products& g,const Tree& tree,size_t budget) {
@@ -331,31 +341,46 @@ struct Solver {
                 auto l=std::make_unique<Level>(mem,g,tree,i,m?g.material.m:Z(1),low);
                 l->off=total;
                 auto a=l->a;
-                total+=size_t(4)*a.boxes*a.d;
-                if(i)intermediate=std::max(intermediate,size_t(8)*low*a.n*layers[m].back()->a.boxes);
+                const auto words=l->words();
+                if(i) {
+                    const auto& child=*layers[m].back();
+                    const size_t temp=size_t(4)*low*a.n*child.a.boxes;
+                    intermediate=std::max(intermediate,temp);
+                    workspace=std::max(workspace,total+temp+std::max(words,child.words()));
+                }
+                total+=words;
+                workspace=std::max(workspace,total+words);
                 low=a.n;
                 layers[m].push_back(std::move(l));
             }
-            workspace=std::max(workspace,total);
         }
         if(intermediate>2147483647ULL)throw std::runtime_error("MLFMA interpolation limit");
-        mem.add(sizeof(F)*(2*workspace+intermediate));
-        up.reserve(workspace);down.reserve(workspace);temp.reserve(intermediate);
+        mem.add(sizeof(F)*workspace);
+        arena.reserve(workspace);
         bytes=mem.bytes;
     }
     void apply(Layout g,F* b){
+        F* down=arena.ptr;
+        const auto outgoing=[&](const Level& l){return down+arena.capacity-l.words();};
         for(int m=0;m<2;m++){
             auto &ls=layers[m];
             for(int h=0;h<int(ls.size());h++){
                 auto& l=*ls[h];
                 auto a=l.a;
-                if(!h)emit<<<l.grid(),128>>>(g,a,up.ptr);
+                if(!h)emit<<<l.grid(),128>>>(g,a,outgoing(l));
                 else {
                     auto& c=*ls[h-1];
-                    int rows=c.a.boxes*4*c.a.n;
-                    longitude<false><<<(rows*2*a.n+127)/128,128>>>(rows,2*c.a.n,2*a.n,
-                        l.phi.view(),up.ptr+c.off,temp.ptr);
-                    ascend<<<l.grid(),128>>>(a,c.a.n,l.theta.view(),temp.ptr,up.ptr+l.off);
+                    int rows=c.a.boxes*2*c.a.n;
+                    F* temp=down+l.off;
+                    // Both outgoing arrays end at the same address. When the
+                    // parent is shorter, move the rightmost half first so
+                    // the unread left half of the child is never overwritten.
+                    for(int t=0;t<2;t++) {
+                        const int p=c.words()>l.words()?1-t:t;
+                        longitude<false><<<(rows*2*a.n+127)/128,128>>>(rows,2*c.a.n,2*a.n,
+                            l.phi.view(),outgoing(c)+p*c.words()/2,temp);
+                        ascend<<<l.grid(),128>>>(a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/2);
+                    }
                 }
                 // At n=1024, 2*n*n directions need 65536 warps, one more
                 // than the CUDA limit along y. Split this case across z.
@@ -363,18 +388,21 @@ struct Solver {
                 const int boxes=std::min(32,a.boxes);
                 const dim3 blocks((a.boxes+boxes-1)/boxes,(tiles+planes-1)/planes,planes);
                 translate<<<blocks,dim3(32,boxes)>>>(a,l.links.ptr,l.pairs.ptr,l.table.ptr,
-                                                   up.ptr+l.off,down.ptr+l.off);
+                                                   outgoing(l),down+l.off);
             }
             for(int h=int(ls.size())-1;h>0;h--){
                 auto& l=*ls[h];auto& c=*ls[h-1];
                 auto a=l.a;
-                int rows=c.a.boxes*4*c.a.n;
-                descend<<<dim3((c.a.n*2*a.n+127)/128,c.a.boxes),128>>>(a,c.a.n,l.thetaT.view(),
-                    l.owner.ptr,down.ptr+l.off,temp.ptr);
-                longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
-                    l.phiT.view(),temp.ptr,down.ptr+c.off);
+                int rows=c.a.boxes*2*c.a.n;
+                F* temp=down+l.off+l.words();
+                for(int p=0;p<2;p++) {
+                    descend<<<dim3((c.a.n*2*a.n+127)/128,c.a.boxes),128>>>(a,c.a.n,l.thetaT.view(),
+                        l.owner.ptr,down+l.off+p*l.words()/2,temp);
+                    longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
+                        l.phiT.view(),temp,down+c.off+p*c.words()/2);
+                }
             }
-            receive<<<(g.nodes+3)/4,dim3(32,4)>>>(g,ls[0]->a,down.ptr,ls[0]->owner.ptr,b,m?-1.f:1.f);
+            receive<<<(g.nodes+3)/4,dim3(32,4)>>>(g,ls[0]->a,down,ls[0]->owner.ptr,b,m?-1.f:1.f);
         }
         checked(cudaGetLastError(),"MLFMA plane waves");
     }

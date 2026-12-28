@@ -54,9 +54,9 @@ __global__ void load(const Word* src,float* dst,int groups) {
 }
 } // namespace packed
 
-void pack_rows(const C* src,unsigned char* dst,int cells,int* error) {
+void pack_rows(const C* src,unsigned char* dst,int cells,int* error,void* stream) {
     if(cells<=0 || cells%4 || cells>(8<<20))throw std::invalid_argument("invalid row pack size");
-    packed::store<<<(cells/4+127)/128,128>>>(reinterpret_cast<const float*>(src),
+    packed::store<<<(cells/4+127)/128,128,0,static_cast<cudaStream_t>(stream)>>>(reinterpret_cast<const float*>(src),
         reinterpret_cast<packed::Word*>(dst),cells/4,error);
     checked(cudaGetLastError(),"pack upper rows");
 }

@@ -438,9 +438,13 @@ def test_streamed_matches_resident_lu(tmp_path, fast, check, bits, monkeypatch, 
     assert r["stream_upload_bytes"] > 0 and r["stream_download_bytes"] > 0
     assert r["stream_pin_limit_bytes"] == pin_gib * facets.GIB
     assert r["stream_pinned_bytes"] == (r["stream_upper_bytes"] if pin_gib else 0)
+    assert r["stream_rhs_cache_rows"] == mem["stream_rhs_cache_rows"] > 0
+    assert r["stream_rhs_upload_saved_bytes"] == mem["stream_rhs_upload_saved_bytes"]
+    assert r["stream_rhs_download_saved_bytes"] == mem["stream_rhs_cache_bytes"]
     assert 0 <= r["stream_registered_bytes"] <= r["stream_pinned_bytes"]
     assert 0 <= r["stream_prefetch_bytes"] < r["stream_upload_bytes"]
     assert bool(r["stream_prefetch_bytes"]) == bool(prefetch)
+    assert r["stream_drain_bytes"] == (r["stream_upper_bytes"] if prefetch else 0)
     np.testing.assert_allclose(r["stream_transfer_wait_s"], r["stream_send_s"] + r["stream_get_s"])
     assert r["stream_upper_bytes"] == mem["stream_upper_gib"] * facets.GIB
     assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB
@@ -454,8 +458,35 @@ def test_streamed_matches_resident_lu(tmp_path, fast, check, bits, monkeypatch, 
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("bits", [22, 32])
+def test_cached_back_substitution(tmp_path, bits, monkeypatch):
+    from scripts import facets, mesh
+
+    body = mesh.load_mesh("greek", 3.9)
+    monkeypatch.setenv("BEM_STREAM_PIN_GIB", "1")
+    monkeypatch.setenv("BEM_STREAM_PREFETCH", "0")
+    opts = dict(index=1.465, loss=0.009653489, order=8, check=32, density=0.63, reach=2.3,
+                quad=5, stream_lu=True, stream_bits=bits, tensor_lu=True, gpu_arrays_gib=0.58,
+                scratch=tmp_path)
+    with facets.Session(device="cuda", threads=2) as session:
+        a = session.solve(body, lu_vram_gib=0, **opts)
+    monkeypatch.setenv("BEM_STREAM_PREFETCH", "1")
+    with facets.Session(device="cuda", threads=2) as session:
+        b = session.solve(body, **opts)
+    x, y = a.report, b.report
+    assert x["stream_rhs_cache_rows"] == 0 < y["stream_rhs_cache_rows"]
+    assert x["stream_drain_bytes"] == 0 < y["stream_drain_bytes"] == y["stream_upper_bytes"]
+    assert x["stream_download_bytes"] - y["stream_download_bytes"] == y["stream_rhs_download_saved_bytes"]
+    assert x["stream_upload_bytes"] - y["stream_upload_bytes"] == y["stream_rhs_upload_saved_bytes"]
+    assert x["residual_max"] == y["residual_max"]
+    np.testing.assert_array_equal(a.matrix, b.matrix)
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("loss,check", [(0.0, -1), (0.009653489, 32)])
-def test_matrix_free_two_polarizations(tmp_path, loss, check):
+@pytest.mark.parametrize("bank,period,block", [(0, 1, 0), (2, 1, 0), (0, 3, 0),
+                                              (0, 1, 13), (2, 1, 32), (0, 3, 64)])
+def test_matrix_free_two_polarizations(tmp_path, loss, check, bank, period, block):
     """Near correction and distant field, nonuniform angles and a true restart."""
     from scripts import facets, mesh
 
@@ -476,11 +507,18 @@ def test_matrix_free_two_polarizations(tmp_path, loss, check):
     )
     with facets.Session(device="cuda", threads=2) as session:
         full = session.solve(body, **opts)
-        part = session.solve(body, krylov=True, gmres_restart=7, gmres_rtol=2.0e-6, **opts)
+        part = session.solve(body, krylov=True, gmres_restart=7, gmres_rtol=2.0e-6,
+                             gmres_recycle=bank, gmres_check_period=period, gmres_block=block, **opts)
     r = part.report
     mem = r["resources"]
     assert r["gmres_cycles"] >= 2 and r["gmres_iterations"] > 7
-    assert r["gmres_applications"] == r["gmres_cycles"] + r["gmres_iterations"]
+    assert r["gmres_applications"] == r["gmres_cycles"] + r["gmres_iterations"] - r["gmres_estimated"]
+    assert r["gmres_recycle_requested"] == bank and r["gmres_check_period_requested"] == period
+    assert r["gmres_block_requested"] == block
+    assert r["gmres_block_bytes"] == mem["gmres_block_bytes"]
+    assert (r["gmres_block_setup_s"] > 0) == bool(block)
+    assert r["gmres_reused"] <= bank * (r["gmres_cycles"] - 1)
+    assert not r["gmres_estimated"] or period > 1
     assert 0 < r["gmres_near_pairs"] == mem["gmres_near_pairs"] < r["points"] ** 2
     assert r["gmres_storage_bytes"] == mem["gmres_near_gib"] * facets.GIB
     assert r["gpu_array_bytes"] <= mem["gpu_array_gib"] * facets.GIB
@@ -583,7 +621,8 @@ def test_krylov_partial_sums(tmp_path):
 
 
 @pytest.mark.parametrize("rolls", [1, 8])
-def test_randomized_matrix_free(tmp_path, rolls):
+@pytest.mark.parametrize("block,period", [(0,1), ("auto",3), (64,1)])
+def test_randomized_matrix_free(tmp_path, rolls, block, period):
     """The same 8 directions with an independent dense CPU matrix and shared GPU corrections."""
     from scripts import facets, mesh
 
@@ -604,11 +643,14 @@ def test_randomized_matrix_free(tmp_path, rolls):
     exact = facets.solve(shape, device="cpu", threads=2, bits=64, **opts)
     with facets.Session(device="cuda", threads=2) as session:
         full = session.solve(shape, gpu_weights=True, **opts)
-        part = session.solve(shape, krylov=True, gmres_restart=7, gmres_rtol=2.0e-6, **opts)
+        part = session.solve(shape, krylov=True, gmres_restart=7, gmres_rtol=2.0e-6,
+                             gmres_block=block, gmres_check_period=period, **opts)
     r = part.report
     assert r["gmres_cycles"] >= 8 and r["rqmc_batches"] == 4 and not r["keep_t"]
     assert r["gmres_residual"] <= 2.0e-6 and r["residual_max"] <= 5.0e-5
-    assert r["gmres_applications"] == r["gmres_cycles"] + r["gmres_iterations"]
+    assert r["gmres_applications"] == r["gmres_cycles"] + r["gmres_iterations"] - r["gmres_estimated"]
+    assert r["gmres_cycles"] - r["gmres_estimated"] >= 8
+    assert r["gmres_block_requested"] == r["resources"]["gmres_block_size"]
     assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
     for other in (full, part):
         for key in ("replica_means_um2_per_sr", "standard_error_um2_per_sr", "halfwidth95_um2_per_sr"):
@@ -618,7 +660,8 @@ def test_randomized_matrix_free(tmp_path, rolls):
 
 
 @pytest.mark.parametrize("extra,sampled", [(1.0, False), (1.7, True), (24.0, False)])
-def test_gmres_host_bands(tmp_path, extra, sampled):
+@pytest.mark.parametrize("block", [0, 16])
+def test_gmres_host_bands(tmp_path, extra, sampled, block):
     """Streaming whole corrected targets must preserve the discrete surface operator."""
     from scripts import facets, mesh
 
@@ -634,6 +677,7 @@ def test_gmres_host_bands(tmp_path, extra, sampled):
         max_patch_edge=4.0,
         krylov=True,
         gmres_restart=24,
+        gmres_block=block,
         theta=[0.0, 25.0, 71.0, 177.0, 180.0],
         scratch=tmp_path,
     )
@@ -875,8 +919,10 @@ def test_panel_weighted_gauss_legendre(tmp_path, euler, spectral, fast, fold):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("pfft", [True, "bricks"])
-def test_pfft_with_host_window(tmp_path, pfft):
+@pytest.mark.parametrize("pfft,batch,backend", [(True, 2, None), ("bricks", 2, None),
+                                               ("bricks", 1, None), (True, 1, "auto"),
+                                               (True, 2, "auto"), (True, 1, "cufft")])
+def test_pfft_with_host_window(tmp_path, pfft, batch, backend):
     """Reserve the FFT workspace before picking the GPU prefix of corrected targets."""
     from scripts import facets, mesh
 
@@ -888,11 +934,19 @@ def test_pfft_with_host_window(tmp_path, pfft):
                 check=32, max_patch_edge=4., krylov=True, gmres_restart=24,
                 theta=[0., 25., 71., 177., 180.], scratch=tmp_path, threads=2)
     ref = facets.solve(body, **opts)
+    opts.update(pfft_batch=batch, pfft_backend=backend, gmres_block=16 if backend else 0)
+    if batch == 1:
+        opts.update(pfft_step=1.36, pfft_width=14, pfft_radius=18.5)
     meta = facets.solve(body, pfft=pfft, plan=True, **opts).report["resources"]
     budget = meta["gmres_fixed_gib"] + 1.7 / 1024
     result = facets.solve(body, pfft=pfft, gmres_window_mib=1, gpu_arrays_gib=budget, **opts)
     r = result.report
     assert r["pfft_applications"] and r["gmres_windows"] > 1
+    assert r["pfft_batch_used"] == batch
+    assert r["pfft_width_used"] == opts.get("pfft_width", 12)
+    assert r["pfft_radius_used"] == opts.get("pfft_radius", 14)
+    assert r["pfft_grouped"] == (backend is not None)
+    assert 0 <= r["pfft_fused_axes"] <= (2 if backend == "auto" else 0)
     assert 0 < r["gmres_host_bytes"] < r["gmres_storage_bytes"]
     assert r["gmres_upload_bytes"] == r["gmres_applications"] * r["gmres_host_bytes"]
     assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB <= budget * facets.GIB

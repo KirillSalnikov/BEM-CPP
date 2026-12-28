@@ -51,9 +51,9 @@ $(BUILD)/prism_cuda: surface/main.cpp $(wildcard surface/*.hpp) $(CUDA_OBJS) | $
 $(BUILD)/packing.o: surface/packing.cu $(wildcard surface/*.hpp) | $(BUILD)
 	$(NVCC) -O3 -std=c++17 $(NVCC_ARCH) -DPRISM_CUDA -c $< -o $@
 
-$(BUILD)/check_tiles: tests/check_tiles.cpp $(wildcard surface/*.hpp) | $(BUILD)
+$(BUILD)/check_tiles: tests/check_tiles.cpp facets/near_index.hpp $(wildcard surface/*.hpp) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< -o $@
-$(BUILD)/check_exact: tests/check_tiles.cpp $(wildcard surface/*.hpp) | $(BUILD)
+$(BUILD)/check_exact: tests/check_tiles.cpp facets/near_index.hpp $(wildcard surface/*.hpp) | $(BUILD)
 	$(CXX) $(CXXFLAGS) -ffp-contract=off -DPRISM_CHECK_EXACT -std=c++17 -fopenmp -Wall -Wextra $< -o $@
 .PHONY: check check-gpu check-exact check-column-gpu
 check-exact: $(BUILD)/check_exact

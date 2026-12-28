@@ -14,6 +14,7 @@ struct Job {
     std::string dir;
     double m,loss,wavelength,reach;
     int faces,degree,order,quadrature,threads,bits,check,tile=0,stream=0,stream_bits=32;
+    size_t rhs_cache=0;
     bool tensor_lu=false,lu_fallback=false;
     double retry_s=0.;
     bool krylov=false;
@@ -61,6 +62,9 @@ struct Job {
                !std::filesystem::exists(dir+"/gpu_weights") ||
                std::filesystem::exists(dir+"/verify_gpu"))
                 throw std::invalid_argument("invalid streamed LU configuration");
+            input>>std::ws;
+            if(!input.eof() && !(input>>rhs_cache))
+                throw std::invalid_argument("invalid solution cache size");
 #else
             throw std::invalid_argument("streamed LU requires CUDA");
 #endif
@@ -80,13 +84,37 @@ struct Job {
 #endif
             // The tag precedes the integer patch hierarchy. Older binaries
             // reject the tag rather than silently ignoring a compressed plan.
+            input>>std::ws;
+            if(input.peek()=='p') {
+                std::string tag;
+                if(!(input>>tag>>gmres.recycle>>gmres.check_period>>gmres.block) || tag!="policy" ||
+                   gmres.recycle<0 || gmres.recycle>gmres.restart/2 ||
+                   gmres.block<0 || gmres.block>128 ||
+                   gmres.check_period<1 || gmres.check_period>32 ||
+                   (gmres.recycle && gmres.check_period!=1))
+                    throw std::invalid_argument("invalid GMRES restart policy");
+            }
 #ifdef PRISM_PFFT
             input>>std::ws;
+            if(input.peek()=='f') {
+                std::string tag;
+                int backend;
+                if(!(input>>tag>>gmres.fft_batch>>backend>>gmres.fft_step>>gmres.fft_width>>gmres.fft_radius)
+                   || tag!="fft" || (gmres.fft_batch!=1 && gmres.fft_batch!=2) || backend<0 || backend>2
+                   || !(gmres.fft_step>0. && gmres.fft_step*std::max(1.,m)<pi)
+                   || !(gmres.fft_radius>=8. && gmres.fft_radius<=80.)
+                   || gmres.fft_width<4 || gmres.fft_width>24 || gmres.fft_width%2)
+                    throw std::invalid_argument("invalid pFFT execution mode");
+                gmres.fft_grouped=backend>0;
+                gmres.fft_fast=backend==2;
+                input>>std::ws;
+            }
             if(input.peek()=='d') {
                 std::string mode;
                 input>>mode;
                 if(mode!="d6h-near" && mode!="d6h-lists")
                     throw std::invalid_argument("invalid pFFT orbit mode");
+                if(gmres.block)throw std::invalid_argument("local blocks require uncompressed near intervals");
                 gmres.near_orbits=true;
                 gmres.correction_orbits=mode=="d6h-lists";
             }
@@ -648,6 +676,12 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("stream_pin_limit_bytes",streamed.pin_limit);
         field("stream_registered_bytes",streamed.registered);
         field("stream_prefetch_bytes",streamed.prefetched);
+        field("stream_drain_bytes",streamed.drained);
+        field("stream_rhs_cache_request_bytes",job.rhs_cache);
+        field("stream_rhs_cache_bytes",streamed.cached);
+        field("stream_rhs_cache_rows",streamed.cached_rows);
+        field("stream_rhs_upload_saved_bytes",streamed.saved_upload);
+        field("stream_rhs_download_saved_bytes",streamed.saved_download);
         field("stream_pin_alloc_s",streamed.alloc);field("stream_pin_free_s",streamed.release);
         field("stream_upload_bytes",streamed.uploaded);field("stream_download_bytes",streamed.downloaded);
     }
@@ -669,6 +703,12 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #endif
 #ifdef PRISM_PFFT
         field("pfft_applications",iterative.fft_applications);
+        field("pfft_batch_used",job.gmres.fft_batch);
+        field("pfft_step_used",job.gmres.fft_step);
+        field("pfft_width_used",job.gmres.fft_width);
+        field("pfft_radius_used",job.gmres.fft_radius);
+        field("pfft_grouped",job.gmres.fft_grouped?"true":"false");
+        field("pfft_fused_axes",iterative.fft_fused);
         if(job.gmres.near_orbits) {
             field("pfft_near_group",24);
             field("pfft_correction_group",job.gmres.correction_orbits?24:1);
@@ -680,6 +720,13 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_ray_stream",pipe?"true":"false");
         field("gmres_rhs_columns",b.nc);
         field("gmres_iterations",iterative.iterations);field("gmres_cycles",iterative.cycles);
+        field("gmres_recycle_requested",job.gmres.recycle);
+        field("gmres_check_period_requested",job.gmres.check_period);
+        field("gmres_block_requested",job.gmres.block);
+        field("gmres_blocks",iterative.blocks);field("gmres_block_bytes",iterative.block_bytes);
+        field("gmres_block_setup_bytes",iterative.block_setup_bytes);
+        field("gmres_block_setup_s",iterative.block_setup);
+        field("gmres_reused",iterative.reused);field("gmres_estimated",iterative.estimated);
         field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
         field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);
         field("gmres_near_pairs",iterative.near);field("gmres_planar_pairs",iterative.planar);

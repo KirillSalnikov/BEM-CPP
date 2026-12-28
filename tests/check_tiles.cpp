@@ -8,6 +8,7 @@
 #include "../surface/residual.hpp"
 #include "../surface/column_check.hpp"
 #include "../surface/source_panels.hpp"
+#include "../facets/near_index.hpp"
 #include <iostream>
 #include <limits>
 
@@ -586,7 +587,37 @@ void check_column_orbits(double mu) {
     }
 }
 
+void check_near_index() {
+    struct Triangle { V a,b,c; };
+    for(int count:{1,8,9,65,521}) {
+        std::vector<Triangle> triangles;
+        std::vector<V> targets;
+        for(int i=0;i<count;++i) {
+            const V a{double((7*i)%87),double(i%7),double((i*i)%17)};
+            triangles.push_back({a,a+ex*(1.+i%19),a+ey*(1.e-6+i%11)});
+            targets.push_back(a);
+            targets.push_back(a-ez*1.25);
+        }
+        for(double reach:{0.,1.25,8.,200.}) {
+            const facets::NearIndex index(triangles,reach);
+            for(V point:targets) {
+                std::vector<int> expected,got;
+                for(int j=0;j<count;++j) {
+                    const auto& s=triangles[j];
+                    const auto a=(s.a+s.b+s.c)*(1./3.);
+                    auto norm=[](V d){return std::sqrt(d.norm2());};
+                    const double r=reach+std::max({norm(s.a-a),norm(s.b-a),norm(s.c-a)})+1.e-10;
+                    if((point-a).norm2()<=r*r)expected.push_back(j);
+                }
+                index.query(point,[&](int j){got.push_back(j);});
+                if(got!=expected)throw std::runtime_error("near index changed candidates or their order");
+            }
+        }
+    }
+}
+
 int main() {
+    check_near_index();
     check_column_orbits(0.);
     check_column_orbits(.8);
     omp_set_num_threads(2);

@@ -61,10 +61,10 @@ inline void decompose(GPU& g,int n) {
     if(status[0])throw TensorRetry("out of range LU panel");
 }
 
-inline void substitute(GPU& g,int n,int k,bool reuse_observer) {
-    if(k<1 || g.b.capacity<size_t(n)*k || !g.info.ptr)
+inline void substitute(GPU& g,int n,int k,bool reuse_observer,C* rhs=nullptr) {
+    if(k<1 || (!rhs && g.b.capacity<size_t(n)*k) || !g.info.ptr)
         throw std::invalid_argument("invalid tensor solve dimensions");
-    auto a=g.raw(g.a),b=g.raw(g.b);
+    auto a=g.raw(g.a),b=rhs?reinterpret_cast<cuComplex*>(rhs):g.raw(g.b);
     // A wave panel releases LU scratch before loading the mode tables.
     // Reuse the yet-to-be-generated observer instead of growing the peak.
     auto scratch=reuse_observer?g.raw(g.obs):g.workspace.ptr;
@@ -104,12 +104,14 @@ template<class T> struct FacetSolver : CudaSolver<T> {
         } else CudaSolver<T>::decompose(n);
         factor_s+=seconds()-start;
     }
-    void substitute(int n,int k,bool reuse_observer=false) {
+    void substitute(int n,int k,bool reuse_observer=false,T* rhs=nullptr) {
         const double start=seconds();
         if constexpr(CudaSolver<T>::single) {
-            if(fast)tensor::substitute(*this,n,k,reuse_observer);
+            if(fast)tensor::substitute(*this,n,k,reuse_observer,rhs);
+            else if(rhs)CudaSolver<T>::substitute(n,k,rhs);
             else CudaSolver<T>::substitute(n,k);
-        } else CudaSolver<T>::substitute(n,k);
+        } else if(rhs)CudaSolver<T>::substitute(n,k,rhs);
+        else CudaSolver<T>::substitute(n,k);
         triangular_s+=seconds()-start;
     }
 };

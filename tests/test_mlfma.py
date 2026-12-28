@@ -34,6 +34,44 @@ def test_local_cardinality():
     assert len(plan["mlfma_tree"]) == 3
 
 
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("extent", [15., 90., 200., 390.])
+def test_shared_plane_wave_storage(compact, extent):
+    xyz = np.random.default_rng(42).uniform(-extent, extent, (240, 3))
+    plan = Tree(xyz).plan(1.465, compact=compact)
+    levels = plan["mlfma_tree"]
+    cap = plan["mlfma_workspace_bytes"] // 8
+    slabs = tmp = 0
+    for medium in (0, 1):
+        sizes = [8 * s["boxes"] * s["polar"][medium] ** 2 for s in levels]
+        slabs = max(slabs, sum(sizes))
+        for i, size in enumerate(sizes):
+            low, high = sum(sizes[:i]), sum(sizes[:i+1])
+            assert high <= cap - size  # translation
+            if i:
+                prev = levels[i-1]
+                work = 4 * prev["boxes"] * prev["polar"][medium] * levels[i]["polar"][medium]
+                tmp = max(tmp, 2 * work)
+                assert low + work <= cap - sizes[i-1]  # longitude
+                assert low + work <= cap - size  # ascent
+                assert high + work <= cap  # descent
+                # Check lifetimes in the shared suffix with explicit
+                # half-open intervals for the two incident polarizations.
+                def halves(span):
+                    return [(cap - span, cap - span // 2), (cap - span // 2, cap)]
+
+                child = halves(sizes[i-1])
+                parent = halves(size)
+                order = (1, 0) if sizes[i-1] > size else (0, 1)
+                for pol in order:
+                    child[pol] = None  # staged in longitude scratch
+                    a, b = parent[pol]
+                    assert low + work <= a < b <= cap
+                    assert all(v is None or b <= v[0] or a >= v[1] for v in child)
+    assert 8 * (2 * slabs + tmp - cap) == plan["mlfma_workspace_saved_bytes"]
+    assert (plan["mlfma_workspace_saved_bytes"] > 0) == (len(levels) > 1)
+
+
 def test_mlfma_plan():
     body = mesh.load_mesh("prism", 29)
     kw = dict(plan=True, device="cuda", density=0.36, task="fixed", max_patch_edge=28)

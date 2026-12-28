@@ -47,7 +47,7 @@ class Tree:
         local = np.array([counts[list(js)].sum() for js in levels[0][2]])
         direct = int(counts @ local)
         tables = 4 * (int(local.sum()) + len(counts) + 1)
-        workspace = intermediate = 0
+        workspace = intermediate = extent = 0
         data = []
         for h, (cells, owner, near) in enumerate(levels):
             if h + 1 < len(levels):
@@ -70,7 +70,7 @@ class Tree:
                     shifts.update(map(tuple, np.abs(cells[far] - cells[i])))
             data.append(dict(boxes=len(cells), links=pairs, shifts=len(shifts), polar=[]))
         for k in (1, index):
-            size = 0
+            size = child = 0
             for h, ((cells, owner, _), row) in enumerate(zip(levels, data)):
                 x = math.sqrt(3) * (16 << h) * k
                 n = math.ceil(x + margin * x ** (1 / 3) + 2) + extra
@@ -78,18 +78,27 @@ class Tree:
                     raise MemoryError("MLFMA angular grid limit")
                 row["polar"].append(n)
                 d = 2 * n * n
-                size += 4 * len(cells) * d
+                words = 4 * len(cells) * d
                 tables += 8 * (len(cells) + 1) + 20 * len(owner) + 12 * row["links"]
                 tables += 16 * d + 8 * d * row["shifts"]
                 if h:
                     low = data[h - 1]["polar"][-1]
-                    intermediate = max(intermediate, 8 * len(owner) * low * n)
+                    temp = 4 * len(owner) * low * n
+                    # Original code kept both polarizations in scratch and
+                    # two whole trees. Retain that baseline for diagnostics.
+                    intermediate = max(intermediate, 2 * temp)
+                    # Stage one polarization before emitting its parent.
+                    # The same bound covers the downward interpolation.
+                    workspace = max(workspace, size + temp + max(child, words))
                     # Longitude taps and their transpose are padded by row.
                     # The widest transposed row covers ceil(taps*n/low) samples.
                     width = (taps * n + low - 1) // low
                     tables += 4 * (3 * (low + n) + 2) + 8 * (4 * taps * n + 2 * low * width)
-            workspace = max(workspace, size)
-        size = tables + 8 * (2 * workspace + intermediate)
+                size += words
+                child = words
+                workspace = max(workspace, size + words)
+            extent = max(extent, size)
+        size = tables + 8 * workspace
         return dict(
             mlfma_tree=data,
             mlfma_compact=bool(compact),
@@ -97,5 +106,7 @@ class Tree:
             mlfma_min_distance_squared=guard,
             mlfma_local_pairs=direct,
             mlfma_gpu_gib=size / 2**30,
+            mlfma_workspace_bytes=8 * workspace,
+            mlfma_workspace_saved_bytes=8 * (2 * extent + intermediate - workspace),
             mlfma_host_gib=(tables + 256 * len(self.owner)) / 2**30,
         )

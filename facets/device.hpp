@@ -17,12 +17,15 @@ inline bool supported_patches(const Products& g) {
 inline bool supported_on_device(const Products& g) {
     return g.points.size()<=65535 && supported_patches(g);
 }
-void pack_rows(const C*,unsigned char*,int,int*);
+void pack_rows(const C*,unsigned char*,int,int*,void* stream=nullptr);
 void unpack_rows(const unsigned char*,C*,int,void* stream=nullptr);
 struct KrylovOptions {
     bool compact_waves=false;
     bool near_orbits=false,correction_orbits=false;
-    int restart=0,limit=0,recycle=0,check_period=1;
+    bool fft_grouped=false,fft_fast=false;
+    int fft_batch=2,fft_width=12;
+    double fft_step=1.18,fft_radius=14.;
+    int restart=0,limit=0,recycle=0,check_period=1,block=0;
     double tolerance=0.;
     size_t budget=0,window=0,fft_reserve=0;
     std::vector<int> parent;
@@ -41,11 +44,13 @@ struct KrylovStats {
     int probe_pairs=0;
     int ml_applications=0,ml_levels=0;
     size_t fft_bytes=0,fft_pairs=0;
-    int fft_applications=0;
+    int fft_applications=0,fft_fused=0;
     int iterations=0,applications=0,cycles=0,reused=0,estimated=0;
     double residual=0.,assembly=0.,apply=0.;
     size_t peak=0,storage=0,near=0,planar=0;
     size_t host=0,window=0,windows=0,uploaded=0;
+    size_t blocks=0,block_bytes=0,block_setup_bytes=0;
+    double block_setup=0.;
     bool fast=false;
 };
 // The sampled path keeps one polarization pair in host memory. Once the

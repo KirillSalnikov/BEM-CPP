@@ -17,6 +17,6 @@ struct NativeGrid {
     using Upload = std::function<std::unique_ptr<DeviceFFT>(size_t)>;
     static Upload prepare(const std::vector<Point>&,Z index,double spacing,size_t budget,
                           double radius,int width,double band,int threads,bool fast,int batch=2);
-    NativeGrid(const Products&,size_t budget,const unsigned char* active=nullptr);
+    NativeGrid(const Products&,size_t budget,const unsigned char* active,const KrylovOptions&);
 };
 }

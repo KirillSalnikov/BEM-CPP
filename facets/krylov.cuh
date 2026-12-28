@@ -67,6 +67,8 @@ struct Operator {
 #endif
 #ifdef PRISM_PFFT
     std::unique_ptr<DeviceFFT> fft;
+    int fft_batch=2;
+    float fft_radius=Correction::radius;
     DeviceBuffer<NativeGrid::Offset> offsets_fft;
     DeviceBuffer<Correction> corrections;
 #endif
@@ -104,24 +106,19 @@ struct Operator {
             std::fill_n(parent.data()+s.first,s.count,opts.parent[j]);
         }
         std::vector<std::vector<mapped::JobPair>> near(np);
-        std::vector<V> center;
-        std::vector<double> bound;
-        for(const auto& s:g.triangles) {
-            const V a=(s.a+s.b+s.c)*(1./3.);
-            center.push_back(a);
-            bound.push_back(sq(g.reach+std::max({length(s.a-a),length(s.b-a),length(s.c-a)})+1.e-10));
-        }
-        #pragma omp parallel for schedule(dynamic,32)
-        for(int i=0;i<np;++i) {
-            const auto r=g.points[i].r;
-            for(int j=0;j<int(g.triangles.size());++j) {
-                const auto& s=g.triangles[j];
-                if((r-center[j]).norm2()>bound[j])continue;
-                const bool self=i>=s.first && i<s.first+s.count;
-                V x=s.f.local(r-s.a);
-                if(self)x.z=0.;
-                const V foot=self?x:s.closest(x);
-                if(self || (x-foot).norm2()<sq(g.reach))near[i].push_back({x,foot,i,j,self});
+        {
+            const NearIndex index(g.triangles,g.reach);
+            #pragma omp parallel for schedule(dynamic,32)
+            for(int i=0;i<np;++i) {
+                const auto r=g.points[i].r;
+                index.query(r,[&](int j) {
+                    const auto& s=g.triangles[j];
+                    const bool self=i>=s.first && i<s.first+s.count;
+                    V x=s.f.local(r-s.a);
+                    if(self)x.z=0.;
+                    const V foot=self?x:s.closest(x);
+                    if(self || (x-foot).norm2()<sq(g.reach))near[i].push_back({x,foot,i,j,self});
+                });
             }
         }
 #ifdef PRISM_MLFMA
@@ -163,8 +160,23 @@ struct Operator {
         const size_t metadata=size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range)
                              +orbit.reverse.size()*sizeof(unsigned)
                              +(orbit.target_row.size()+orbit.source_image.size())*sizeof(int);
-        const size_t arnoldi=(size_t(opts.restart+3)*8*np+opts.restart)*sizeof(float2)+size_t(np)*8*sizeof(float4);
-        const size_t scratch=std::max(arnoldi,(size_t(256)<<20)+maps);
+        const int steps=opts.restart+opts.recycle;
+        const int vectors=steps+3+2*opts.recycle+int(opts.recycle>0)
+                          +int(opts.block>0)*(1+int(opts.check_period>1));
+        const size_t arnoldi=(size_t(vectors)*8*np+steps)*sizeof(float2)+size_t(np)*8*sizeof(float4);
+        if(opts.block) {
+            if(opts.block<1 || opts.block>128 || opts.near_orbits)
+                throw std::invalid_argument("invalid local GMRES block size or compressed intervals");
+            const size_t b=opts.block,width=2*b;
+            for(const auto& s:g.triangles)stats.blocks+=(s.count+b-1)/b;
+            const size_t matrix=width*width*sizeof(float2),systems=2*stats.blocks;
+            const size_t chunk=std::min(systems,(size_t(32)<<20)/matrix);
+            stats.block_bytes=systems*matrix+stats.blocks*b*(16*sizeof(float2)+sizeof(int));
+            stats.block_setup_bytes=stats.block_bytes+
+                chunk*(matrix+(width+1)*sizeof(int)+2*sizeof(float2*));
+        }
+        const size_t work=std::max(arnoldi+stats.block_bytes,stats.block_setup_bytes);
+        const size_t scratch=std::max(work,(size_t(256)<<20)+maps);
         size_t available,total;
         checked(cudaMemGetInfo(&available,&total),"query GMRES memory");
         // Account for the angular tree BEFORE choosing the resident prefix.
@@ -268,7 +280,7 @@ struct Operator {
             if(!jobs.empty())flush();
             if(streamed)saved.get(host.get()+4*(band.offset-resident),4*band.items,4*resident);
         }
-        stats.peak=tables+std::max(info.temporary_bytes,arnoldi);
+        stats.peak=tables+std::max(info.temporary_bytes,work);
         if(stats.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget");
 #ifdef PRISM_PFFT
         const size_t fft_cap=std::min<size_t>(opts.budget,available-(128ULL<<20));
@@ -278,9 +290,12 @@ struct Operator {
             source_image.put(orbit.source_image.data(),orbit.source_image.size());
             std::vector<int>().swap(orbit.source_image);
         }
-        NativeGrid grid(g,fft_cap-stats.peak,opts.correction_orbits?orbit.owner.data():nullptr);
+        fft_batch=opts.fft_batch;
+        fft_radius=float(opts.fft_radius);
+        NativeGrid grid(g,fft_cap-stats.peak,opts.correction_orbits?orbit.owner.data():nullptr,opts);
         if(opts.correction_orbits)std::cerr<<"D6h pFFT stored "<<grid.pairs.size()<<" corrections"<<std::endl;
         fft=std::move(grid.fft);
+        stats.fft_fused=fft->fused_axes();
         offsets_fft.put(grid.offsets.data(),grid.offsets.size());
         if(!grid.pairs.empty())corrections.put(grid.pairs.data(),grid.pairs.size());
         stats.fft_pairs=grid.pairs.size();
@@ -386,16 +401,23 @@ struct Operator {
 #ifdef PRISM_PFFT
         if(!exact){
             auto fields=static_cast<F*>(fft->device_fields());
-            pack_fft<<<(n+127)/128,128>>>(view,fields);
-            checked(cudaGetLastError(),"pack pFFT");
-            fft->convolve();
-            unpack_fft<<<(n+127)/128,128>>>(view,fields,b);
+            for(int p=0;p<2;p+=fft_batch) {
+                const int pol=fft_batch==1?p:-1;
+                pack_fft<<<(n+127)/128,128>>>(view,fields,pol);
+                checked(cudaGetLastError(),"pack pFFT");
+                fft->convolve();
+                unpack_fft<<<(n+127)/128,128>>>(view,fields,b,pol);
+            }
             const dim3 threads(32,4);
             if(target_row.ptr) {
-                if(fast)distant_field<true,true,false,NativeGrid::Offset,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr,source_image.ptr,target_row.ptr);
-                else distant_field<false,true,false,NativeGrid::Offset,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr,source_image.ptr,target_row.ptr);
-            } else if(fast)distant_field<true,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
-            else distant_field<false,true><<<(n+3)/4,threads>>>(view,b,0,offsets_fft.ptr,corrections.ptr);
+                if(fast)distant_field<true,true,false,NativeGrid::Offset,true><<<(n+3)/4,threads>>>(
+                    view,b,0,offsets_fft.ptr,corrections.ptr,source_image.ptr,target_row.ptr,nullptr,fft_radius);
+                else distant_field<false,true,false,NativeGrid::Offset,true><<<(n+3)/4,threads>>>(
+                    view,b,0,offsets_fft.ptr,corrections.ptr,source_image.ptr,target_row.ptr,nullptr,fft_radius);
+            } else if(fast)distant_field<true,true><<<(n+3)/4,threads>>>(
+                    view,b,0,offsets_fft.ptr,corrections.ptr,nullptr,nullptr,nullptr,fft_radius);
+            else distant_field<false,true><<<(n+3)/4,threads>>>(
+                    view,b,0,offsets_fft.ptr,corrections.ptr,nullptr,nullptr,nullptr,fft_radius);
             ++stats.fft_applications;
         } else
 #endif
@@ -425,6 +447,7 @@ struct Operator {
     }
 };
 
+#include "local_blocks.cuh"
 #include "gmres.cuh"
 } // namespace mfree
 
@@ -432,16 +455,21 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
                          QuadratureStats& info,int rays,const KrylovRay* stream) {
     KrylovStats result;
     mfree::Operator op(g,opts,info,result);
+    auto handle=static_cast<cublasHandle_t>(blas);
+    std::unique_ptr<mfree::LocalBlocks> pre;
+    if(opts.block)pre=std::make_unique<mfree::LocalBlocks>(op,g,opts.block,handle);
     int total=0;
     double worst=0.;
     for(int i=0;i<rays;++i) {
         result.iterations=0;
         if(stream)stream->incident(i);
         C* data=stream?field:field+8ULL*g.points.size()*i;
-        mfree::solve(op,static_cast<cublasHandle_t>(blas),data,opts);
+        if(pre)mfree::solve(op,handle,data,opts,pre.get());
+        else mfree::solve(op,handle,data,opts);
         if(stream) {
             const size_t projection=stream->observe(i);
-            result.peak=std::max(result.peak,op.tables+sizeof(float4)*op.source.capacity+projection);
+            result.peak=std::max(result.peak,op.tables+result.block_bytes+
+                                 sizeof(float4)*op.source.capacity+projection);
             if(result.peak>opts.budget)throw std::runtime_error("GMRES arrays exceed budget in radiation");
         }
         total+=result.iterations;

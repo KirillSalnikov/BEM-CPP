@@ -25,6 +25,7 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
     // Reserve room for linked correction/image pairs. Each image is
     // r_before-r_after. No new operator call is needed for an augmentation.
     int live=0,slot=0,deferred=0;
+    const int first_cycle=stats.cycles;
     DeviceBuffer<float2> updates,images;
     if(bank) {
         updates.reserve(size_t(n)*bank);
@@ -158,7 +159,7 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
         // the right inverse. Recycling always needs a verified image.
         const double estimate=std::abs(b[k]);
         const bool predict=ran_full && !bank && reliable && !direct &&
-            stats.cycles>1 && stats.iterations<opts.limit && deferred+1<opts.check_period &&
+            stats.cycles>first_cycle+1 && stats.iterations<opts.limit && deferred+1<opts.check_period &&
             estimate<.75*rnorm && estimate>4.*opts.tolerance*bnorm;
         if(predict) {
             std::fill_n(b.begin(),k,Z{});

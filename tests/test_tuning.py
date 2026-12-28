@@ -168,6 +168,28 @@ def test_panel_selection_and_pfft_controls(plan):
     assert "pfft_d6h" not in plan(*args)
 
 
+def test_irregular_gmres_budget_keeps_near_rows(plan):
+    args = ["--ka", 36, "--device", "cuda", "--shape", "sphere", "--ref", 0,
+            "--task", "fixed", "--krylov", "--density", .58, "--max-patch-edge", 36,
+            "--gmres-restart", 512, "--index", 1.465]
+    off = plan(*args, "--no-auto-tune")
+    large = plan(*args)
+    assert large["gmres_block"] in (32, 64, 128)
+    assert large["resources"]["gmres_block_auto"]
+    assert "--gmres-block" in large["optimization"]["flags"]
+    assert off["gmres_block"] == 0 and not off["resources"]["gmres_block_auto"]
+    assert plan(*args, "--gmres-block", 0)["gmres_block"] == 0
+    cap = off["resources"]["gpu_array_gib"]
+    assert large["resources"]["gpu_array_gib"] > cap
+    tight = plan(*args, "--gmres-window-mib", 1, "--gpu-arrays-gib", cap)
+    assert tight["gmres_block"] == 0 and tight["resources"]["gmres_windows"] == 0
+    manual = plan(*args, "--gmres-block", 32, "--gmres-window-mib", 1, "--gpu-arrays-gib", cap)
+    assert manual["gmres_block"] == 32 and manual["resources"]["gmres_windows"] > 0
+    for rec in (off, large, tight, manual):
+        assert rec["points"] == off["points"]
+        assert rec["resources"]["gmres_near_pairs"] == off["resources"]["gmres_near_pairs"]
+
+
 def test_fixed_native_krylov_plan_and_memory(plan):
     common = ["--task", "fixed", "--ka", 200, "--cavity-mu", .8, "--incident", 60, 15,
               "--ntheta", 1801, "--device", "cuda", "--preset", "standard"]

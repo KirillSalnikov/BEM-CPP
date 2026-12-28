@@ -97,13 +97,15 @@ struct HostStripe {
 struct StreamTimes {
     double assembly=0.,waves=0.,projection=0.,updates=0.,transfer=0.,back=0.;
     double send=0.,get=0.,alloc=0.,release=0.;
-    size_t pinned=0,pin_limit=0,registered=0,prefetched=0;
+    size_t pinned=0,pin_limit=0,registered=0,prefetched=0,drained=0;
     size_t upper=0,uploaded=0,downloaded=0;
+    size_t cached=0,cached_rows=0,saved_upload=0,saved_download=0;
 };
 
 // The diagonal and RHS slots are both idle during left-looking updates.
 // Fill them in turn, retaining the usual default-stream GEMM ordering.
-// Only the copy stream touches the packed transfer window during this phase.
+// Only the copy stream touches the packed transfer window during overlapped
+// transfers. At the end of each stripe the packed data is fully drained.
 struct RowPrefetch {
     cudaStream_t copy=nullptr;
     cudaEvent_t ready=nullptr,used[2]={};
@@ -181,11 +183,13 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         for(int k=0;k<2;++k)std::copy_n(z.data.data()+size_t(k)*m,m,dst.col(k)+first);
     };
     DeviceBuffer<C> stripe;
+    DeviceBuffer<unsigned char> cached_rhs;
     auto peak=[&](size_t transient=0) {
         const auto words=stripe.capacity+g.a.capacity+g.b.capacity+g.obs.capacity+
                          g.t.capacity+g.workspace.capacity;
         g.peak=std::max(g.peak,sizeof(C)*words+sizeof(int)*(g.info.capacity+g.piv.capacity)+
-                       g.geometry_bytes()+transient+stage.capacity+sizeof(int)*status.capacity);
+                       g.geometry_bytes()+transient+stage.capacity+sizeof(int)*status.capacity+
+                       cached_rhs.capacity);
     };
     auto upload=[&](DeviceBuffer<C>& to,const unsigned char* data,size_t items,cudaStream_t stream=nullptr) {
         to.reserve(items);
@@ -208,18 +212,36 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         time.transfer+=dt;
         time.send+=dt;
     };
-    auto save=[&](unsigned char* dst,size_t items) {
+    auto verify_packed=[&]() {
+        int flag=0;
+        status.get(&flag,1);
+        if(flag)throw std::runtime_error("row exceeds 22-bit range, use --stream-bits 32");
+    };
+    auto save=[&](unsigned char* dst,size_t items,bool cached=false,const C* rhs=nullptr) {
         const double tic=seconds();
-        if(!packed)channel.get(dst,reinterpret_cast<unsigned char*>(g.b.ptr),items*sizeof(C));
+        const C* src=rhs?rhs:g.b.ptr;
+        cudaStream_t stream=rhs?prefetch.copy:nullptr;
+        auto download=[&](unsigned char* out,const unsigned char* data,size_t bytes) {
+            if(!stream)channel.get(out,data,bytes);
+            else {
+                checked(cudaMemcpyAsync(out,data,bytes,cudaMemcpyDeviceToHost,stream),"drain upper row");
+                channel.received+=bytes;
+                time.drained+=bytes;
+            }
+        };
+        if(!packed) {
+            if(cached)checked(cudaMemcpyAsync(dst,src,items*sizeof(C),cudaMemcpyDeviceToDevice),
+                              "cache solution row");
+            else download(dst,reinterpret_cast<const unsigned char*>(src),items*sizeof(C));
+        }
         else {
             for(size_t k=0;k<items;k+=cells) {
                 const size_t batch=std::min(cells,items-k);
-                pack_rows(g.b.ptr+k,stage.ptr,int(batch),status.ptr);
-                channel.get(dst+22*k/4,stage.ptr,22*batch/4);
+                auto* out=dst+22*k/4;
+                pack_rows(src+k,cached?out:stage.ptr,int(batch),status.ptr,stream);
+                if(!cached)download(out,stage.ptr,22*batch/4);
             }
-            int flag=0;
-            status.get(&flag,1);
-            if(flag)throw std::runtime_error("row exceeds 22-bit range, use --stream-bits 32");
+            if(!stream)verify_packed();
         }
         const double dt=seconds()-tic;
         time.transfer+=dt;
@@ -298,12 +320,32 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         if(current.pinned())time.pinned+=current.bytes();
         if(current.registered())time.registered+=current.bytes();
         time.upper+=current.bytes();
+        // The unprocessed part of this stripe already contains the upper
+        // columns. Solve each panel in place so the previous panel remains
+        // immutable until the separate pack/download stream has read it.
+        const bool drain=prefetch.copy && current.pinned();
         for(int j=0;j<current.nc;j+=m) {
             const int z=std::min(m,current.nc-j);
-            checked(cudaMemcpy(g.b.ptr,stripe.ptr+size_t(end+j)*m,sizeof(C)*size_t(m)*z,
-                               cudaMemcpyDeviceToDevice),"copy block columns");
-            g.substitute(m,z);
-            save(current.col(j),size_t(m)*z);
+            C* input=stripe.ptr+size_t(end+j)*m;
+            if(drain) {
+                g.substitute(m,z,false,input);
+                checked(cudaEventRecord(prefetch.ready,nullptr),"record normalized upper panel");
+                checked(cudaStreamWaitEvent(prefetch.copy,prefetch.ready,0),"wait for normalized panel");
+                save(current.col(j),size_t(m)*z,false,input);
+            } else {
+                checked(cudaMemcpy(g.b.ptr,input,sizeof(C)*size_t(m)*z,
+                                   cudaMemcpyDeviceToDevice),"copy block columns");
+                g.substitute(m,z);
+                save(current.col(j),size_t(m)*z);
+            }
+        }
+        if(drain) {
+            const double tic=seconds();
+            checked(cudaStreamSynchronize(prefetch.copy),"finish upper row");
+            if(packed)verify_packed();
+            const double dt=seconds()-tic;
+            time.transfer+=dt;
+            time.get+=dt;
         }
     }
     peak();
@@ -315,6 +357,45 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     }
     g.t.reserve(size_t(q)*q);
     checked(cudaMemset(g.t.ptr,0,sizeof(C)*size_t(q)*q),"zero projected sum");
+    // The front stripe and diagonal have expired. Reuse only the slack
+    // left by the two full wave panels, left factor and projection. Never
+    // spend the quadrature reserve or rely on reclaiming library workspace.
+    const size_t front=size_t(w)*(n+q)+2*square,back=size_t(w+q)*(w+q);
+    if(job.rhs_cache>sizeof(C)*(front>back?front-back:0))
+        throw std::invalid_argument("solution cache exceeds released workspace");
+    if(job.rhs_cache) {
+        g.a.reserve(square);
+        g.b.reserve(size_t(w)*q);
+        g.obs.reserve(size_t(w)*q);
+    }
+    std::vector<unsigned char*> solutions(count,nullptr);
+    if(job.rhs_cache) {
+        const size_t free=g.available_bytes(),reserve=(256ULL<<20)+g.geometry_bytes();
+        const size_t limit=std::min(job.rhs_cache,free>reserve?free-reserve:0);
+        size_t used=0;
+        int first=count;
+        for(int i=count-1;i>0;--i) {
+            const size_t bytes=size_t(host[i].nr)*q*job.stream_bits/4;
+            if(bytes>limit-used)break;
+            used+=bytes;
+            first=i;
+        }
+        while(used) {
+            auto code=cudaMalloc(reinterpret_cast<void**>(&cached_rhs.ptr),used);
+            if(code==cudaSuccess) {
+                time.cached=cached_rhs.capacity=used;
+                for(int i=first;i<count;++i) {
+                    used-=size_t(host[i].nr)*q*job.stream_bits/4;
+                    solutions[i]=cached_rhs.ptr+used;
+                    ++time.cached_rows;
+                }
+                break;
+            }
+            if(code!=cudaErrorMemoryAllocation)checked(code,"reserve solution cache");
+            cudaGetLastError();
+            used-=size_t(host[first++].nr)*q*job.stream_bits/4;
+        }
+    }
     // Restore incident solutions back to front and accumulate P_i X_i.
     // Once a solution is known it replaces the stored Y_i in host memory.
     for(int i=count-1;i>=0;--i) {
@@ -327,13 +408,31 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             auto& past=host[j];
             const int k=past.nr,offset=j*w-(start+m);
             upload(g.a,row.col(offset),size_t(m)*k);
-            upload(g.obs,past.col(past.nc-q),size_t(k)*q);
+            const size_t items=size_t(k)*q;
+            const C* solved=nullptr;
+            if(solutions[j]) {
+                // Use exactly the same stored precision as the host. A
+                // fresh, unrounded FP32 solution would change the U22 solve.
+                time.saved_upload+=items*job.stream_bits/4;
+                if(packed) {
+                    for(size_t off=0;off<items;off+=cells)
+                        unpack_rows(solutions[j]+22*off/4,g.obs.ptr+off,
+                                    int(std::min(cells,items-off)));
+                    solved=g.obs.ptr;
+                } else solved=reinterpret_cast<const C*>(solutions[j]);
+            } else {
+                upload(g.obs,past.col(past.nc-q),items);
+                solved=g.obs.ptr;
+            }
             // The right operand may be much wider than the row block.
             for(int p=0;p<q;p+=w)
-                stream_update(g,m,std::min(w,q-p),k,g.a.ptr,g.obs.ptr+size_t(k)*p,
+                stream_update(g,m,std::min(w,q-p),k,g.a.ptr,solved+size_t(k)*p,
                               g.b.ptr+size_t(m)*p,g.fast);
         }
-        if(i)save(y,size_t(m)*q);
+        if(solutions[i]) {
+            save(solutions[i],size_t(m)*q,true);
+            time.saved_download+=size_t(m)*q*job.stream_bits/4;
+        } else if(i)save(y,size_t(m)*q);
         if(job.check<0) {
             checked(cudaMemcpy2D(b.col(0)+start,n*sizeof(C),g.b.ptr,m*sizeof(C),
                                   m*sizeof(C),q,cudaMemcpyDeviceToHost),"download solution for audit");

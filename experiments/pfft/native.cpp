@@ -84,7 +84,7 @@ static NativeGrid::Upload build_grid(const std::vector<Point>& points,
     constexpr int block=4;
     if(space>INT_MAX)throw std::runtime_error("pFFT indexing limit");
     Bricks bricks(dims,n,width,origin.data());
-    size_t bytes=96*(oct+2*bricks.cells+16ULL*dims[1]*dims[2])+
+    size_t bytes=96*oct+48*batch*(2*bricks.cells+16ULL*dims[1]*dims[2])+
                  4*(bricks.offset.size()+size_t(dims[0])*dims[0]);
 #else
     constexpr int block=8;
@@ -115,7 +115,8 @@ NativeGrid::Upload NativeGrid::prepare(const std::vector<Point>& points,Z index,
     omp_set_num_threads(old);
     return upload;
 }
-NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* active) {
+NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* active,const KrylovOptions& opts) {
+    const double cutoff=opts.fft_radius;
     const auto& points=g.points;
     const int n=points.size();
     // All corrected panels need -W, including nodes beyond the split radius.
@@ -151,6 +152,11 @@ NativeGrid::NativeGrid(const Products& g,size_t budget,const unsigned char* acti
         offsets.push_back(pairs.size());
         std::vector<Correction>().swap(row);
     }
-    fft=build_grid(points,g.material,1.18,budget-extra)(budget-extra);
+    // Keep the historical 2.26 band on the default grid. On an explicitly
+    // enlarged grid use the wider interpolation band of the column solver.
+    const double band=opts.fft_step==1.18?2.26:std::min(3.12,std::max(2.26,
+                       1.015*std::max(1.,g.material.m.real())*opts.fft_step));
+    fft=build_grid(points,g.material,opts.fft_step,budget-extra,cutoff,opts.fft_width,band,
+                   opts.fft_grouped,opts.fft_fast,opts.fft_batch)(budget-extra);
 }
 }

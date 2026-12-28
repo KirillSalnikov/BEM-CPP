@@ -124,12 +124,12 @@ def bands(rows, capacity, window):
     return resident, peak, count
 
 
-def surface_bricks(xyz, dims):
-    """Count the union of 12³ stencils in a directory of 4³ bricks."""
+def surface_bricks(xyz, dims, step=1.18, width=12):
+    """Count the union of interpolation stencils in a directory of 4³ bricks."""
     shape = tuple((d + 3) // 4 for d in dims)
     directory = np.zeros(tuple(d + 1 for d in shape), dtype=np.int32)
-    origin = ((xyz - xyz.min(axis=0)) / 1.18).astype(np.int64)
-    lo, hi = origin // 4, (origin + 11) // 4 + 1
+    origin = ((xyz - xyz.min(axis=0)) / step).astype(np.int64)
+    lo, hi = origin // 4, (origin + (width - 1)) // 4 + 1
     for side in np.ndindex(2, 2, 2):
         index = tuple((hi if bit else lo)[:, i] for i, bit in enumerate(side))
         np.add.at(directory, index, (-1) ** sum(side))
@@ -138,9 +138,29 @@ def surface_bricks(xyz, dims):
     return int(np.count_nonzero(directory)), int(np.prod(shape))
 
 
+def block_workspace(counts, n, steps, recycle, check_period, block):
+    """Bytes for Arnoldi plus a bounded setup of the two planar systems."""
+    vectors = steps + 3 + 2 * recycle + int(recycle > 0)
+    blocks = block_bytes = setup = 0
+    if block:
+        vectors += 1 + int(check_period > 1)
+        blocks = sum((count + block - 1) // block for count in counts)
+        if blocks * block * 8 > 2147483392:
+            raise MemoryError("local block indexing limit exceeded")
+        width = 2 * block
+        matrix = width**2 * 8
+        block_bytes = 2 * blocks * matrix + blocks * block * (16 * 8 + 4)
+        chunk = min(2 * blocks, (32 << 20) // matrix)
+        setup = block_bytes + chunk * (matrix + 4 * (width + 1) + 16)
+    basis = 8 * (vectors * n * 8 + steps) + n * 128
+    return basis, blocks, block_bytes, setup
+
+
 def memory(
     corners, layout, edge, reach, restart, parents, *,
-    budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None,
+    budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None, recycle=0,
+    block=0, check_period=1, pfft_batch=2, pfft_grouped=False,
+    pfft_step=1.18, pfft_width=12, pfft_radius=14.,
 ):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
@@ -207,14 +227,16 @@ def memory(
         near += count * (close + count)
         packed += count * (3 * close - 2 * same + count) * 32
     tables = n * (40 + 24) + 12 * intervals
-    basis = 8 * ((restart + 3) * n * 8 + restart) + n * 128
+    # Arnoldi basis, two work vectors, pairs of corrections and their
+    # operator images, plus the saved incoming residual when recycling.
+    steps = restart + recycle
     # Reserve quadrature work plus the per-patch interpolation tables. The
     # Arnoldi vectors and the quadrature scratch space are never live together.
     maps = sum(
         32 + 16 * int(rule[1]) + 8 * int(rule[1]) * int(rule[1:][rule[1:] != rule[1]].sum())
         for rule in rules
     )
-    fixed = tables + max(basis, (256 << 20) + maps)
+    fixed = tables
     # The tree owns memory for the whole GMRES solve, including streamed bands.
     extra = {}
     if ml_index is not None:
@@ -234,7 +256,10 @@ def memory(
 
         # Match experiments/pfft/native.cpp. Count a conservative union of
         # corrected panels and radius neighbours without building a pair list.
-        a, b, c = (smooth(int(extent / 1.18) + 12) for extent in np.ptp(xyz, axis=0))
+        lengths = np.ptp(xyz, axis=0) / pfft_step
+        if np.max(lengths) >= 100000:
+            raise MemoryError("pFFT indexing limit, use a larger step")
+        a, b, c = (smooth(int(x) + pfft_width) for x in lengths)
         if pfft == "bricks":
             a = 4 * smooth((a + 3) // 4)
         # Grid indices are signed 32-bit on both paths. Offsets in the
@@ -243,25 +268,35 @@ def memory(
         if cells > 2**31 - 1:
             raise MemoryError("pFFT indexing limit")
         if pfft == "bricks":
-            used, total = surface_bricks(xyz, (a, b, c))
-            arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + 128 * used + 16 * b * c)
+            used, total = surface_bricks(xyz, (a, b, c), pfft_step, pfft_width)
+            arrays = 96 * (a + 1) * (b + 1) * (c + 1) + 48 * pfft_batch * (128 * used + 16 * b * c)
             arrays += 4 * (total + a * a)
             extra.update(pfft_bricks=used, pfft_total_bricks=total)
         else:
-            arrays = 96 * ((a + 1) * (b + 1) * (c + 1) + cells // 4 + 32 * b * c)
-        pairs = near + int(tree.query_ball_point(xyz, 14.0, return_length=True).sum())
+            arrays = 96 * (a + 1) * (b + 1) * (c + 1) + 48 * pfft_batch * (cells // 4 + 32 * b * c)
+            if pfft_grouped:
+                # Count the largest possible list before building it.
+                cubes = ((a + 3) // 4) * ((b + 3) // 4) * ((c + 3) // 4)
+                stencil = n * ((pfft_width + 6) // 4) ** 3
+                if stencil > 2**31 - 1:
+                    raise MemoryError("pFFT scatter list indexing limit")
+                arrays += 4 * (cubes + 1 + stencil) + 16 * (b + c)
+        pairs = near + int(tree.query_ball_point(xyz, pfft_radius, return_length=True).sum())
         # One signed 32-bit source index per correction. On the host,
         # allow capacity growth of a factor of two plus the packed copy.
         if pfft_d6h == "lists":
             # Round outwards. Allow for a last-bit difference in the radius
             # test when a translated or reflected source lands on the cut.
             pairs = (pairs + 23) // 24 + n
-        fft = arrays + 4 * pairs + n * 768 + (128 << 20)
+        metadata = 768 + 12 * max(0, pfft_width - 12)
+        fft = arrays + 4 * pairs + n * metadata + (128 << 20)
         extra.update(
             pfft_grid=[2 * a, 2 * b, 2 * c],
             pfft_gpu_gib=fft / 2**30,
-            pfft_host_gib=(120 * (a + 1) * (b + 1) * (c + 1) + 12 * pairs + 256 * n) / 2**30,
+            pfft_host_gib=(120 * (a + 1) * (b + 1) * (c + 1) + 12 * pairs + (metadata - 512) * n) / 2**30,
         )
+        if pfft_grouped:
+            extra["pfft_host_gib"] += 4 * (2 * cubes + 1 + stencil) / 2**30
         fixed += fft
     # Keep whole target rows on the GPU only after accounting for *all*
     # long-range data. cuFFT workspace and the correction list are live
@@ -280,6 +315,21 @@ def memory(
         # A representative may occur anywhere in the target order.
         # The compressed table must stay resident, including with a window.
         by_target = None
+    # Evaluate alternatives without repeating the spatial search or the
+    # FFT/MLFMA plan. Never evict a single near row for an automatic block.
+    # Very small patches should not pay for padding out to a large inverse.
+    auto = block == "auto"
+    for candidate in ((128, 64, 32, 0) if auto else (block,)):
+        basis, blocks, block_bytes, setup = block_workspace(
+            counts, n, steps, recycle, check_period, candidate
+        )
+        scratch = max(basis + block_bytes, setup, (256 << 20) + maps)
+        if auto and candidate and (
+            blocks * candidate > 2 * n or fixed + scratch + packed > int(budget * 2**30)
+        ):
+            continue
+        fixed += scratch
+        break
     resident, stage, windows = packed, 0, 0
     if by_target is not None:
         by_target *= 32
@@ -299,6 +349,10 @@ def memory(
         gmres_host_near_gib=(packed - resident) / 2**30,
         gmres_windows=windows,
         gmres_vectors_gib=basis / 2**30,
+        gmres_blocks=blocks,
+        gmres_block_size=candidate,
+        gmres_block_bytes=block_bytes,
+        gmres_block_setup_bytes=setup,
         gpu_array_gib=(fixed + resident + stage) / 2**30,
     )
 

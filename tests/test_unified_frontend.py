@@ -663,6 +663,28 @@ def test_stream_and_krylov_cli(capsys):
     call("plan", *opts, "--L", 10, "--tensor-lu", "--stream-lu", "--gpu-arrays-gib", 0.26)
     r = json.loads(capsys.readouterr().out)
     assert r["tensor_lu_requested"] and r["resources"]["stream_blocks"] > 2
+    call("plan", *opts, "--L", 10, "--stream-lu", "--lu-vram-gib", 0, "--gpu-arrays-gib", 0.26)
+    assert json.loads(capsys.readouterr().out)["resources"]["stream_rhs_cache_bytes"] == 0
+    fail("plan", *opts, "--L", 10, "--stream-lu", "--lu-gemm", "3m")
+    fail("plan", *opts, "--lu-vram-gib", 1)
+    call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-recycle", 3)
+    assert json.loads(capsys.readouterr().out)["gmres_recycle"] == 3
+    call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-check-period", 4)
+    assert json.loads(capsys.readouterr().out)["gmres_check_period"] == 4
+    fail("plan", *opts, "--task", "fixed", "--gmres-check-period", 4)
+    call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-block", 32)
+    assert json.loads(capsys.readouterr().out)["gmres_block"] == 32
+    fail("plan", *opts, "--task", "fixed", "--krylov", "--gmres-block", 129)
+    fft = (*opts, "--task", "fixed", "--krylov")
+    for mode in ("--pfft", "--pfft-bricks"):
+        call("plan", *fft, mode, "--pfft-batch", 2)
+        double = json.loads(capsys.readouterr().out)["resources"]["pfft_gpu_gib"]
+        call("plan", *fft, mode, "--pfft-batch", 1)
+        assert json.loads(capsys.readouterr().out)["resources"]["pfft_gpu_gib"] < double
+    call("plan", *fft, "--pfft", "--pfft-backend", "auto")
+    assert json.loads(capsys.readouterr().out)["pfft_backend"] == "auto"
+    fail("plan", *fft, "--pfft-bricks", "--pfft-backend", "auto")
+    fail("plan", *fft, "--pfft-batch", 1)
     call("plan", *opts, "--task", "fixed", "--krylov", "--gmres-restart", 42, "--gpu-arrays-gib", 1.0)
     r = json.loads(capsys.readouterr().out)
     assert r["krylov"] and r["gmres_restart"] == 42 and r["resources"]["gmres_near_pairs"] > 0
