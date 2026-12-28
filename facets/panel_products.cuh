@@ -61,7 +61,7 @@ __device__ void panel_gemm(Layout g,PanelView p,const F* in,int row,Range ref) {
     F a[2][4]{};
     const int at=row<0?0:g.intervals[row].slot;
     const size_t offset=row<0?0:4*size_t(flat?-1-at:at);
-    for(int k=lane;k<ref.end-ref.begin;k+=4) {
+    if(row>=0)for(int k=lane;k<ref.end-ref.begin;k+=4) {
         const size_t base=offset+(flat?4:12)*k;
         #pragma unroll
         for(int u=0;u<2;++u) {

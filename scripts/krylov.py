@@ -193,6 +193,9 @@ def memory(
     tree = cKDTree(xyz)
     site_parent = np.repeat(parents, counts)
     near = packed = intervals = start = planar = 0
+    compressed = panels in ("compact", "compact-tensor")
+    if compressed and window_mib is None:
+        window_mib = 64
     by_target = np.repeat(np.asarray(counts, dtype=np.int64), counts) if window_mib else None
     for tri, count, parent in zip(corners, counts, parents):
         a, b, c = tri
@@ -230,7 +233,6 @@ def memory(
     # Each tile owns up to 8 corrected target rows from one source
     # patch. Budget the worst case, including every incomplete group.
     panel_bytes = 0 if panels == "warp" else (32 + 8 * 8) * intervals
-    compressed = panels in ("compact", "compact-tensor")
     if compressed:
         panel_bytes += packed // 2 + 4 * intervals
     tables = n * (40 + 24) + 12 * intervals + panel_bytes
@@ -334,6 +336,7 @@ def memory(
         matrix = 8 * w * w
         coarse_bytes = coarse_sites * coarse * 8 + matrix + 6 * w * 8
         coarse_setup = coarse_bytes + 2 * matrix + 4 * (w + 1)
+    full_near = min(window_mib << 20, packed) if compressed else packed
     auto = block == "auto"
     for candidate in ((128, 64, 32, 0) if auto else (block,)):
         basis, blocks, block_bytes, setup = block_workspace(
@@ -341,8 +344,7 @@ def memory(
         )
         scratch = max(coarse_bytes + max(basis + block_bytes, setup), coarse_setup, (256 << 20) + maps)
         if auto and candidate and (
-            blocks * candidate > 2 * n or fixed + scratch + (min(window_mib << 20, packed)
-            if compressed else packed) > int(budget * 2**30)
+            blocks * candidate > 2 * n or fixed + scratch + full_near > int(budget * 2**30)
         ):
             continue
         fixed += scratch

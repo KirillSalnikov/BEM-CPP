@@ -163,6 +163,9 @@ def test_panel_selection_and_pfft_controls(plan):
     for fft in ("--pfft", "--pfft-bricks"):
         assert plan(*args, fft)["pfft_d6h"] == "lists"
         assert plan(*args, fft, "--pfft-d6h", "mesh")["pfft_d6h"] == "mesh"
+        for flags in (["--gmres-block", 32], ["--gmres-coarse", 8], ["--gmres-panels", "gemm"]):
+            assert "pfft_d6h" not in plan(*args, fft, *flags)
+            assert plan(*args, fft, *flags, "--pfft-d6h", "mesh")["pfft_d6h"] == "mesh"
         for flags in (["--pfft-d6h", "off"], ["--no-auto-tune"], ["--ref", 1], ["--shape", "sphere"]):
             assert "pfft_d6h" not in plan(*args, fft, *flags)
     assert "pfft_d6h" not in plan(*args)

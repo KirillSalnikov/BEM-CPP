@@ -275,6 +275,10 @@ struct Operator {
         }
         if(opts.panels) {
             stats.panel_tiles=panels.list.size();
+            // Preflight budgets allow one tile per interval. Report actual array sizes.
+            const size_t unused=(nranges-stats.panel_tiles)*sizeof(Tile);
+            stats.panel_bytes-=unused;
+            tables-=unused;
             panels.allocate(nranges,stats.storage);
         }
         if(shared)rev.put(orbit.reverse.data(),orbit.reverse.size());

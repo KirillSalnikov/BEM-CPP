@@ -673,7 +673,7 @@ def solve(
     ):
         raise ValueError("--gmres-window-mib needs --krylov and an integer in 1..8192")
     if (type(gmres_coarse) is not int or not 0 <= gmres_coarse <= 256
-            or (gmres_coarse and (not krylov or pfft_d6h is not None))):
+            or (gmres_coarse and (not krylov or pfft_d6h in ("near", "lists")))):
         raise ValueError("--gmres-coarse requires --krylov, 0..256 and uncompressed intervals")
     if not isinstance(gmres_refine, bool) or (gmres_refine and not krylov):
         raise ValueError("--gmres-refine needs --krylov")
@@ -681,7 +681,7 @@ def solve(
         raise ValueError("--gmres-quadrature requires --krylov and double or mixed")
     if (not (type(gmres_block) is int and 0 <= gmres_block <= 1024
              or type(gmres_block) is str and gmres_block == "auto")
-            or (gmres_block and (not krylov or pfft_d6h is not None))):
+            or (gmres_block and (not krylov or pfft_d6h in ("near", "lists")))):
         raise ValueError("--gmres-block requires --krylov, 0..1024 or auto and uncompressed intervals")
     if (type(gmres_recycle) is not int or type(gmres_check_period) is not int
             or not 1 <= gmres_check_period <= 32 or gmres_recycle < 0
@@ -1121,6 +1121,13 @@ def solve(
                 or report.get("gmres_upload_bytes") != 0
             ):
                 raise RuntimeError("pFFT D6h orbit storage differs from the plan")
+            if krylov and panel_mode:
+                # The planner allows one tile per interval. Execution packs
+                # up to eight rows with the same source patch into a tile.
+                rows, tiles = resources["gmres_intervals"], report.get("gmres_panel_tiles", 0)
+                if (not tiles <= rows <= 8 * tiles or report.get("gmres_panel_bytes") !=
+                        resources["gmres_panel_bytes"] - 32 * (rows - tiles)):
+                    raise RuntimeError("inconsistent GMRES panel allocation")
             if krylov and (
                 "gmres_planar_pairs" not in report
                 or report.get("gmres_ray_stream") != resources["gmres_ray_stream"]
@@ -1129,7 +1136,6 @@ def solve(
                 or report.get("gmres_check_period_requested", 1) != gmres_check_period
                 or report.get("gmres_block_requested", 0) != gmres_block
                 or report.get("gmres_panel_mode", 0) != panel_mode
-                or report.get("gmres_panel_bytes", 0) != resources["gmres_panel_bytes"]
                 or (panel_mode and not 0 < report.get("gmres_panel_applications", 0) < report["gmres_applications"])
                 or report.get("gmres_coarse_requested", 0) != gmres_coarse
                 or report.get("gmres_mixed_quadrature", False) != (gmres_quadrature == "mixed")

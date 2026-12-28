@@ -730,7 +730,8 @@ def validate(a):
             raise ValueError("--pfft-d6h off требует --pfft или --pfft-bricks")
         a.pfft_d6h = None
     elif (a.auto_tune and a.pfft and a.pfft_d6h is None and a.method == "facets"
-          and a.shape in COLUMNS and not a.ref):
+          and a.shape in COLUMNS and not a.ref and not (a.gmres_block or a.gmres_coarse)
+          and a.gmres_panels in (None, "warp")):
         a.pfft_d6h = "lists"
         a.tune_reason = "призма с --ref 0, общие ближние веса и списки D6h"
     if a.pfft_d6h and (

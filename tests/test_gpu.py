@@ -1307,6 +1307,12 @@ def test_pfft_d6h_equivalence(tmp_path, pfft, mu, loss):
                 task="fixed", krylov=True, pfft=pfft, max_patch_edge=9., check=32,
                 incident=(53., 17., 11.), theta=np.arange(181.), threads=2, scratch=tmp_path)
     ref = facets.solve(body, pfft_d6h="mesh", **opts)
+    grouped = facets.solve(body, pfft_d6h="mesh", gmres_coarse=16, gmres_block=32,
+                           gmres_panels="gemm", **opts)
+    assert grouped.report["gmres_panel_applications"] > 0
+    assert grouped.report["gmres_coarse_sites"] > 0
+    assert grouped.report["residual_max"] < 5e-5
+    assert np.max(abs(grouped.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
     for mode in ("near", "lists"):
         sol = facets.solve(body, pfft_d6h=mode, **opts)
         m = sol.report
@@ -1522,6 +1528,10 @@ def test_facets_batched_panels_and_refinement(tmp_path, mode, sampled):
     assert r["gmres_host_bytes"] == r["gmres_storage_bytes"] and r["gmres_windows"] > 1
     assert r["gmres_panel_mode"] == ("warp", "gemm", "tensor", "compact", "compact-tensor").index(mode)
     assert bool(r["gmres_panel_tiles"]) == bool(r["gmres_panel_applications"]) == (mode != "warp")
+    if mode != "warp":
+        rows, tiles = r["resources"]["gmres_intervals"], r["gmres_panel_tiles"]
+        assert tiles < rows <= 8 * tiles
+        assert r["gmres_panel_bytes"] == r["resources"]["gmres_panel_bytes"] - 32 * (rows - tiles)
     assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
     assert r["accumulation_bits"] == 64 and r["gmres_mixed_quadrature"]
     assert r["defect_sites"] == r["points"] and r["defect_rays"] == (4 if sampled else 1)
