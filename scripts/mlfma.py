@@ -47,7 +47,7 @@ class Tree:
         local = np.array([counts[list(js)].sum() for js in levels[0][2]])
         direct = int(counts @ local)
         tables = 4 * (int(local.sum()) + len(counts) + 1)
-        workspace = intermediate = extent = 0
+        workspace = intermediate = extent = phase_bytes = 0
         data = []
         for h, (cells, owner, near) in enumerate(levels):
             if h + 1 < len(levels):
@@ -82,13 +82,17 @@ class Tree:
                 tables += 8 * (len(cells) + 1) + 20 * len(owner) + 12 * row["links"]
                 tables += 16 * d + 8 * d * row["shifts"]
                 if h:
+                    # All child-to-parent displacement phases on this grid.
+                    tables += 8 * d * 8
+                    phase_bytes += 8 * d * 8
                     low = data[h - 1]["polar"][-1]
                     temp = 4 * len(owner) * low * n
                     # Original code kept both polarizations in scratch and
                     # two whole trees. Retain that baseline for diagnostics.
                     intermediate = max(intermediate, 2 * temp)
                     # Stage one polarization before emitting its parent.
-                    # The same bound covers the downward interpolation.
+                    # During descent both polarizations share the same
+                    # scratch by processing a bounded range of boxes.
                     workspace = max(workspace, size + temp + max(child, words))
                     # Longitude taps and their transpose are padded by row.
                     # The widest transposed row covers ceil(taps*n/low) samples.
@@ -107,6 +111,7 @@ class Tree:
             mlfma_local_pairs=direct,
             mlfma_gpu_gib=size / 2**30,
             mlfma_workspace_bytes=8 * workspace,
+            mlfma_phase_bytes=phase_bytes,
             mlfma_workspace_saved_bytes=8 * (2 * extent + intermediate - workspace),
             mlfma_host_gib=(tables + 256 * len(self.owner)) / 2**30,
         )

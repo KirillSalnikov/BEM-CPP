@@ -707,10 +707,10 @@ $\Vert Bv-Av\Vert_2/\Vert Av\Vert_2>10^{-4}$ сохраняем прямое п�
 
 - [`Tree`](../scripts/mlfma.py#L9) · `scripts/mlfma.py`, строка 9
 - [`Tree`](../experiments/mlfma/tree.hpp#L26) · `experiments/mlfma/tree.hpp`, строка 26
-- [`Level`](../experiments/mlfma/waves.cuh#L251) · `experiments/mlfma/waves.cuh`, строка 251
+- [`Level`](../experiments/mlfma/waves.cuh#L279) · `experiments/mlfma/waves.cuh`, строка 279
 - [`emit`](../experiments/mlfma/waves.cuh#L35) · `experiments/mlfma/waves.cuh`, строка 35
-- [`translate`](../experiments/mlfma/waves.cuh#L129) · `experiments/mlfma/waves.cuh`, строка 129
-- [`receive`](../experiments/mlfma/waves.cuh#L79) · `experiments/mlfma/waves.cuh`, строка 79
+- [`translate`](../experiments/mlfma/waves.cuh#L133) · `experiments/mlfma/waves.cuh`, строка 133
+- [`receive`](../experiments/mlfma/waves.cuh#L82) · `experiments/mlfma/waves.cuh`, строка 82
 - [`check_wave_field`](../facets/krylov.cuh#L383) · `facets/krylov.cuh`, строка 383
 
 ## От токов к наблюдаемым величинам

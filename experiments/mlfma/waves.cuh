@@ -76,30 +76,34 @@ __global__ void emit(Layout g,Grid a,F* out){
         out[a.row(b,2*h+1)*a.d+q]=(a.k*v).times_i()*(-1.f);
     }
 }
-__global__ void receive(Layout g,Grid a,const F* in,const int *owner,F* out,float sign){
+// Compile out attenuation and complex-index products when they vanish.
+// The surrounding medium always has k=1 in the scaled coordinates.
+template<bool ambient,bool real>
+__global__ void receive(Layout g,Grid a,const F* __restrict__ in,const int* owner,F* out,float sign){
     int j=blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(j>=g.nodes)return;
     // Adjacent warps now read the same leaf spectrum. Write back in
     // physical order and retain the original per-node summation order.
     int i=a.ids[j];
     int b=owner[i];
+    const F k=ambient?F{1.f,0.f}:real?F{a.k.x,0.f}:a.k;
     Currents field{};
 #pragma unroll 2
     for(int q=lane;q<a.d;q+=32){
         auto s=a.dir[q];
-        F w=shift(s,a.dr[i],a.k)*sign;
+        F w=shift(s,a.dr[i],k)*sign;
+        Frame2 frame(s);
 #pragma unroll
         for(int h=0;h<2;h++){
-            Frame2 frame(s);
             F u=in[a.row(b,2*h)*a.d+q]*w,v=in[a.row(b,2*h+1)*a.d+q]*w;
             auto& e=field.j[h];
             auto& m=field.k[h];
             e[0]=e[0]+u*(frame.z*frame.x)-v*frame.y;
             e[1]=e[1]+u*(frame.z*frame.y)+v*frame.x;
             e[2]=e[2]-u*frame.r;
-            m[0]=m[0]-a.k*(v*(frame.z*frame.x)+u*frame.y);
-            m[1]=m[1]+a.k*(u*frame.x-v*(frame.z*frame.y));
-            m[2]=m[2]+a.k*(v*frame.r);
+            m[0]=m[0]-k*(v*(frame.z*frame.x)+u*frame.y);
+            m[1]=m[1]+k*(u*frame.x-v*(frame.z*frame.y));
+            m[2]=m[2]+k*(v*frame.r);
         }
     }
     for(int h=0;h<2;h++)for(int p=0;p<4;p++){
@@ -168,18 +172,35 @@ __global__ void longitude(int rows,int from,int to,Map map,const F* __restrict__
     else y[j]=z;
 }
 __device__ int polar_index(int id,int p,int n){
-    return id<0?(-1-id)*2*n+(p+n)%(2*n):id*2*n+p;
+    // 0 <= p < 2*n. A polar reflection advances exactly half a turn.
+    return id<0?(-1-id)*2*n+(p<n?p+n:p-n):id*2*n+p;
 }
-__global__ void ascend(Grid a,int low,Map map,const F* x,F* y){
+// All nonleaf child centers lie at one of eight offsets from
+// their parent. Store the complex phase for every offset once, with
+// the same directed shift for a lossy interior as in the direct kernel.
+__device__ int octant(float3 r){
+    return int(r.x>0.f)+2*int(r.y>0.f)+4*int(r.z>0.f);
+}
+__global__ void phases(Grid a,float step,F* phase){
+    int j=blockIdx.x*blockDim.x+threadIdx.x,h=blockIdx.y;
+    if(j>=a.d)return;
+    const float3 dr=make_float3(h&1?step:-step,h&2?step:-step,h&4?step:-step);
+    phase[h*a.d+j]=shift(a.dir[j],dr,a.k);
+}
+__global__ void ascend(Grid a,int low,Map map,const F* x,F* y,const F* __restrict__ phase){
     int j=blockIdx.x*blockDim.x+threadIdx.x,b=blockIdx.y;
     if(j>=a.d)return;
     int u=j/(2*a.n),v=j%(2*a.n);
     F z[2]={};
     for(int i=a.start[b];i<a.start[b+1];i++){
         int c=a.ids[i];
-        F coef=shift(a.dir[j],a.dr[c],a.k*(-1.f));
+        // The ascent uses the opposite displacement, including for
+        // complex k where conjugating a downward phase is incorrect.
+        F coef=phase[(7-octant(a.dr[c]))*a.d+j];
         F acc[2]={};
-        for(int t=map.idx[u];t<map.idx[u+1];t++){
+        const int stop=map.idx[u+1];
+#pragma unroll 4
+        for(int t=map.idx[u];t<stop;t++){
             auto w=map.taps[t];
             int pos=polar_index(w.id,v,a.n);
 #pragma unroll
@@ -191,20 +212,27 @@ __global__ void ascend(Grid a,int low,Map map,const F* x,F* y){
 #pragma unroll
     for(int k=0;k<2;k++)y[(2*b+k)*a.d+j]=z[k];
 }
-__global__ void descend(Grid a,int low,Map map,const int* owner,const F* x,F* y){
-    int j=blockIdx.x*blockDim.x+threadIdx.x,c=blockIdx.y;
+__global__ void descend(Grid a,int low,Map map,const int* owner,const F* x,F* y,
+                        const F* __restrict__ phase,int first){
+    int j=blockIdx.x*blockDim.x+threadIdx.x,c=first+blockIdx.y;
     if(j>=low*2*a.n)return;
     int u=j/(2*a.n),v=j%(2*a.n),b=owner[c];
-    F z[2]={};
-    for(int t=map.idx[u];t<map.idx[u+1];t++){
+    const F* factor=phase+octant(a.dr[c])*a.d;
+    F z[4]={};
+    const int stop=map.idx[u+1];
+#pragma unroll 4
+    for(int t=map.idx[u];t<stop;t++){
         auto w=map.taps[t];
         int pos=polar_index(w.id,v,a.n);
-        F coef=shift(a.dir[pos],a.dr[c],a.k)*w.w;
+        F coef=factor[pos]*w.w;
 #pragma unroll
-        for(int k=0;k<2;k++)z[k]=z[k]+x[(2*b+k)*a.d+pos]*coef;
+        for(int k=0;k<4;k++)z[k]=z[k]+x[a.row(b,k)*a.d+pos]*coef;
     }
 #pragma unroll
-    for(int k=0;k<2;k++)y[(2*c+k)*low*2*a.n+j]=z[k];
+    for(int k=0;k<4;k++){
+        const int row=2*(blockIdx.y+(k/2)*gridDim.y)+(k&1);
+        y[size_t(row)*low*2*a.n+j]=z[k];
+    }
 }
 struct Memory {
     size_t bytes=0,limit;
@@ -254,7 +282,7 @@ struct Level {
     DeviceBuffer<float3> dr;
     DeviceBuffer<float4> dirs;
     DeviceBuffer<Link> pairs;
-    DeviceBuffer<F> table;
+    DeviceBuffer<F> table,phase;
     Stencil phi,theta,phiT,thetaT;
     size_t off=0;
     size_t words()const{return size_t(4)*a.boxes*a.d;}
@@ -294,6 +322,12 @@ struct Level {
         }
         mem.put(dirs,gridpoints);
         a={int(l.keys.size()),n,d,dirs.ptr,start.ptr,ids.ptr,dr.ptr,{float(k.real()),float(k.imag())}};
+        if(h){
+            mem.add(8ULL*d*sizeof(F));
+            phase.reserve(8ULL*d);
+            phases<<<dim3((d+127)/128,8),128>>>(a,float(.25*l.edge),phase.ptr);
+            checked(cudaGetLastError(),"MLFMA child center phases");
+        }
         if(l.shift.empty())return;
         std::vector<double3> unit;
         std::vector<double2> coeff;
@@ -318,6 +352,7 @@ struct Level {
         checked(cudaGetLastError(),"MLFMA synthesis");
     }
 };
+
 struct Solver {
     std::vector<std::unique_ptr<Level>> layers[2];
     // Translated fields accumulate from the start. Only the current
@@ -379,7 +414,7 @@ struct Solver {
                         const int p=c.words()>l.words()?1-t:t;
                         longitude<false><<<(rows*2*a.n+127)/128,128>>>(rows,2*c.a.n,2*a.n,
                             l.phi.view(),outgoing(c)+p*c.words()/2,temp);
-                        ascend<<<l.grid(),128>>>(a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/2);
+                        ascend<<<l.grid(),128>>>(a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/2,l.phase.ptr);
                     }
                 }
                 // At n=1024, 2*n*n directions need 65536 warps, one more
@@ -393,16 +428,33 @@ struct Solver {
             for(int h=int(ls.size())-1;h>0;h--){
                 auto& l=*ls[h];auto& c=*ls[h-1];
                 auto a=l.a;
-                int rows=c.a.boxes*2*c.a.n;
                 F* temp=down+l.off+l.words();
-                for(int p=0;p<2;p++) {
-                    descend<<<dim3((c.a.n*2*a.n+127)/128,c.a.boxes),128>>>(a,c.a.n,l.thetaT.view(),
-                        l.owner.ptr,down+l.off+p*l.words()/2,temp);
-                    longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
-                        l.phiT.view(),temp,down+c.off+p*c.words()/2);
+                // Share the polar taps and complex shift across all four
+                // components. Use only dead words above the parent field.
+                // The arena holds at least a second parent (one child
+                // tile) and one polarization across the whole child level.
+                const size_t gap=arena.capacity-l.off-l.words();
+                const size_t tile=8ULL*c.a.n*a.n;
+                const int span=int(std::min<size_t>(c.a.boxes,gap/tile));
+                if(!span)throw std::logic_error("MLFMA descent workspace too small");
+                for(int first=0;first<c.a.boxes;first+=span) {
+                    const int count=std::min(span,c.a.boxes-first),rows=count*2*c.a.n;
+                    descend<<<dim3((c.a.n*2*a.n+127)/128,count),128>>>(a,c.a.n,l.thetaT.view(),
+                        l.owner.ptr,down+l.off,temp,l.phase.ptr,first);
+                    for(int p=0;p<2;p++){
+                        longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
+                            l.phiT.view(),temp+size_t(p)*rows*2*a.n,
+                            down+c.off+p*c.words()/2+size_t(2)*first*c.a.d);
+                    }
                 }
             }
-            receive<<<(g.nodes+3)/4,dim3(32,4)>>>(g,ls[0]->a,down,ls[0]->owner.ptr,b,m?-1.f:1.f);
+            const auto leaf=ls[0]->a;
+            const auto owner=ls[0]->owner.ptr;
+            const dim3 threads(32,4);
+            const int blocks=(g.nodes+3)/4;
+            if(!m)receive<true,true><<<blocks,threads>>>(g,leaf,down,owner,b,1.f);
+            else if(leaf.k.y==0.f)receive<false,true><<<blocks,threads>>>(g,leaf,down,owner,b,-1.f);
+            else receive<false,false><<<blocks,threads>>>(g,leaf,down,owner,b,-1.f);
         }
         checked(cudaGetLastError(),"MLFMA plane waves");
     }

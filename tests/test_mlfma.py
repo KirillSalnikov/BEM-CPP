@@ -40,6 +40,9 @@ def test_shared_plane_wave_storage(compact, extent):
     xyz = np.random.default_rng(42).uniform(-extent, extent, (240, 3))
     plan = Tree(xyz).plan(1.465, compact=compact)
     levels = plan["mlfma_tree"]
+    assert plan["mlfma_phase_bytes"] == sum(
+        8 * 8 * 2 * n**2 for row in levels[1:] for n in row["polar"]
+    )
     cap = plan["mlfma_workspace_bytes"] // 8
     slabs = tmp = 0
     for medium in (0, 1):
@@ -55,6 +58,18 @@ def test_shared_plane_wave_storage(compact, extent):
                 assert low + work <= cap - sizes[i-1]  # longitude
                 assert low + work <= cap - size  # ascent
                 assert high + work <= cap  # descent
+                # A child box holds two polarizations, each with two components.
+                # A short last tile may use only part of the free suffix.
+                tile = 8 * prev["polar"][medium] * levels[i]["polar"][medium]
+                span = min(prev["boxes"], (cap - high) // tile)
+                assert span >= 1
+                completed = 0
+                for first in range(0, prev["boxes"], span):
+                    count = min(prev["boxes"] - first, span)
+                    assert high + tile * count <= cap
+                    assert first == completed
+                    completed += count
+                assert completed == prev["boxes"]
                 # Check lifetimes in the shared suffix with explicit
                 # half-open intervals for the two incident polarizations.
                 def halves(span):
