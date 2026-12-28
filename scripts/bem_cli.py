@@ -754,7 +754,7 @@ def validate(a):
     if not a.krylov and any(
         v is not None for v in (a.gmres_restart, a.gmres_limit, a.gmres_rtol, a.gmres_window_mib,
                                 a.gmres_recycle, a.gmres_check_period, a.gmres_block,
-                                a.gmres_coarse, a.gmres_quadrature, a.gmres_refine)
+                                a.gmres_coarse, a.gmres_quadrature, a.gmres_refine, a.gmres_panels)
     ):
         raise ValueError("параметры --gmres-* применяются только с --krylov")
     if a.stream_bits is not None and not a.stream_lu:
@@ -987,7 +987,7 @@ def general_inputs(a):
             v: getattr(a, v)
             for v in ("gmres_restart", "gmres_limit", "gmres_rtol", "gmres_window_mib",
                       "gmres_recycle", "gmres_check_period", "gmres_block", "gmres_coarse",
-                      "gmres_quadrature", "gmres_refine", "pfft_batch", "pfft_backend",
+                      "gmres_quadrature", "gmres_panels", "gmres_refine", "pfft_batch", "pfft_backend",
                       "pfft_step", "pfft_width", "pfft_radius")
             if getattr(a, v) is not None
         },

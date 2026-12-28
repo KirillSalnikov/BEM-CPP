@@ -160,7 +160,7 @@ def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0):
 def memory(
     corners, layout, edge, reach, restart, parents, *,
     budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None, recycle=0,
-    block=0, coarse=0, check_period=1, pfft_batch=2, pfft_grouped=False,
+    block=0, coarse=0, panels="warp", check_period=1, pfft_batch=2, pfft_grouped=False,
     pfft_step=1.18, pfft_width=12, pfft_radius=14.,
 ):
     """Count near intervals via a ball query and exact point-triangle distances."""
@@ -227,7 +227,13 @@ def memory(
         intervals += close + count
         near += count * (close + count)
         packed += count * (3 * close - 2 * same + count) * 32
-    tables = n * (40 + 24) + 12 * intervals
+    # Each tile owns up to 8 corrected target rows from one source
+    # patch. Budget the worst case, including every incomplete group.
+    panel_bytes = 0 if panels == "warp" else (32 + 8 * 8) * intervals
+    compressed = panels in ("compact", "compact-tensor")
+    if compressed:
+        panel_bytes += packed // 2 + 4 * intervals
+    tables = n * (40 + 24) + 12 * intervals + panel_bytes
     # Arnoldi basis, two work vectors, pairs of corrections and their
     # operator images, plus the saved incoming residual when recycling.
     steps = restart + recycle
@@ -335,7 +341,8 @@ def memory(
         )
         scratch = max(coarse_bytes + max(basis + block_bytes, setup), coarse_setup, (256 << 20) + maps)
         if auto and candidate and (
-            blocks * candidate > 2 * n or fixed + scratch + packed > int(budget * 2**30)
+            blocks * candidate > 2 * n or fixed + scratch + (min(window_mib << 20, packed)
+            if compressed else packed) > int(budget * 2**30)
         ):
             continue
         fixed += scratch
@@ -345,9 +352,11 @@ def memory(
         by_target *= 32
         if int(by_target.sum()) != packed:
             raise ArithmeticError("inconsistent GMRES row lengths")
-        resident, stage, windows = bands(by_target, int(budget * 2**30) - fixed, window_mib << 20)
+        capacity = 0 if compressed else int(budget * 2**30) - fixed
+        resident, stage, windows = bands(by_target, capacity, window_mib << 20)
     return dict(
         **extra,
+        gmres_panel_bytes=panel_bytes,
         gmres_near_pairs=near,
         gmres_planar_pairs=planar,
         gmres_near_gib=packed / 2**30,
@@ -381,7 +390,7 @@ def host_memory(resources, patches, q, check):
     resources.update(gmres_ray_stream=stream, gmres_rhs_columns=columns)
     common = n * (32 * columns + 512) + patches * 1536 + resources["gmres_maps_bytes"]
     # Reuse the near list memory by releasing each band after assembly.
-    prepare = 160 * resources["gmres_intervals"] + n * 96
+    prepare = (224 if resources.get("gmres_panel_bytes") else 160) * resources["gmres_intervals"] + n * 96
     if "d6h_map_bytes" in resources:
         prepare += resources["d6h_map_bytes"] + n + patches * 24 * 4
     solve = round(resources["gmres_host_near_gib"] * 2**30)

@@ -559,6 +559,7 @@ def solve(
     gmres_block=0,
     gmres_coarse=0,
     gmres_quadrature="double",
+    gmres_panels="warp",
     gmres_refine=False,
     gmres_recycle=0,
     gmres_check_period=1,
@@ -660,6 +661,13 @@ def solve(
         q = 2 * len(rays)
     faces = len(mesh.triangles)
     corners = mesh.corners
+    panel_modes = ("warp", "gemm", "tensor", "compact", "compact-tensor")
+    if (gmres_panels not in panel_modes or
+            (gmres_panels != "warp" and (not krylov or pfft_d6h in ("near", "lists")))):
+        raise ValueError("--gmres-panels requires --krylov with uncompressed intervals")
+    panel_mode = panel_modes.index(gmres_panels)
+    if panel_mode >= 3 and gmres_window_mib is None:
+        gmres_window_mib = 64
     if gmres_window_mib is not None and (
         not krylov or type(gmres_window_mib) is not int or not 1 <= gmres_window_mib <= 8192
     ):
@@ -846,7 +854,7 @@ def solve(
                 parents,
                 budget=resources["gpu_array_budget_gib"],
                 recycle=gmres_recycle,
-                block=gmres_block, coarse=gmres_coarse,
+                block=gmres_block, coarse=gmres_coarse, panels=gmres_panels,
                 check_period=gmres_check_period,
                 window_mib=gmres_window_mib,
                 pfft=pfft,
@@ -941,6 +949,7 @@ def solve(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol,
             gmres_recycle=gmres_recycle, gmres_check_period=gmres_check_period, gmres_block=gmres_block,
             gmres_coarse=gmres_coarse, gmres_quadrature=gmres_quadrature, gmres_refine=gmres_refine,
+            gmres_panels=gmres_panels,
         )
         if pfft_d6h:
             report["pfft_d6h"] = pfft_d6h
@@ -1016,6 +1025,7 @@ def solve(
                 + (f"levels {gmres_coarse} {int(gmres_quadrature == 'mixed')}\n"
                    if gmres_coarse or gmres_quadrature == "mixed" else "")
                 + ("refine\n" if gmres_refine else "")
+                + (f"batches {panel_mode}\n" if panel_mode else "")
                 + (f"fft {pfft_batch or 2} {(None, 'cufft', 'auto').index(pfft_backend)} "
                    f"{pfft_step} {pfft_width} {pfft_radius}\n"
                    if pfft_batch == 1 or pfft_backend or custom_fft else "")
@@ -1118,11 +1128,15 @@ def solve(
                 or report.get("gmres_recycle_requested", 0) != gmres_recycle
                 or report.get("gmres_check_period_requested", 1) != gmres_check_period
                 or report.get("gmres_block_requested", 0) != gmres_block
+                or report.get("gmres_panel_mode", 0) != panel_mode
+                or report.get("gmres_panel_bytes", 0) != resources["gmres_panel_bytes"]
+                or (panel_mode and not 0 < report.get("gmres_panel_applications", 0) < report["gmres_applications"])
                 or report.get("gmres_coarse_requested", 0) != gmres_coarse
                 or report.get("gmres_mixed_quadrature", False) != (gmres_quadrature == "mixed")
                 or (gmres_refine and (report.get("accumulation_bits") != 64
                     or report.get("defect_sites") != npnt or report.get("defect_rays") != q // 2
-                    or not 0 <= report.get("correction_relative", -1) <= 0.002))
+                    or report.get("correction_rtol") != 1.e-4
+                    or not 0 <= report.get("correction_relative", -1) <= report["correction_rtol"]))
                 or any(report.get(key, 0) != resources[key] for key in
                        ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes",
                         "gmres_coarse_sites", "gmres_coarse_bytes", "gmres_coarse_setup_bytes"))
@@ -1134,7 +1148,8 @@ def solve(
                 or report.get("gmres_window_bytes") != round(resources["gmres_window_gib"] * GIB)
                 or report.get("gmres_storage_bytes") != round(resources["gmres_near_gib"] * GIB)
                 or report.get("gmres_upload_bytes")
-                != report["gmres_applications"] * report["gmres_host_bytes"]
+                != (report["gmres_applications"] - (report.get("gmres_panel_applications", 0)
+                    if panel_mode >= 3 else 0)) * report["gmres_host_bytes"]
             ):
                 raise RuntimeError("inconsistent GMRES storage plan, check the facets_cuda build")
             if stream_lu and (

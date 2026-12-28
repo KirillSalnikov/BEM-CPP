@@ -7,6 +7,7 @@ namespace mfree {
 
 #include "matvec.cuh"
 #include "near_orbit.hpp"
+#include "panel_products.cuh"
 template<bool reuse=false>
 __global__ void corrected_field(Layout g,const F* in,F* out,int first,int end,const unsigned* rev=nullptr) {
     const int i=first+blockDim.y*blockIdx.x+threadIdx.y,lane=threadIdx.x;
@@ -79,10 +80,11 @@ struct Operator {
     DeviceBuffer<unsigned> rev;
     DeviceBuffer<int> target_row,source_image;
     DeviceBuffer<float4> source;
-    bool fast=false;
+    bool fast=false,solving_defect=false;
     DeviceBuffer<float2> saved;
     // Each band owns entire targets. Slot indices restart at zero per band.
-    struct Band {int first,end;size_t offset,items;};
+    struct Band {int first,end;size_t offset,items;TileRange tiles{};};
+    PanelProducts panels;
     std::vector<Band> bands;
     std::unique_ptr<float2[]> host;
     size_t resident=0,tables=0;
@@ -157,7 +159,9 @@ struct Operator {
                 <<orbit.reverse.size()*sizeof(unsigned)<<" bytes for maps"<<std::endl;
         }
         stats.storage=used*unit;
-        const size_t metadata=size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range)
+        if(shared && opts.panels)throw std::invalid_argument("grouped panels require uncompressed intervals");
+        stats.panel_bytes=panels.plan(opts.panels,nranges,stats.storage);
+        const size_t metadata=stats.panel_bytes+size_t(np)*(sizeof(PointData)+sizeof(Plane))+nranges*sizeof(Range)
                              +orbit.reverse.size()*sizeof(unsigned)
                              +(orbit.target_row.size()+orbit.source_image.size())*sizeof(int);
         const int steps=opts.restart+opts.recycle;
@@ -210,8 +214,10 @@ struct Operator {
         const size_t fixed=metadata+scratch+stats.ml_bytes;
         if(opts.fft_reserve>=opts.budget)throw std::runtime_error("insufficient memory for pFFT");
         const size_t near_budget=opts.budget-opts.fft_reserve;
-        size_t limit=used;
-        if(opts.window && fixed+stats.storage>near_budget) {
+        // Compact panels keep all original weights in RAM. Only direct
+        // checks (and preconditioner setup) read those FP32 bands.
+        size_t limit=panels.small()?0:used;
+        if(!panels.small() && opts.window && fixed+stats.storage>near_budget) {
             limit=near_budget>fixed+opts.window?(near_budget-fixed-opts.window)/unit:0;
         }
         int first=0;
@@ -242,7 +248,9 @@ struct Operator {
         std::vector<PointData> coordinates;
         std::vector<Plane> frames;
         coordinates.reserve(np);frames.reserve(np);offsets.reserve(nranges);
-        for(const auto& band:bands) {
+        std::vector<int> last_tile(opts.panels?2*g.triangles.size():0);
+        for(auto& band:bands) {
+            const int start_row=int(offsets.size());
             if(band.items>2147483647ULL)throw std::runtime_error("GMRES band exceeds packed indexing limit");
             size_t slot=0;
             for(int i=band.first;i<band.end;++i) {
@@ -263,6 +271,11 @@ struct Operator {
                 frames.push_back({{float(a.x),float(a.y),float(a.z)},{float(b.x),float(b.y),float(b.z)}});
             }
             if(slot!=band.items)throw std::logic_error("inconsistent GMRES near band");
+            if(opts.panels)band.tiles=panels.append(last_tile,near,band.first,band.end,start_row);
+        }
+        if(opts.panels) {
+            stats.panel_tiles=panels.list.size();
+            panels.allocate(nranges,stats.storage);
         }
         if(shared)rev.put(orbit.reverse.data(),orbit.reverse.size());
         mapped::upload(sites,coordinates);mapped::upload(planes,frames);mapped::upload(intervals,offsets);
@@ -295,6 +308,12 @@ struct Operator {
                 std::vector<mapped::JobPair>().swap(near[i]);
             }
             for(bool flat:{false,true})if(!jobs[flat].empty())flush(flat);
+            if(panels.small()) {
+                Layout tmp{};
+                tmp.intervals=intervals.ptr;
+                tmp.saved=reinterpret_cast<F*>(dst);
+                panels.pack(tmp,band.offset,band.tiles);
+            }
             if(streamed)saved.get(host.get()+4*(band.offset-resident),4*band.items,4*resident);
         }
         stats.peak=tables+std::max(info.temporary_bytes,work);
@@ -441,9 +460,13 @@ struct Operator {
         {
             direct_field(b);
         }
+        // Use the unrounded weights for the defect solve too. Their
+        // dynamic range can matter far more than that of the initial RHS.
+        const bool grouped=panels.mode && !exact && !solving_defect;
+        if(grouped)++stats.panel_calls;
         for(const auto& band:bands) {
             Layout local=view;
-            if(band.offset>=resident) {
+            if(band.offset>=resident && !(grouped && panels.small())) {
                 float2* dst=saved.ptr+4*resident;
                 const auto* src=host.get()+4*(band.offset-resident);
                 const size_t bytes=band.items*4*sizeof(float2);
@@ -452,6 +475,10 @@ struct Operator {
                 checked(cudaMemcpy(dst,src,bytes,cudaMemcpyHostToDevice),"upload GMRES near band");
                 stats.uploaded+=bytes;
                 local.saved=reinterpret_cast<F*>(dst);
+            }
+            if(grouped) {
+                panels.multiply(local,band.offset,band.tiles,band.first,band.end,a,b);
+                continue;
             }
             const int blocks=(band.end-band.first+3)/4;
             if(rev.ptr)corrected_field<true><<<blocks,dim3(32,4)>>>(local,a,b,band.first,band.end,rev.ptr);
@@ -502,10 +529,12 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
             ++result.defect_rays;
             if(norm>0.) {
                 KrylovOptions corr=opts;
-                corr.tolerance=.002;
+                corr.tolerance=KrylovOptions::correction_rtol;
                 corr.check_period=1;
                 result.iterations=0;
+                op.solving_defect=true;
                 run(corr);
+                op.solving_defect=false;
                 result.correction_iterations+=result.iterations;
                 result.correction_relative=std::max(result.correction_relative,result.residual);
             }

@@ -109,6 +109,12 @@ struct Job {
                 if(!(input>>tag) || tag!="refine")throw std::invalid_argument("invalid GMRES refinement");
                 gmres.refine=true;
             }
+            input>>std::ws;
+            if(input.peek()=='b') {
+                std::string tag;
+                if(!(input>>tag>>gmres.panels) || tag!="batches" || gmres.panels<1 || gmres.panels>4)
+                    throw std::invalid_argument("invalid grouped GMRES panels");
+            }
 #ifdef PRISM_PFFT
             input>>std::ws;
             if(input.peek()=='f') {
@@ -129,7 +135,7 @@ struct Job {
                 input>>mode;
                 if(mode!="d6h-near" && mode!="d6h-lists")
                     throw std::invalid_argument("invalid pFFT orbit mode");
-                if(gmres.block || gmres.coarse)throw std::invalid_argument("blocks require uncompressed near intervals");
+                if(gmres.block || gmres.coarse || gmres.panels)throw std::invalid_argument("blocks require uncompressed near intervals");
                 gmres.near_orbits=true;
                 gmres.correction_orbits=mode=="d6h-lists";
             }
@@ -805,6 +811,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_recycle_requested",job.gmres.recycle);
         field("gmres_check_period_requested",job.gmres.check_period);
         field("gmres_block_requested",job.gmres.block);
+        field("gmres_panel_mode",job.gmres.panels);
+        field("gmres_panel_bytes",iterative.panel_bytes);
+        field("gmres_panel_tiles",iterative.panel_tiles);
+        field("gmres_panel_applications",iterative.panel_calls);
         field("gmres_coarse_requested",job.gmres.coarse);
         field("gmres_coarse_sites",iterative.coarse_sites);
         field("gmres_coarse_bytes",iterative.coarse_bytes);
@@ -814,7 +824,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         if(refine) {
             field("defect_sites",np);field("defect_rays",iterative.defect_rays);
             field("defect_relative",iterative.defect_relative);field("defect_s",iterative.defect_s);
-            field("correction_s",iterative.correction_s);field("correction_rtol",.002);
+            field("correction_s",iterative.correction_s);field("correction_rtol",KrylovOptions::correction_rtol);
             field("correction_iterations",iterative.correction_iterations);
             field("correction_relative",iterative.correction_relative);field("accumulation_bits",64);
         }

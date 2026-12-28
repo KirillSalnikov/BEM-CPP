@@ -1471,3 +1471,66 @@ def test_column_krylov_refuses_unverified_exit(tmp_path):
     with pytest.raises(SystemExit):
         bem_cli.main(args)
     assert not (output / "mueller.npz").exists()
+
+
+@pytest.mark.parametrize("loss", [0., .009653489])
+def test_facets_coarse_identity(tmp_path, loss):
+    """For singleton groups RAP is the full normalized operator, including distant pairs."""
+    from scripts import facets, mesh
+
+    shape = mesh.load_mesh("prism", 3.04, aspect=1.46)
+    opts = dict(task="fixed", index=1.465, loss=loss, density=.58, reach=1.1, quad=6,
+                theta=np.linspace(0, 180, 19), incident=(51., 27., 8.), check=-1, scratch=tmp_path)
+    exact = facets.solve(shape, device="cpu", threads=2, bits=64, **opts)
+    result = facets.solve(shape, device="cuda", threads=2, krylov=True,
+                          gmres_coarse=1, gmres_block=0, **opts)
+    r = result.report
+    assert r["gmres_coarse_sites"] == r["points"]
+    assert 0 < r["gmres_planar_pairs"] < r["gmres_near_pairs"] < r["points"]**2
+    assert r["gmres_iterations"] <= 2 and r["gmres_residual"] <= 3.e-6
+    assert r["residual_max"] < 5.e-5 and r["residual_columns"] == 2
+    assert np.max(abs(exact.matrix - result.matrix) / exact.matrix[:, :1, :1]) < 2.e-4
+    assert np.max(abs(exact.jones - result.jones)) / np.max(abs(exact.jones)) < 2.e-5
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("mode", ["warp", "gemm", "tensor", "compact", "compact-tensor"])
+@pytest.mark.parametrize("sampled", [False, True])
+def test_facets_batched_panels_and_refinement(tmp_path, mode, sampled):
+    """All panel products still have an independent, uncompressed CPU FP64 reference."""
+    from scripts import facets, mesh
+
+    shape = mesh.load_mesh("prism", 3.04, aspect=1.46)
+    opts = dict(task="numeric-average" if sampled else "fixed", index=1.465, loss=.009653489,
+                density=.58, reach=2.1, quad=6, max_patch_edge=4., theta=np.linspace(0, 180, 7),
+                check=32 if sampled else -1, scratch=tmp_path)
+    if sampled:
+        opts.update(rqmc=(4, 1, 6), seed=773)
+    exact = facets.solve(shape, device="cpu", threads=2, bits=64, **opts)
+    extra = dict(krylov=True, gmres_panels=mode, gmres_restart=12, gmres_coarse=7,
+                 gmres_block=16, gmres_window_mib=1, gmres_quadrature="mixed")
+    mem = facets.solve(shape, device="cuda", threads=2, plan=True, **extra, **opts).report["resources"]
+    with facets.Session(device="cuda", threads=2) as session:
+        try:
+            result = session.solve(shape, **opts, **extra, gmres_refine=True,
+                                   gpu_arrays_gib=mem["gmres_fixed_gib"] + 1/1024)
+        except RuntimeError as err:
+            if "TF32 panels need" in str(err):
+                pytest.skip("CUDA architecture lacks TF32")
+            raise
+    r = result.report
+    assert r["gmres_host_bytes"] == r["gmres_storage_bytes"] and r["gmres_windows"] > 1
+    assert r["gmres_panel_mode"] == ("warp", "gemm", "tensor", "compact", "compact-tensor").index(mode)
+    assert bool(r["gmres_panel_tiles"]) == bool(r["gmres_panel_applications"]) == (mode != "warp")
+    assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
+    assert r["accumulation_bits"] == 64 and r["gmres_mixed_quadrature"]
+    assert r["defect_sites"] == r["points"] and r["defect_rays"] == (4 if sampled else 1)
+    assert 0 < r["correction_relative"] <= r["correction_rtol"] and r["correction_iterations"] > 0
+    assert r["residual_max"] < .02 * r["defect_relative"]
+    assert np.max(abs(exact.matrix - result.matrix) / exact.matrix[:, :1, :1]) < 1.e-6
+    if sampled:
+        for key in ("incident_frames_deg", "replica_means_um2_per_sr"):
+            np.testing.assert_allclose(result.orientation[key], exact.orientation[key], rtol=2e-6, atol=1e-10)
+    else:
+        assert np.max(abs(exact.jones - result.jones))/np.max(abs(exact.jones)) < 1.e-7
+    assert not list(tmp_path.iterdir())

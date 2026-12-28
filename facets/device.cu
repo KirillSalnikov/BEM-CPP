@@ -6,6 +6,7 @@
 #include "near_index.hpp"
 #include "../surface/cuda.hpp"
 #include <memory>
+#include <cuda_fp16.h>
 #ifdef PRISM_MLFMA
 #include "../experiments/mlfma/tree.hpp"
 #endif

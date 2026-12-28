@@ -18,9 +18,9 @@ def arguments(p, positive):
     group.add_argument("--gmres-pair", choices=PAIRS, help="присоединить противоположный или зеркальный участок")
     p.add_argument("--gmres-quadrature", choices=("double", "mixed"),
                        help="формирование весов FP64 либо с короткими суммами FP32, хранение FP32")
-    group.add_argument("--gmres-panels", choices=PANELS,
+    p.add_argument("--gmres-panels", choices=PANELS,
                        help="warp по точкам, gemm по панелям, tensor с TF32, compact с весами FP16 "
-                            "для pFFT, compact-tensor также упаковывает вход GEMM в FP16. "
+                            "(D6h требует pFFT), compact-tensor включает тензорные ядра. "
                             "Прямые проверки используют исходные веса FP32")
     p.add_argument("--gmres-coarse", type=int, help="сколько узлов объединять во втором уровне, 0 отключает его")
     p.add_argument("--gmres-recycle", type=int, help="число сохраняемых поправок GMRES, для facets до половины перезапуска")
@@ -41,7 +41,7 @@ def arguments(p, positive):
 
 
 def options(a):
-    names = ("gmres_pair", "gmres_panels", "gmres_check_kernel", "gmres_sectors")
+    names = ("gmres_pair", "gmres_check_kernel", "gmres_sectors")
     if not (a.krylov and not a.generic):
         if any(getattr(a, k) is not None for k in names):
             raise ValueError("параметры итерационного решателя D6h требуют --krylov на призме")

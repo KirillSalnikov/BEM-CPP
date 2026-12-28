@@ -311,3 +311,35 @@ def test_native_compact_panels(plan):
     assert streamed["pfft_batch"] == 1 and fast["pfft_batch"] == 2
     assert streamed["resources"]["pfft_grid"] == r["pfft_grid"]
     assert streamed["resources"]["gpu_estimate_gib"] < r["gpu_estimate_gib"] - 2
+
+
+def test_irregular_gmres_multilevel_replay(plan):
+    body = ["--ka", 5, "--shape", "sphere", "--task", "fixed", "--density", .58]
+    for panels in ("warp", "gemm", "tensor", "compact", "compact-tensor"):
+        report = plan(*body, "--device", "cuda", "--krylov", "--gmres-panels", panels,
+                      "--gmres-block", 32, "--gmres-quadrature", "mixed", "--gmres-coarse", 8,
+                      "--gmres-refine", "--gmres-window-mib", 1)
+        flags = report["optimization"]["flags"]
+        assert {"--gmres-block", "--gmres-coarse", "--gmres-panels", "--gmres-quadrature",
+                "--gmres-refine", "--gmres-window-mib"} <= set(flags)
+        replay = plan(*body, *flags)
+        assert replay["gmres_panels"] == panels
+        assert replay["gmres_coarse"] == 8 and replay["gmres_quadrature"] == "mixed"
+        assert replay["gmres_refine"]
+        info = report["resources"]
+        assert replay["resources"]["gpu_array_gib"] == info["gpu_array_gib"]
+        assert (info["gmres_panel_bytes"] > 0) == (panels != "warp")
+        if panels.startswith("compact"):
+            assert info["gmres_windows"] > 1 and info["gmres_resident_gib"] == 0
+            assert info["gmres_host_near_gib"] == info["gmres_near_gib"]
+
+
+def test_irregular_gmres_unsupported_modes(plan):
+    opts = ["--ka", 5, "--method", "facets", "--shape", "prism", "--task", "fixed",
+            "--device", "cuda", "--density", .58]
+    for extra in (["--gmres-coarse", 8], ["--gmres-refine"], ["--gmres-panels", "warp"],
+                  ["--gmres-quadrature", "double"],
+                  ["--krylov", "--gmres-coarse", 8, "--pfft", "--pfft-d6h", "lists"],
+                  ["--krylov", "--gmres-panels", "gemm", "--pfft", "--pfft-d6h", "near"]):
+        with pytest.raises(SystemExit):
+            plan(*opts, *extra)

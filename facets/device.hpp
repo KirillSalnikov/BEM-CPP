@@ -26,8 +26,9 @@ struct KrylovOptions {
     int fft_batch=2,fft_width=12;
     double fft_step=1.18,fft_radius=14.;
     int restart=0,limit=0,recycle=0,check_period=1,block=0;
-    int coarse=0;
+    int coarse=0,panels=0;
     bool mixed=false,refine=false;
+    static constexpr double correction_rtol=1.e-4;
     double tolerance=0.;
     size_t budget=0,window=0,fft_reserve=0;
     std::vector<int> parent;
@@ -55,6 +56,8 @@ struct KrylovStats {
     double block_setup=0.;
     size_t coarse_sites=0,coarse_bytes=0,coarse_setup_bytes=0;
     double coarse_setup=0.;
+    size_t panel_bytes=0,panel_tiles=0;
+    int panel_calls=0;
     int correction_iterations=0,defect_rays=0;
     double defect_s=0.,defect_relative=0.,correction_s=0.,correction_relative=0.;
     bool fast=false;
