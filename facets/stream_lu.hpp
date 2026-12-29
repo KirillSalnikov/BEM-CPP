@@ -2,6 +2,7 @@
 // residual helpers. Only normalized upper blocks and Y reside on host.
 #pragma once
 #include <cstdlib>
+#include <future>
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -50,7 +51,7 @@ struct HostStripe {
         if(bytes()<=budget) {
 #ifdef __linux__
             // A private mapping never shares registered pages with other
-            // stripes. Touch once per huge page in parallel before pinning.
+            // stripes. Touch pages in parallel before pinning.
             if(register_pages) {
                 const size_t len=bytes();
                 void* raw=mmap(nullptr,len,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
@@ -59,7 +60,11 @@ struct HostStripe {
                     madvise(raw,len,MADV_HUGEPAGE);
                     constexpr size_t step=2<<20;
                     #pragma omp parallel for schedule(static) if(len>=8*step)
-                    for(size_t p=0;p<len;p+=step)std::memset(ptr+p,0,std::min(step,len-p));
+                    for(size_t p=0;p<len;p+=step) {
+                        // Private anonymous memory is already zeroed. First
+                        // touch each physical page, also when THP is absent.
+                        for(size_t j=p;j<std::min(p+step,len);j+=4096)ptr[j]=0;
+                    }
                     const auto status=cudaHostRegister(raw,len,cudaHostRegisterDefault);
                     if(status==cudaSuccess) {
                         data.get_deleter()={Registered,len};
@@ -99,6 +104,8 @@ struct StreamTimes {
     double send=0.,get=0.,alloc=0.,release=0.;
     size_t pinned=0,pin_limit=0,registered=0,prefetched=0,drained=0;
     size_t upper=0,uploaded=0,downloaded=0;
+    int gauss_width=0;
+    bool gauss_project=false,gauss_back=false,gauss_tri=false;
     size_t cached=0,cached_rows=0,saved_upload=0,saved_download=0;
 };
 
@@ -129,21 +136,22 @@ struct RowPrefetch {
 // A_ij <- A_ij - A_ik X_kj. The last row block can have fewer
 // rows than the right factor. Both leading dimensions are explicit.
 inline void stream_update(FacetSolver<C>& g,int m,int n,int k,
-                          const C* left,const C* right,C* dest,bool tensor_update) {
+                          const C* left,const C* right,C* dest,bool tensor_update,int ldr=0) {
+    if(!ldr)ldr=k;
     auto l=reinterpret_cast<const cuComplex*>(left);
     auto r=reinterpret_cast<const cuComplex*>(right);
     auto d=reinterpret_cast<cuComplex*>(dest);
     if(tensor_update) {
-        int block=tensor::width(k);
+        int block=tensor::width(ldr);
         if(g.workspace.capacity*sizeof(cuComplex)<tensor::bytes(std::max(m,n),block))block=128;
         if(g.workspace.capacity*sizeof(cuComplex)<tensor::bytes(std::max(m,n),block))
             throw std::runtime_error("insufficient block update scratch");
         for(int p=0;p<k;p+=block)
             compensated_update(g.ctx.blas,m,n,std::min(block,k-p),l+size_t(p)*m,
-                               r+p,m,d,g.workspace.ptr,g.info.ptr,k);
+                               r+p,m,d,g.workspace.ptr,g.info.ptr,ldr);
     } else {
         const cuComplex minus{-1.f,0.f};
-        checked(cublasCgemm(g.ctx.blas,CUBLAS_OP_N,CUBLAS_OP_N,m,n,k,&minus,l,m,r,k,
+        checked(cublasCgemm(g.ctx.blas,CUBLAS_OP_N,CUBLAS_OP_N,m,n,k,&minus,l,m,r,ldr,
                             &tensor::one,d,m),"row Schur complement");
     }
 }
@@ -170,6 +178,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     }
     time.pin_limit=stream_pin_limit();
     const bool register_pages=stream_option("BEM_STREAM_REGISTER");
+    const bool async_pin=time.pin_limit && stream_option("BEM_STREAM_ASYNC_PIN");
+    int device=0;
+    if(async_pin)checked(cudaGetDevice(&device),"stream device");
     std::vector<HostStripe> host;
     host.reserve(count);
     RowPrefetch prefetch;
@@ -191,8 +202,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
                        g.geometry_bytes()+transient+stage.capacity+sizeof(int)*status.capacity+
                        cached_rhs.capacity);
     };
-    auto upload=[&](DeviceBuffer<C>& to,const unsigned char* data,size_t items,cudaStream_t stream=nullptr) {
-        to.reserve(items);
+    auto upload=[&](DeviceBuffer<C>& to,const unsigned char* data,size_t items,
+                    cudaStream_t stream=nullptr,size_t offset=0) {
+        to.reserve(offset+items);
         const double tic=seconds();
         auto send=[&](unsigned char* dst,const unsigned char* src,size_t len) {
             if(!stream)channel.send(dst,src,len);
@@ -202,11 +214,11 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
                 time.prefetched+=len;
             }
         };
-        if(!packed)send(reinterpret_cast<unsigned char*>(to.ptr),data,items*sizeof(C));
+        if(!packed)send(reinterpret_cast<unsigned char*>(to.ptr+offset),data,items*sizeof(C));
         else for(size_t k=0;k<items;k+=cells) {
             const size_t batch=std::min(cells,items-k);
             send(stage.ptr,data+22*k/4,22*batch/4);
-            unpack_rows(stage.ptr,to.ptr+k,int(batch),stream);
+            unpack_rows(stage.ptr,to.ptr+offset+k,int(batch),stream);
         }
         const double dt=seconds()-tic;
         time.transfer+=dt;
@@ -248,11 +260,27 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         time.get+=dt;
     };
     const size_t square=size_t(w)*w;
+    const bool gauss=g.fast && w>=8192 && stream_option("BEM_STREAM_GAUSS");
+    if(gauss)time.gauss_width=w>=10240?3072:2048;
+    time.gauss_project=g.fast && w>=8192 && q<=65535 && stream_option("BEM_STREAM_GAUSS_PROJECT");
+    time.gauss_back=g.fast && w>=10240 && q<=65535 && stream_option("BEM_STREAM_GAUSS_BACK");
+    const bool gauss_tri=g.fast && w>=8192 && stream_option("BEM_STREAM_GAUSS_TRI");
     stripe.reserve(size_t(w)*(n+q));
     g.a.reserve(square);
     g.b.reserve(square);
     for(int i=0;i<count;++i) {
         const int start=i*w,m=std::min(n-start,w),end=start+m;
+        // Register only this stripe, in parallel with its assembly and LU.
+        // A new CPU thread must use the solver's CUDA device and thread budget.
+        const int cols=n-end+q,bits=job.stream_bits,threads=job.threads;
+        const size_t budget=time.pin_limit-time.pinned;
+        std::future<HostStripe> pending;
+        if(async_pin && size_t(m)*cols*bits/4<=budget)
+            pending=std::async(std::launch::async,[=]() {
+                checked(cudaSetDevice(device),"register stripe device");
+                omp_set_num_threads(std::min(threads,2));
+                return HostStripe(m,cols,bits,budget,register_pages);
+            });
         // One contiguous w-by-(n+q) row stripe. The operator is generated
         // once, including near corrections across all block boundaries.
         auto before=seconds();
@@ -284,17 +312,25 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             const auto& row=host[k];
             const int pos=(k+1)*w;
             const C* left=stripe.ptr+size_t(k*w)*m;
-            for(int j=0;j<row.nc;j+=w) {
-                const int z=std::min(w,row.nc-j);
-                auto& next=slot?g.a:g.b;
+            // In three-product mode both prefetch slots fit in g.b.
+            // The whole diagonal buffer is available for the three tiles.
+            const int panel=gauss?w/2:w;
+            for(int j=0;j<row.nc;j+=panel) {
+                const int z=std::min(panel,row.nc-j);
+                auto& next=slot && !gauss?g.a:g.b;
+                const size_t off=gauss && slot?size_t(panel)*w:0;
                 if(overlap)
                     checked(cudaStreamWaitEvent(prefetch.copy,prefetch.used[slot],0),"wait for row slot");
-                upload(next,row.col(j),size_t(z)*w,overlap?prefetch.copy:nullptr);
+                upload(next,row.col(j),size_t(z)*w,overlap?prefetch.copy:nullptr,off);
                 if(overlap) {
                     checked(cudaEventRecord(prefetch.ready,prefetch.copy),"record row ready");
                     checked(cudaStreamWaitEvent(nullptr,prefetch.ready,0),"wait for row upload");
                 }
-                stream_update(g,m,z,w,left,next.ptr,stripe.ptr+size_t(pos+j)*m,g.fast);
+                C* dest=stripe.ptr+size_t(pos+j)*m;
+                if(gauss)gauss_update(g.ctx.blas,m,z,w,reinterpret_cast<const cuComplex*>(left),
+                            reinterpret_cast<const cuComplex*>(next.ptr+off),w,reinterpret_cast<cuComplex*>(dest),
+                            g.a.ptr,sizeof(C)*square,g.info.ptr,time.gauss_width);
+                else stream_update(g,m,z,w,left,next.ptr,dest,g.fast);
                 if(overlap) {
                     checked(cudaEventRecord(prefetch.used[slot],nullptr),"release row slot");
                     slot^=1;
@@ -314,7 +350,8 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         // Normalize the upper part, including Y_i = D_i^-1 B'_i.
         // No lower block or intermediate T file survives this step.
         before=seconds();
-        host.emplace_back(m,n-end+q,job.stream_bits,time.pin_limit-time.pinned,register_pages);
+        if(pending.valid())host.push_back(pending.get());
+        else host.emplace_back(m,cols,bits,budget,register_pages);
         time.alloc+=seconds()-before;
         auto& current=host.back();
         if(current.pinned())time.pinned+=current.bytes();
@@ -328,7 +365,9 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             const int z=std::min(m,current.nc-j);
             C* input=stripe.ptr+size_t(end+j)*m;
             if(drain) {
-                g.substitute(m,z,false,input);
+                const bool use_tri=gauss_tri && m>2048 && z>=2048;
+                g.substitute(m,z,false,input,use_tri);
+                time.gauss_tri|=use_tri;
                 checked(cudaEventRecord(prefetch.ready,nullptr),"record normalized upper panel");
                 checked(cudaStreamWaitEvent(prefetch.copy,prefetch.ready,0),"wait for normalized panel");
                 save(current.col(j),size_t(m)*z,false,input);
@@ -398,6 +437,14 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     }
     // Restore incident solutions back to front and accumulate P_i X_i.
     // Once a solution is known it replaces the stored Y_i in host memory.
+    std::future<void> releasing;
+    // Disjoint columns in the existing left buffer let the copy engine
+    // run ahead of substitution. Keep every GEMM reduction boundary and
+    // the full, possibly ragged, leading dimension of the right operand.
+    const bool pipeline=g.fast && prefetch.copy && time.pinned==time.upper &&
+                        stream_option("BEM_STREAM_BACK_PREFETCH");
+    const int chunk=time.gauss_back?2048:1024;
+    if(pipeline || time.gauss_project || time.gauss_back)g.a.reserve(square);
     for(int i=count-1;i>=0;--i) {
         auto& row=host[i];
         const int start=i*w,m=row.nr;
@@ -407,7 +454,7 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
         for(int j=i+1;j<count;++j) {
             auto& past=host[j];
             const int k=past.nr,offset=j*w-(start+m);
-            upload(g.a,row.col(offset),size_t(m)*k);
+            if(!pipeline && !time.gauss_back)upload(g.a,row.col(offset),size_t(m)*k);
             const size_t items=size_t(k)*q;
             const C* solved=nullptr;
             if(solutions[j]) {
@@ -424,10 +471,37 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
                 upload(g.obs,past.col(past.nc-q),items);
                 solved=g.obs.ptr;
             }
-            // The right operand may be much wider than the row block.
-            for(int p=0;p<q;p+=w)
-                stream_update(g,m,std::min(w,q-p),k,g.a.ptr,solved+size_t(k)*p,
-                              g.b.ptr+size_t(m)*p,g.fast);
+            if(pipeline) {
+                checked(cudaEventRecord(prefetch.used[0],nullptr),"release previous left factor");
+                checked(cudaStreamWaitEvent(prefetch.copy,prefetch.used[0],0),"wait for left factor");
+            }
+            const int step=pipeline || time.gauss_back?chunk:k;
+            for(int s=0;s<k;s+=step) {
+                const int z=std::min(step,k-s);
+                const int slot=time.gauss_back?(s/chunk)%2:0;
+                const size_t base=time.gauss_back?size_t(chunk)*m*slot:size_t(s)*m;
+                if(pipeline) {
+                    if(time.gauss_back && s>=2*chunk)
+                        checked(cudaStreamWaitEvent(prefetch.copy,prefetch.used[slot],0),"wait for left slot");
+                    upload(g.a,row.col(offset+s),size_t(m)*z,prefetch.copy,base);
+                    checked(cudaEventRecord(prefetch.ready,prefetch.copy),"record left factor");
+                    checked(cudaStreamWaitEvent(nullptr,prefetch.ready,0),"wait for left upload");
+                } else if(time.gauss_back)upload(g.a,row.col(offset+s),size_t(m)*z,nullptr,base);
+                if(time.gauss_back) {
+                    const size_t first=size_t(m)*2*chunk;
+                    if(q>65535)throw std::runtime_error("invalid Gauss back width");
+                    gauss_update(g.ctx.blas,m,q,z,g.raw(g.a)+base,
+                                 reinterpret_cast<const cuComplex*>(solved)+s,k,g.raw(g.b),g.a.ptr+first,
+                                 (square-first)*sizeof(C),g.info.ptr,chunk);
+                    if(pipeline)
+                        checked(cudaEventRecord(prefetch.used[slot],nullptr),"release left slot");
+                    continue;
+                }
+                // The right operand may be much wider than the row block.
+                for(int p=0;p<q;p+=w)
+                    stream_update(g,m,std::min(w,q-p),z,g.a.ptr+size_t(m)*s,
+                                  solved+size_t(k)*p+s,g.b.ptr+size_t(m)*p,g.fast,k);
+            }
         }
         if(solutions[i]) {
             save(solutions[i],size_t(m)*q,true);
@@ -439,12 +513,22 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
             channel.received+=size_t(m)*q*sizeof(C);
         } else capture(compressed,g.b.ptr,start,m);
         time.back+=seconds()-before;
+        // After the final solution has been captured no DMA or solver
+        // touches the host stripes. Join before allocating the CPU T matrix.
+        if(i==0 && async_pin && time.pinned)
+            releasing=std::async(std::launch::async,[device,rows=std::move(host)]() mutable {
+                checked(cudaSetDevice(device),"release stripe device");
+                rows.clear();
+            });
         before=seconds();
         prepare_modes(job,mesh,g,q,q,start/4,m/4);
         dense_waves(g.waves,q,g.modes.ptr,nullptr,g.obs.ptr,false);
         time.waves+=seconds()-before;
         before=seconds();
-        checked(cublasCgemm(g.ctx.blas,CUBLAS_OP_C,CUBLAS_OP_N,q,q,m,&tensor::one,
+        if(time.gauss_project)
+            gauss_update(g.ctx.blas,q,q,m,g.raw(g.obs),g.raw(g.b),m,g.raw(g.t),g.a.ptr,
+                         sizeof(C)*square,g.info.ptr,768,true);
+        else checked(cublasCgemm(g.ctx.blas,CUBLAS_OP_C,CUBLAS_OP_N,q,q,m,&tensor::one,
                            g.raw(g.obs),m,g.raw(g.b),m,&tensor::one,g.raw(g.t),q),
                 "sum block projections");
         checked(cudaDeviceSynchronize(),"block projection");
@@ -459,7 +543,8 @@ inline StreamTimes stream_project(const Job& job,const Products& mesh,FacetSolve
     time.updates+=time.back;
     time.uploaded=channel.sent;time.downloaded=channel.received;
     const double drop=seconds();
-    host.clear();
+    if(releasing.valid())releasing.get();
+    else host.clear();
     time.release=seconds()-drop;
     const double before=seconds();
     t=Matrix<C>(q,q);

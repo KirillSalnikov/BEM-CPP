@@ -476,7 +476,9 @@ def test_lu_vram_plan_without_gpu(tmp_path, capsys):
     assert not list(tmp_path.iterdir())
 
 
-def test_spherical_economy_frontier(tmp_path, capsys):
+def test_spherical_economy_frontier(tmp_path, capsys, monkeypatch):
+    # This offline plan assumes a 20 GiB budget independent of the test GPU.
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
     base = ["plan", "--shape", "sciice-column", "--device", "cuda", "--cavity-mu", .8,
             "--ka", 300, "--L", 507, "--mmax", 507, "--task", "analytic-average", "--save-t",
             "--ntheta", 181, "--lu-scratch", tmp_path, "--memory-gib", 49,

@@ -50,6 +50,71 @@ static void check_packing() {
     std::cout<<"22-bit normalized row storage guards passed\n";
 }
 
+// The same three-product kernel covers three different layouts: a
+// submatrix of the LU factor, a slice of the right-hand sides and A^H B.
+// Check each against independent complex<double> products including
+// leading-dimension padding and short final tiles.
+static void check_gauss(bool project) {
+    constexpr int k=2052,ldr=k+12,n=35,ld=4124;
+    const int m=project?4102:4100;
+    const int lda=project?ldr:ld;
+    std::vector<C> left(size_t(lda)*(project?m:k)),right(size_t(ldr)*n);
+    std::vector<C> out(size_t(ld)*n,C(0.0625f,-0.125f));
+    auto fill=[](std::vector<C>& a,int d) {
+        unsigned state=d;
+        auto value=[&](){
+            state=1664525u*state+1013904223u;
+            return float(int(state>>12)-(1<<19))*0x1p-22f;
+        };
+        for(auto& v:a)v=C(value(),value());
+    };
+    fill(left,7);fill(right,33);
+    DeviceBuffer<C> a,b,c;
+    DeviceBuffer<int> status;
+    DeviceBuffer<unsigned char> temp;
+    const size_t need=18ULL*2048*(4096+n)+12ULL*4096*n;
+    temp.reserve(need);
+    Handles h;
+    auto run=[&](size_t bytes) {
+        int f=0;
+        status.put(&f,1);
+        a.put(left.data(),left.size());
+        b.put(right.data(),right.size());
+        c.put(out.data(),out.size());
+        facets::gauss_update(h.blas,m,n,k,reinterpret_cast<cuComplex*>(a.ptr),
+            reinterpret_cast<cuComplex*>(b.ptr),ldr,reinterpret_cast<cuComplex*>(c.ptr),
+            temp.ptr,bytes,status.ptr,2048,project,ld);
+        status.get(&f,1);
+        return f;
+    };
+    if(run(need))throw std::runtime_error("unexpected three-product overflow");
+    c.get(out.data(),out.size());
+    double diff=0,power=0;
+    for(int j=0;j<n;++j) {
+        for(int i=m;i<ld;++i)
+            if(out[i+size_t(j)*ld]!=C(0.0625f,-0.125f))
+                throw std::runtime_error("modified three-product padding");
+        for(int i:{0,1,7,9,17,233,2786,4095,4096,m-1}) {
+            Z value(0.0625,-0.125);
+            for(int t=0;t<k;++t) {
+                const Z u=project?std::conj(Z(left[t+size_t(i)*lda])):-Z(left[i+size_t(t)*lda]);
+                value+=u*Z(right[t+size_t(j)*ldr]);
+            }
+            diff+=std::norm(value-Z(out[i+size_t(j)*ld]));
+            power+=std::norm(value);
+        }
+    }
+    const double gap=std::sqrt(diff/power);
+    std::cout<<"three-product "<<(project?"adjoint":"update")<<" relative gap "<<gap<<'\n';
+    if(!(gap<1.e-5))throw std::runtime_error("inaccurate three-product update");
+    bool rejected=false;
+    try {run(need-1);}
+    catch(const std::runtime_error& e) {rejected=std::string(e.what()).find("scratch")!=std::string::npos;}
+    if(!rejected)throw std::runtime_error("missed three-product workspace bound");
+    left[0]=C(400.f,200.f);
+    if(!run(need))throw std::runtime_error("missed three-product sum overflow");
+}
+
 int main() {
     try {
         check_packing();
@@ -79,6 +144,8 @@ int main() {
             reject("sm_80");
             return 0;
         }
+        check_gauss(false);
+        check_gauss(true);
         // Each of the three diagonal blocks, including the short last one.
         for(int index:{0,262,515}) {
             a(index,index)=a(index+1,index+1)=C(0,0);

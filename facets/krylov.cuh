@@ -125,7 +125,7 @@ struct Operator {
         }
 #ifdef PRISM_MLFMA
         compact=opts.compact_waves;
-        ml::Tree tree(g,near,compact);
+        ml::Tree tree(g,near,compact,opts.wave_leaf);
 #endif
         // Once the intervals are known, build bands from the same byte
         // counts as the external planner. Keeping whole targets in one

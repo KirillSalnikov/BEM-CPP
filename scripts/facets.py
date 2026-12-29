@@ -263,10 +263,17 @@ def tiled_so3():
     return mode == "1"
 
 
-def angular(work, L, wavelength, theta, threads):
+def native_so3():
+    mode = os.environ.get("BEM_SO3_NATIVE_T", "0")
+    if mode not in ("0", "1"):
+        raise ValueError("BEM_SO3_NATIVE_T must be 0 or 1")
+    return mode == "1" and tiled_so3()
+
+
+def angular(work, L, wavelength, theta, threads, native=False):
     """Haar average without imposing any plane of symmetry."""
     tfile = work / "t.bin"
-    if tfile.stat().st_size != 16 * (2 * L * (L + 2)) ** 2:
+    if tfile.stat().st_size != (8 if native else 16) * (2 * L * (L + 2)) ** 2:
         raise ValueError("invalid dense T size")
     np.deg2rad(theta).tofile(work / "theta.bin")
     subprocess.run(
@@ -278,7 +285,7 @@ def angular(work, L, wavelength, theta, threads):
             work / "theta.bin",
             work / "mean.bin",
             "1",
-            "dense-tiled" if tiled_so3() else "compact",
+            "dense-tiled-c64" if native else "dense-tiled" if tiled_so3() else "compact",
         ],
         env=environment(threads, False),
         check=True,
@@ -556,6 +563,7 @@ def solve(
     pfft_width=None,
     pfft_radius=None,
     mlfma=False,
+    mlfma_leaf=16,
     gmres_restart=96,
     gmres_block=0,
     gmres_coarse=0,
@@ -574,9 +582,14 @@ def solve(
     plan=False,
     quiet=False,
     session=None,
+    _ensemble_t=False,
 ):
     """Run a dense collocation solve. Only an explicit save_t retains a large file."""
     start = time.monotonic()
+    if type(mlfma_leaf) is not int or not 8 <= mlfma_leaf <= 32 or (
+        mlfma_leaf != 16 and mlfma != "compact"
+    ):
+        raise ValueError("a custom MLFMA leaf requires compact MLFMA and an integer from 8 to 32")
     if mlfma:
         solver_binary(device, pfft, mlfma)
         if not krylov:
@@ -631,6 +644,10 @@ def solve(
         raise ValueError("a direct plane-wave calculation does not use a T-matrix")
     if task == "tmatrix" and not plan and save_t is None:
         raise ValueError("task tmatrix requires an output T-matrix path")
+    # Explicitly retained T files always use the public complex128 format.
+    native_t = bits == 32 and native_so3() and (
+        (task == "analytic-average" and save_t is None) or (task == "tmatrix" and _ensemble_t)
+    )
     rays, rolls = None, None
     replicas = 1
     if rqmc is not None:
@@ -850,6 +867,8 @@ def solve(
         gpu_weights,
         verify_gpu,
     )
+    if native_t:
+        resources["temporary_t_gib"] *= 0.5
     stream_rows = None
     stream_reason = None
     if allow_stream:
@@ -903,6 +922,7 @@ def solve(
                 pfft_step=pfft_step, pfft_width=pfft_width, pfft_radius=pfft_radius,
                 ml_index=index if mlfma else None,
                 ml_compact=mlfma == "compact",
+                ml_leaf=mlfma_leaf,
             )
         )
         resources["gmres_refine"] = gmres_refine
@@ -999,6 +1019,7 @@ def solve(
                           pfft_step=pfft_step, pfft_width=pfft_width, pfft_radius=pfft_radius)
         if mlfma:
             report["mlfma_mode"] = "compact" if mlfma == "compact" else "standard"
+            report["mlfma_leaf"] = mlfma_leaf
         if gmres_window_mib is not None:
             report["gmres_window_mib"] = gmres_window_mib
     if density is not None:
@@ -1077,6 +1098,8 @@ def solve(
             )
             if mlfma == "compact":
                 (work / "mlfma_compact").touch()
+                if mlfma_leaf != 16:
+                    (work / "mlfma_leaf").write_text(f"{mlfma_leaf}\n", encoding="ascii")
             if gmres_window_mib is not None:
                 # The exact cuFFT work area is known only after making the
                 # plans. Use the same conservative byte count on both sides
@@ -1090,6 +1113,8 @@ def solve(
             )
         if tensor_lu:
             (work / "tensor_lu").touch()
+        if native_t:
+            (work / "native_t").touch()
         if gpu_tile:
             (work / "gpu_tile").write_text(f"{gpu_tile}\n", encoding="ascii")
         if verify_gpu:
@@ -1111,7 +1136,7 @@ def solve(
                 report.update(csca=0.0, cext=0.0, reciprocity=0.0, column_defect=0.0)
                 if save_t is not None:
                     with (work / "t.bin").open("xb") as file:
-                        file.truncate(16 * q * q)
+                        file.truncate((8 if native_t else 16) * q * q)
             if task != "tmatrix":
                 if rqmc is not None:
                     samples = np.zeros((replicas, len(theta), 4, 4))
@@ -1135,6 +1160,7 @@ def solve(
             if mlfma and (
                 not report.get("mlfma_applications")
                 or report.get("mlfma_compact", False) != (mlfma == "compact")
+                or report.get("mlfma_leaf", 16) != mlfma_leaf
                 or report["mlfma_local_pairs"] != resources["mlfma_local_pairs"]
                 or report["mlfma_bytes"] != round(resources["mlfma_gpu_gib"] * GIB)
             ):
@@ -1210,9 +1236,11 @@ def solve(
                 raise RuntimeError("rebuild facets_cuda to enable --stream-lu")
             if tensor_lu and not (report.get("tensor_lu") or report.get("lu_fallback")):
                 raise RuntimeError("rebuild facets_cuda to enable --tensor-lu")
+            if native_t and report.get("native_t_bytes") != 8 * q * q:
+                raise RuntimeError("rebuild facets to enable native T scratch")
             if task == "analytic-average":
                 before = time.monotonic()
-                matrix = angular(work, L, wavelength, theta, threads)
+                matrix = angular(work, L, wavelength, theta, threads, native_t)
                 report["so3_s"] = time.monotonic() - before
             elif rqmc is not None:
                 if report.get("rqmc_batches") != replicas:
@@ -1242,7 +1270,8 @@ def solve(
         if save_t is not None:
             shutil.move(work / "t.bin", save_t)
             report["t_file"] = save_t.name
-            report["t_layout"] = "complex128-little-endian-column-major-l-m-NM"
+            dtype = "complex64" if native_t else "complex128"
+            report["t_layout"] = f"{dtype}-little-endian-column-major-l-m-NM"
     report["wall_s"] = time.monotonic() - start
     return Result(report, theta, matrix, jones, sampling)
 

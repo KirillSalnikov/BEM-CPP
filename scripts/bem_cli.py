@@ -324,6 +324,10 @@ def common(p, ensemble=False):
         "--mlfma-compact", dest="mlfma", action="store_const", const="compact",
         help="MLFMA для --krylov с выбором по времени и контролем по прямому произведению",
     )
+    gpu.add_argument(
+        "--mlfma-leaf", type=int, metavar="N",
+        help="ребро нижней ячейки в единицах 1/k₀ для --mlfma-compact, 8–32, по умолчанию 16",
+    )
     fft.add_argument(
         "--pfft", action="store_true", help="FFT дальних взаимодействий для --krylov на D6h и facets"
     )
@@ -726,6 +730,8 @@ def validate(a):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
     if a.mlfma and not a.krylov:
         raise ValueError("--mlfma и --mlfma-compact требуют --krylov")
+    if a.mlfma_leaf is not None and (a.mlfma != "compact" or not 8 <= a.mlfma_leaf <= 32):
+        raise ValueError("--mlfma-leaf требует --mlfma-compact и целое число от 8 до 32")
     if a.pfft_d6h == "off":
         if not a.pfft:
             raise ValueError("--pfft-d6h off требует --pfft или --pfft-bricks")
@@ -981,6 +987,7 @@ def general_inputs(a):
         **({"lu_vram_gib": a.lu_vram_gib} if a.stream_lu and a.lu_vram_gib is not None else {}),
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
         **({"mlfma": a.mlfma} if a.mlfma else {}),
+        **({"mlfma_leaf": a.mlfma_leaf} if a.mlfma_leaf is not None else {}),
         **({"pfft": a.pfft} if a.pfft else {}),
         **({"pfft_d6h": a.pfft_d6h} if a.pfft_d6h else {}),
         **({"krylov": True} if a.krylov else {}),
@@ -1141,6 +1148,7 @@ def ensemble_average(a):
                     "gmres_residual",
                     "gmres_host_bytes",
                     "mlfma_mode",
+                    "mlfma_leaf",
                     "mlfma_first_gap",
                     "mlfma_audit_rejected",
                     "mlfma_timing_rejected",

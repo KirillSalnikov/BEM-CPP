@@ -458,6 +458,39 @@ def test_streamed_matches_resident_lu(tmp_path, fast, check, bits, monkeypatch, 
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.skipif(os.getenv("BEM_TEST_LARGE_CUDA") != "1", reason="needs 5 GiB of free GPU memory")
+def test_streamed_three_products(tmp_path, monkeypatch):
+    """Two unequal stripes, including a ragged solve, cache and adjoint projection."""
+    from scripts import facets, mesh
+
+    shape = mesh.load_mesh("sphere", 30, ref=0)
+    kw = dict(device="cuda", threads=2, index=1.465, loss=.009653489, order=35, check=32,
+              density=.55, quad=5, reach=2.3, stream_lu=True, stream_bits=22, tensor_lu=True,
+              scratch=tmp_path, gpu_arrays_gib=4.2, theta=np.linspace(0., 180., 181))
+    for key in ("PIN_GIB", "PREFETCH", "ASYNC_PIN", "BACK_PREFETCH"):
+        monkeypatch.setenv("BEM_STREAM_" + key, "1")
+    keys = ("GAUSS", "GAUSS_TRI", "GAUSS_BACK", "GAUSS_PROJECT")
+    for key in keys:
+        monkeypatch.setenv("BEM_STREAM_" + key, "0")
+    ref = facets.solve(shape, **kw)
+    if not ref.report["tensor_lu"]:
+        pytest.skip("tensor LU unavailable")
+    for key in keys:
+        monkeypatch.setenv("BEM_STREAM_" + key, "1")
+    for pinned in (True, False):
+        monkeypatch.setenv("BEM_STREAM_PIN_GIB", str(int(pinned)))
+        result = facets.solve(shape, lu_vram_gib=None if pinned else 0., **kw)
+        r = result.report
+        assert r["tensor_lu"] and not r["lu_fallback"] and r["stream_blocks"] == 2
+        assert r["stream_gauss_width"] and r["stream_gauss_back"] and r["stream_gauss_project"]
+        assert r["stream_gauss_tri"] is pinned
+        assert r["stream_pinned_bytes"] == (r["stream_upper_bytes"] if pinned else 0)
+        assert r["gpu_array_bytes"] <= r["resources"]["gpu_array_gib"] * facets.GIB
+        assert r["residual_max"] < 5.e-5
+        assert np.max(abs(result.matrix-ref.matrix) / ref.matrix[:, :1, :1]) < 1.e-4
+        assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("bits", [22, 32])
 def test_cached_back_substitution(tmp_path, bits, monkeypatch):
     from scripts import facets, mesh
@@ -471,8 +504,11 @@ def test_cached_back_substitution(tmp_path, bits, monkeypatch):
     with facets.Session(device="cuda", threads=2) as session:
         a = session.solve(body, lu_vram_gib=0, **opts)
     monkeypatch.setenv("BEM_STREAM_PREFETCH", "1")
+    monkeypatch.setenv("BEM_STREAM_ASYNC_PIN", "1")
+    monkeypatch.setenv("BEM_STREAM_BACK_PREFETCH", "1")
     with facets.Session(device="cuda", threads=2) as session:
         b = session.solve(body, **opts)
+        c = session.solve(body, lu_vram_gib=0, **opts)
     x, y = a.report, b.report
     assert x["stream_rhs_cache_rows"] == 0 < y["stream_rhs_cache_rows"]
     assert x["stream_drain_bytes"] == 0 < y["stream_drain_bytes"] == y["stream_upper_bytes"]
@@ -480,6 +516,8 @@ def test_cached_back_substitution(tmp_path, bits, monkeypatch):
     assert x["stream_upload_bytes"] - y["stream_upload_bytes"] == y["stream_rhs_upload_saved_bytes"]
     assert x["residual_max"] == y["residual_max"]
     np.testing.assert_array_equal(a.matrix, b.matrix)
+    assert x["residual_max"] == c.report["residual_max"]
+    np.testing.assert_array_equal(a.matrix, c.matrix)
     assert not list(tmp_path.iterdir())
 
 
@@ -954,20 +992,23 @@ def test_pfft_with_host_window(tmp_path, pfft, batch, backend):
     assert np.max(abs(result.matrix-ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
 
 
-def test_compact_mlfma_with_host_window(tmp_path):
+@pytest.mark.parametrize("leaf,loss", [(16, 0.), (13, 0.), (13, .009653489)])
+def test_compact_mlfma_with_host_window(tmp_path, leaf, loss):
     from scripts import facets, mesh
 
     if not facets.solver_binary("cuda", mlfma=True).is_file():
         pytest.skip("make build/facets_mlfma")
     body = mesh.load_mesh("prism", 11)
-    kw = dict(device="cuda", density=.36, task="fixed", index=1.31, max_patch_edge=28,
+    kw = dict(device="cuda", density=.36, task="fixed", index=1.31, loss=loss, max_patch_edge=28,
               krylov=True, threads=2, scratch=tmp_path, check=32, theta=[0., 91., 180.])
     ref = facets.solve(body, **kw)
+    kw["mlfma_leaf"] = leaf
     meta = facets.solve(body, plan=True, mlfma="compact", **kw).report["resources"]
     result = facets.solve(body, mlfma="compact", gmres_window_mib=1,
                           gpu_arrays_gib=meta["gmres_fixed_gib"] + 1.5 / 1024, **kw)
     r = result.report
     assert r["mlfma_compact"] and r["gmres_windows"] >= 2
+    assert r["mlfma_leaf"] == leaf == meta["mlfma_leaf"]
     assert 0 <= r["mlfma_first_gap"] <= 1.e-4 and not r["mlfma_audit_rejected"]
     assert r["mlfma_probe_pairs"] in (1, 3) and r["direct_probe_s"] > 0
     if r["mlfma_timing_rejected"]:

@@ -34,6 +34,30 @@ def test_local_cardinality():
     assert len(plan["mlfma_tree"]) == 3
 
 
+@pytest.mark.parametrize("leaf", [8, 13, 16, 32])
+def test_compact_leaf_planner(leaf):
+    xyz = np.random.default_rng(42).uniform(-80, 80, (260, 3))
+    xyz[:2] = [[-leaf, 0., leaf], [-leaf - 1.e-13, -1.e-13, leaf - 1.e-13]]
+    tree = Tree(xyz, leaf=leaf)
+    assert tree.owner[0] == tree.owner[1]
+    data = tree.plan(1.465, compact=True)
+    assert data["mlfma_leaf"] == leaf
+    c = np.floor(xyz / leaf)
+    c[1] = c[0]
+    d2 = ((c[:, None] - c[None, :]) ** 2).sum(axis=-1)
+    assert data["mlfma_local_pairs"] == np.count_nonzero(d2 < 5)
+    for level, row in enumerate(data["mlfma_tree"]):
+        x = np.sqrt(3) * (leaf << level) * np.array([1., 1.465])
+        np.testing.assert_array_equal(row["polar"], np.ceil(x + 2.6 * np.cbrt(x) + 2))
+
+
+@pytest.mark.parametrize("mode,leaf", [("compact", 7), ("compact", 33), ("compact", 12.5),
+                                       ("compact", True), (True, 13), (False, 13)])
+def test_invalid_leaf(mode, leaf):
+    with pytest.raises(ValueError, match="leaf"):
+        facets.solve(mesh.load_mesh("prism", 3), device="cuda", plan=True, mlfma=mode, mlfma_leaf=leaf)
+
+
 @pytest.mark.parametrize("compact", [False, True])
 @pytest.mark.parametrize("extent", [15., 90., 200., 390.])
 def test_shared_plane_wave_storage(compact, extent):

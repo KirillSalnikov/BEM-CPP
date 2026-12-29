@@ -10,6 +10,8 @@ constexpr double tensor_residual_limit=5.e-5;
 
 void compensated_update(cublasHandle_t,int,int,int,const cuComplex*,const cuComplex*,
                         int,cuComplex*,void*,int*,int=0);
+void gauss_update(cublasHandle_t,int,int,int,const cuComplex*,const cuComplex*,int,
+                  cuComplex*,void*,size_t,int*,int,bool=false,int=0);
 
 namespace tensor {
 using GPU=CudaSolver<C>;
@@ -61,7 +63,7 @@ inline void decompose(GPU& g,int n) {
     if(status[0])throw TensorRetry("out of range LU panel");
 }
 
-inline void substitute(GPU& g,int n,int k,bool reuse_observer,C* rhs=nullptr) {
+inline void substitute(GPU& g,int n,int k,bool reuse_observer,C* rhs=nullptr,bool gauss=false) {
     if(k<1 || (!rhs && g.b.capacity<size_t(n)*k) || !g.info.ptr)
         throw std::invalid_argument("invalid tensor solve dimensions");
     auto a=g.raw(g.a),b=rhs?reinterpret_cast<cuComplex*>(rhs):g.raw(g.b);
@@ -73,19 +75,28 @@ inline void substitute(GPU& g,int n,int k,bool reuse_observer,C* rhs=nullptr) {
     while(block>=128 && bytes(n,block)>space)block/=2;
     const bool use_blocks=block>=128 && k<=n && k>=512;
     if(!use_blocks)block=n;
+    // The prefetch buffer is idle while the normalized panel is still
+    // inside the row stripe. Use it for long updates between superblocks.
+    const int step=gauss && rhs && use_blocks && k>=2048?2048:n;
     for(int phase=0;phase<2;++phase) {
-        for(int start=phase?(n-1)/block*block:0;start>=0 && start<n;start+=phase?-block:block) {
-            const int w=std::min(n-start,block),m=phase?start:n-start-w;
+      for(int base=phase?(n-1)/step*step:0;base>=0 && base<n;base+=phase?-step:step) {
+        const int end=std::min(n,base+step);
+        for(int start=phase?(end-1)/block*block:base;start>=base && start<end;start+=phase?-block:block) {
+            const int w=std::min(end-start,block),m=phase?start-base:end-start-w;
             auto col=a+size_t(start)*n;
             checked(cublasCtrsm(g.ctx.blas,CUBLAS_SIDE_LEFT,
                 phase?CUBLAS_FILL_MODE_UPPER:CUBLAS_FILL_MODE_LOWER,CUBLAS_OP_N,
                 phase?CUBLAS_DIAG_NON_UNIT:CUBLAS_DIAG_UNIT,w,k,&one,col+start,n,b+start,n),
                 "triangular solve");
             if(m) {
-                const int row=phase?0:start+w;
+                const int row=phase?base:start+w;
                 compensated_update(g.ctx.blas,m,k,w,col+row,b+start,n,b+row,scratch,g.info.ptr);
             }
         }
+        const int m=phase?base:n-end,row=phase?0:end;
+        if(m)gauss_update(g.ctx.blas,m,k,end-base,a+size_t(base)*n+row,b+base,n,b+row,
+                          g.b.ptr,g.b.capacity*sizeof(C),g.info.ptr,step,false,n);
+      }
     }
     int overflow=0;
     g.info.get(&overflow,1);
@@ -104,10 +115,10 @@ template<class T> struct FacetSolver : CudaSolver<T> {
         } else CudaSolver<T>::decompose(n);
         factor_s+=seconds()-start;
     }
-    void substitute(int n,int k,bool reuse_observer=false,T* rhs=nullptr) {
+    void substitute(int n,int k,bool reuse_observer=false,T* rhs=nullptr,bool gauss=false) {
         const double start=seconds();
         if constexpr(CudaSolver<T>::single) {
-            if(fast)tensor::substitute(*this,n,k,reuse_observer,rhs);
+            if(fast)tensor::substitute(*this,n,k,reuse_observer,rhs,gauss);
             else if(rhs)CudaSolver<T>::substitute(n,k,rhs);
             else CudaSolver<T>::substitute(n,k);
         } else if(rhs)CudaSolver<T>::substitute(n,k,rhs);

@@ -649,15 +649,47 @@ subroutine legacy_scattering_rotations(x,degree,rot)
  real(8),intent(in)::x
  integer,intent(in)::degree
  real(8),intent(out)::rot(4,0:degree)
- real(8),allocatable::dc(:,:)
- integer::n,k
- allocate(dc(-2:2,0:degree*(degree+2)))
- call rotcoef(x,2,degree,dc)
+ ! The output needs k=0,+/-2 at m=2. Each raising step couples
+ ! only the two neighbours. Preserve the rotcoef arithmetic but
+ ! keep |k|<=4 for m=0 and |k|<=3 for m=1, independent of degree.
+ real(8)::dc(-4:4,0:2),prev(-4:4),s,c2,s2,sn,tmp,f
+ integer::n,k,m,lim,sgn
+ dc=0d0
+ prev=0d0
+ dc(0,0)=1d0
+ s=sqrt(max(0d0,(1d0+x)*(1d0-x)))
+ c2=.5d0*(1d0+x)
+ s2=.5d0*(1d0-x)
+ sgn=1
+ sn=1d0
  rot=0d0
- do n=0,degree
-   k=n*(n+1)
-   rot(1,n)=dc(0,k)
-   if(n>=2)rot(2:4,n)=[dc(2,k),dc(2,k-2),dc(2,k+2)]
+ rot(1,0)=1d0
+ do n=1,degree
+   if(n<=4)then
+     sgn=-sgn
+     sn=sn*s/2d0
+     if(sn<1d-30)sn=0d0
+     dc(n,0)=sgn*sn*bcof(n,n)
+     dc(-n,0)=sgn*dc(n,0)
+   endif
+   lim=min(4,n-1)
+   do k=-lim,lim
+     tmp=prev(k)
+     prev(k)=dc(k,0)
+     dc(k,0)=(x*dble(2*n-1)*prev(k)-fnr(n-k-1)*fnr(n+k-1)*tmp)/(fnr(n+k)*fnr(n-k))
+   enddo
+   rot(1,n)=dc(0,0)
+   if(n<2)cycle
+   do m=1,2
+     f=1d0/fnr(n-m+1)/fnr(n+m)
+     lim=min(n,4-m)
+     do k=-lim,lim
+       dc(k,m)=(fnr(n+k)*fnr(n-k+1)*c2*dc(k-1,m-1) &
+                  -fnr(n-k)*fnr(n+k+1)*s2*dc(k+1,m-1) &
+                  -dble(k)*s*dc(k,m-1))*f
+     enddo
+   enddo
+   rot(2:4,n)=[dc(0,2),dc(-2,2),dc(2,2)]
  enddo
 end subroutine
 

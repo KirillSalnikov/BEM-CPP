@@ -28,12 +28,14 @@ struct Tree {
     std::vector<int> local,offset;
     size_t direct=0;
     bool compact;
-    template<class Near> Tree(const Products& g,const Near& near,bool compact=false):compact(compact){
+    template<class Near> Tree(const Products& g,const Near& near,bool compact=false,int edge=16):compact(compact){
+        if(edge<8 || edge>32 || (!compact && edge!=16))
+            throw std::invalid_argument("invalid MLFMA leaf");
         std::vector<Key> cell;
         // Match scripts/mlfma.py on box faces, including symmetry planes.
         // Never snap the physical coordinates used to evaluate a kernel.
-        auto index=[](double x){
-            const double t=x/16, face=std::round(t);
+        auto index=[edge](double x){
+            const double t=x/edge, face=std::round(t);
             return int(std::floor(std::abs(t-face)<=1.e-11?face:t));
         };
         for(auto& p:g.points){
@@ -41,6 +43,7 @@ struct Tree {
             cell.push_back({index(r.x),index(r.y),index(r.z)});
         }
         levels.emplace_back();
+        levels[0].edge=edge;
         levels[0].group(cell);
         // Keep every corrected panel entirely in the direct list. A panel
         // can extend across several leaves, including well-separated ones.

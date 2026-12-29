@@ -161,7 +161,7 @@ def memory(
     corners, layout, edge, reach, restart, parents, *,
     budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None, recycle=0,
     block=0, coarse=0, panels="warp", check_period=1, pfft_batch=2, pfft_grouped=False,
-    pfft_step=1.18, pfft_width=12, pfft_radius=14.,
+    pfft_step=1.18, pfft_width=12, pfft_radius=14., ml_leaf=16,
 ):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
@@ -189,7 +189,7 @@ def memory(
     if ml_index is not None:
         from .mlfma import Tree
 
-        waves = Tree(xyz)
+        waves = Tree(xyz, leaf=ml_leaf)
     tree = cKDTree(xyz)
     site_parent = np.repeat(parents, counts)
     near = packed = intervals = start = planar = 0

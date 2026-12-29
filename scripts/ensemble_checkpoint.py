@@ -60,7 +60,9 @@ def manifest(args, cases, version):
     else:
         files.append("build/compact_so3")
     shapes = []
+    streamed = False
     for i, body, options in cases:
+        streamed |= bool(options.get("stream_lu") or options.get("auto_stream"))
         settings = {k: v for k, v in options.items() if k not in ("theta", "incident", "euler")}
         if args.rqmc:
             settings["radiation_angles"] = hashlib.sha256(
@@ -87,6 +89,18 @@ def manifest(args, cases, version):
     )
     if args.rqmc:
         info.update(numpy=np.__version__, scipy=scipy.__version__, direct_angles=args.direct_angles)
+    else:
+        # A pinned stripe can switch the triangular algorithm. Bind the
+        # launch options as well as the solver binary when resuming.
+        switches = ["BEM_SO3_TILED", "BEM_SO3_NATIVE_T"]
+        if streamed:
+            switches.extend("BEM_STREAM_" + name for name in (
+                "PIN_GIB", "REGISTER", "PREFETCH", "ASYNC_PIN", "BACK_PREFETCH",
+                "GAUSS", "GAUSS_PROJECT", "GAUSS_TRI", "GAUSS_BACK",
+            ))
+        active = {k: os.environ[k] for k in switches if os.getenv(k) not in (None, "", "0")}
+        if active:
+            info["numerical_environment"] = active
     return json.dumps(info, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
 
 

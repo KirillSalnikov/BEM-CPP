@@ -79,6 +79,11 @@ struct Job {
                 ||!std::filesystem::exists(dir+"/gpu_weights")||std::filesystem::exists(dir+"/verify_gpu"))
                 throw std::invalid_argument("invalid matrix-free GMRES configuration");
             gmres.compact_waves=std::filesystem::exists(dir+"/mlfma_compact");
+            if(std::filesystem::exists(dir+"/mlfma_leaf")) {
+                std::ifstream leaf(dir+"/mlfma_leaf");
+                if(!gmres.compact_waves || !(leaf>>gmres.wave_leaf) || gmres.wave_leaf<8 || gmres.wave_leaf>32)
+                    throw std::invalid_argument("invalid compact MLFMA leaf");
+            }
 #ifndef PRISM_MLFMA
             if(gmres.compact_waves)throw std::invalid_argument("compact waves require the MLFMA binary");
 #endif
@@ -645,6 +650,9 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #endif
     if(!std::isfinite(error.largest))throw std::runtime_error("invalid residual");
     double csca=0.,cext=0.,reciprocity=0.,column_defect=0.;
+    const bool native_t=std::filesystem::exists(job.dir+"/native_t");
+    if(native_t && (!job.order || !std::is_same_v<T,C>))
+        throw std::invalid_argument("native scratch requires an FP32 T matrix");
     if(job.order) {
         Matrix<T> t=(job.tile || job.stream)?std::move(panels):Matrix<T>(q,q);
 #ifdef PRISM_CUDA
@@ -673,7 +681,9 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         constexpr int tile=8;
         const int width=std::min(q,std::max(tile,std::min(16*tile,
             int((size_t(32)<<20)/(sizeof(Z)*q*tile))*tile)));
-        std::vector<Z> cols(size_t(width)*q);
+        // A private scratch file can retain the original complex<float>
+        // representation. All audit reductions still use double precision.
+        std::vector<Z> cols(native_t?0:size_t(width)*q);
         std::vector<double> power(width),errors(width);
         for(int start=0;start<q;start+=width) {
             const int count=std::min(width,q-start);
@@ -686,7 +696,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
                     for(int s=0;s<num;++s) {
                         const int j=start+off+s;
                         const Z value(t(i,j));
-                        cols[size_t(off+s)*q+i]=value;
+                        if(!native_t)cols[size_t(off+s)*q+i]=value;
                         norm2[s]+=std::norm(value);
                         diff2[s]+=std::norm(value-double(sign[i]*sign[j])*Z(mirror[opposite[j]]));
                     }
@@ -697,12 +707,13 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
                 }
             }
             for(int s=0;s<count;++s) {
-                const double diag=cols[size_t(s)*q+start+s].real();
+                const double diag=t(start+s,start+s).real();
                 norm+=power[s];ext-=diag;gap+=errors[s];
                 const auto v=power[s]+diag;
                 column_defect=std::max(column_defect,(job.loss?std::max(0.,v):std::abs(v))/(1.+power[s]));
             }
-            out.write(reinterpret_cast<char*>(cols.data()),sizeof(Z)*q*count);
+            if(native_t)out.write(reinterpret_cast<const char*>(t.col(start)),sizeof(T)*q*count);
+            else out.write(reinterpret_cast<const char*>(cols.data()),sizeof(Z)*q*count);
         }
         out.close();
         reciprocity=std::sqrt(gap/std::max(norm,1.e-300));
@@ -736,6 +747,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     out<<std::setprecision(16)<<"{\n";
     auto field=[&](const char* key,auto value){out<<"  \""<<key<<"\": "<<value<<",\n";};
     field("points",np);field("unknowns",n);field("columns",q);
+    if(native_t)field("native_t_bytes",sizeof(T)*size_t(q)*q);
     field("residual_sites",count);field("residual_max",error.largest);
     field("residual_columns",error.columns);field("residual_frobenius",error.frobenius);
     field("residual_mode",job.check<0?"\"full\"":count?"\"phase_coded\"":"\"off\"");
@@ -756,6 +768,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     if(job.tensor_lu)field("lu_block",tensor::width(job.stream?job.stream:n));
     if(job.stream) {
         field("stream_bits",job.stream_bits);
+        field("stream_gauss_width",streamed.gauss_width);
+        field("stream_gauss_project",streamed.gauss_project?"true":"false");
+        field("stream_gauss_back",streamed.gauss_back?"true":"false");
+        field("stream_gauss_tri",streamed.gauss_tri?"true":"false");
         field("stream_rows",job.stream);field("stream_blocks",(n+job.stream-1)/job.stream);
         field("stream_upper_bytes",streamed.upper);field("stream_update_s",streamed.updates);
         field("stream_pinned_bytes",streamed.pinned);field("stream_back_s",streamed.back);
@@ -777,6 +793,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_MLFMA
         field("mlfma_applications",iterative.ml_applications);
         field("mlfma_compact",job.gmres.compact_waves?"true":"false");
+        field("mlfma_leaf",job.gmres.wave_leaf);
         field("mlfma_audit_rejected",iterative.ml_rejected?"true":"false");
         if(iterative.ml_gap>=0.)field("mlfma_first_gap",iterative.ml_gap);
         if(iterative.probe_pairs) {

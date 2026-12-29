@@ -21,6 +21,7 @@ void pack_rows(const C*,unsigned char*,int,int*,void* stream=nullptr);
 void unpack_rows(const unsigned char*,C*,int,void* stream=nullptr);
 struct KrylovOptions {
     bool compact_waves=false;
+    int wave_leaf=16;
     bool near_orbits=false,correction_orbits=false;
     bool fft_grouped=false,fft_fast=false;
     int fft_batch=2,fft_width=12;

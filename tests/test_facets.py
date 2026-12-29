@@ -13,6 +13,29 @@ from scripts.direct_so3 import mueller
 from scripts.validate_shapes import check_sphere
 
 
+def test_stream_checkpoint_distinguishes_updates(monkeypatch):
+    """Do not combine members computed with different arithmetic on restart."""
+    import json
+    from types import SimpleNamespace
+    from scripts import ensemble_checkpoint as checkpoint
+
+    args = SimpleNamespace(device="cuda", rqmc=False, threads=2, so3_threads=1,
+                           ka=30, theta=np.array([0, 180]), shapes=["shape"])
+    body = SimpleNamespace(corners=np.eye(3), report={"sha256": "mesh"})
+    monkeypatch.setattr(checkpoint, "digest", lambda path: path.name)
+    lazy = [(0, body, {"auto_stream": True})]
+    monkeypatch.setenv("BEM_STREAM_GAUSS", "0")
+    initial = checkpoint.manifest(args, lazy, "test")
+    monkeypatch.delenv("BEM_STREAM_GAUSS")
+    assert checkpoint.manifest(args, lazy, "test") == initial
+    monkeypatch.setenv("BEM_STREAM_GAUSS", "1")
+    for opts in ({"auto_stream": True}, {"stream_lu": True}, {}):
+        desc = json.loads(checkpoint.manifest(args, [(0, body, opts)], "test"))
+        active = desc.get("numerical_environment", {})
+        assert ("BEM_STREAM_GAUSS" in active) == bool(opts)
+    assert checkpoint.manifest(args, lazy, "test") != initial
+
+
 @pytest.fixture
 def tmp_path():
     with tempfile.TemporaryDirectory(prefix="bem-shape-test-") as work:
@@ -55,6 +78,51 @@ f 2 3 4
 f 3 1 4
 """)
     return mesh.load_mesh(f, x)
+
+
+@pytest.mark.parametrize("order", [3, 26])
+def test_native_dense_scratch(tmp_path, monkeypatch, order):
+    q = 2 * order * (order + 2)
+    theta = np.linspace(0, 180, 91)
+    rng = np.random.default_rng(order)
+    raw = rng.standard_normal((q, q, 2), dtype=np.float32).view(np.complex64)
+    monkeypatch.setenv("BEM_SO3_TILED", "1")
+    file = tmp_path / "t.bin"
+    raw.astype(np.complex128).tofile(file)
+    reference = facets.angular(tmp_path, order, 0.34, theta, 2)
+    raw.tofile(file)
+    with pytest.raises(ValueError, match="invalid dense T size"):
+        facets.angular(tmp_path, order, 0.34, theta, 2)
+    actual = facets.angular(tmp_path, order, 0.34, theta, 2, native=True)
+    np.testing.assert_array_equal(actual, reference)
+
+
+def test_native_ensemble_keeps_public_layout(tmp_path, monkeypatch):
+    from scripts import ensemble
+
+    kw = dict(index=1.465, loss=0.009653489, order=6, density=1.32, theta=[0, 12, 90, 180])
+    body = mesh.load_mesh("prism", 1.3)
+    q = 2 * kw["order"] * (kw["order"] + 2)
+    monkeypatch.setenv("BEM_SO3_TILED", "1")
+    monkeypatch.setenv("BEM_SO3_NATIVE_T", "1")
+    file = tmp_path / "public.bin"
+    reference = facets.solve(body, **kw, save_t=file, scratch=tmp_path)
+    assert file.stat().st_size == 16 * q * q
+    assert reference.report["t_layout"].startswith("complex128-")
+    file.unlink()
+    cases = [(i, body, kw) for i in range(3)]
+    for threads in (0, 2):
+        sizes = ensemble.plan(cases, angular_threads=threads)
+        assert sizes["temporary_t_gib"] * facets.GIB == (2 if threads else 1) * 8 * q * q
+        for _, result in ensemble.iter_results(cases, angular_threads=threads, scratch=tmp_path):
+            assert result.report["native_t_bytes"] == 8 * q * q
+            np.testing.assert_array_equal(result.matrix, reference.matrix)
+        assert not list(tmp_path.iterdir())
+    full = facets.solve(body, **kw, bits=64, plan=True)
+    assert full.report["resources"]["temporary_t_gib"] * facets.GIB == 16 * q * q
+    monkeypatch.setenv("BEM_SO3_NATIVE_T", "invalid")
+    with pytest.raises(ValueError, match="BEM_SO3_NATIVE_T"):
+        facets.solve(body, **kw, plan=True)
 
 
 def test_mapped_cuda_plan_keeps_modes_when_tiled():

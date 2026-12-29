@@ -9,11 +9,28 @@ program check_dense_panel
  complex(8),allocatable::packed(:,:,:),am(:,:,:,:),ref(:,:,:,:)
  real(8),allocatable::vc(:)
  real(8)::err
+ real(8),allocatable::dc(:,:),rot(:,:)
+ real(8)::x
+ integer::it,k
  passes=0
  err=0d0
  do ic=1,size(cases)
     L=cases(ic)
     call init(2*L)
+    allocate(dc(-2:2,0:2*L*(2*L+2)),rot(4,0:2*L))
+    do it=0,24
+       x=cos(acos(-1d0)*it/24d0)
+       call rotcoef(x,2,2*L,dc)
+       call legacy_scattering_rotations(x,2*L,rot)
+       do n=0,2*L
+          k=n*(n+1)
+          if(rot(1,n)/=dc(0,k))error stop "central rotation mismatch"
+          if(n>=2)then
+             if(any(rot(2:4,n)/=[dc(2,k),dc(2,k-2),dc(2,k+2)]))error stop "polarized rotation mismatch"
+          endif
+       enddo
+    enddo
+    deallocate(dc,rot)
     allocate(offset(-L:L,-2*L:2*L),am(2,2,L,batch),ref(2,2,L,batch),vc(0:3*L))
     allocate(packed(2,2,L+36))
     do j=1,L+36

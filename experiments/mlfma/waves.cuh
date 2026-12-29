@@ -13,6 +13,12 @@ struct Grid {
     __device__ int row(int b,int k)const {
         return 2*((k/2)*boxes+b)+(k&1);
     }
+    // The first n*n entries contain exactly one direction of each
+    // antipodal pair, including half the equator when n is odd.
+    __device__ int opposite(int q)const {
+        const int row=q/(2*n),col=q-row*2*n;
+        return (n-1-row)*2*n+col+(col<n?n:-n);
+    }
 };
 __device__ F shift(float4 s,float3 r,F k){
     float a=s.x*r.x+s.y*r.y+s.z*r.z;
@@ -32,6 +38,7 @@ struct Frame2 {
     __device__ F theta(const F* f)const {return (f[0]*x+f[1]*y)*z-f[2]*r;}
     __device__ F phi(const F* f)const {return f[1]*x-f[0]*y;}
 };
+template<bool real>
 __global__ void emit(Layout g,Grid a,F* out){
     // A block handles 128 directions of the same leaf. Gather each
     // noncontiguous source once, then broadcast it to all directions.
@@ -39,9 +46,11 @@ __global__ void emit(Layout g,Grid a,F* out){
     constexpr int batch=64;
     __shared__ float4 tile[7][batch];
     int q=blockIdx.x*blockDim.x+threadIdx.x,b=blockIdx.y;
-    auto s=a.dir[min(q,a.d-1)];
+    const int count=real?a.d/2:a.d;
+    auto s=a.dir[min(q,count-1)];
     Frame2 frame(s);
-    F field[2][6]={};
+    const F k=real?F{a.k.x,0.f}:a.k;
+    F field[2][6]={},other[2][6]={};
     const int end=a.start[b+1];
     for(int first=a.start[b];first<end;first+=batch){
         const int size=min(batch,end-first),lane=threadIdx.x;
@@ -57,23 +66,48 @@ __global__ void emit(Layout g,Grid a,F* out){
 #pragma unroll 2
         for(int j=0;j<size;j++){
             const auto r=tile[0][j];
-            const F w=shift(s,make_float3(r.x,r.y,r.z),a.k*(-1.f))*r.w;
+            const F w=shift(s,make_float3(r.x,r.y,r.z),k*(-1.f))*r.w;
 #pragma unroll
             for(int p=0;p<6;p++){
                 auto z=tile[1+p][j];
-                field[0][p]=field[0][p]+F{z.x,z.y}*w;
-                field[1][p]=field[1][p]+F{z.z,z.w}*w;
+                if constexpr(real) {
+                    // For real k the phases are conjugates, but the
+                    // currents are complex. Accumulate cosine and sine
+                    // transforms independently and recover both spectra.
+                    field[0][p]=field[0][p]+F{z.x,z.y}*w.x;
+                    field[1][p]=field[1][p]+F{z.z,z.w}*w.x;
+                    other[0][p]=other[0][p]+F{z.x,z.y}*w.y;
+                    other[1][p]=other[1][p]+F{z.z,z.w}*w.y;
+                } else {
+                    field[0][p]=field[0][p]+F{z.x,z.y}*w;
+                    field[1][p]=field[1][p]+F{z.z,z.w}*w;
+                }
             }
         }
     }
-    if(q>=a.d)return;
+    if(q>=count)return;
 #pragma unroll
     for(int h=0;h<2;h++){
         F *f=field[h];
-        F u=a.k*frame.theta(f+3)-frame.phi(f);
-        F v=a.k*frame.phi(f+3)+frame.theta(f);
-        out[a.row(b,2*h)*a.d+q]=(a.k*u).times_i()*(-1.f);
-        out[a.row(b,2*h+1)*a.d+q]=(a.k*v).times_i()*(-1.f);
+        if constexpr(real) {
+            F reverse[6];
+#pragma unroll
+            for(int p=0;p<6;p++) {
+                F odd=other[h][p].times_i();
+                reverse[p]=f[p]-odd;
+                f[p]=f[p]+odd;
+            }
+            // theta(-s)=theta(s), phi(-s)=-phi(s).
+            const F u=k*frame.theta(reverse+3)+frame.phi(reverse);
+            const F v=frame.theta(reverse)-k*frame.phi(reverse+3);
+            const int d=a.opposite(q);
+            out[a.row(b,2*h)*a.d+d]=(k*u).times_i()*(-1.f);
+            out[a.row(b,2*h+1)*a.d+d]=(k*v).times_i()*(-1.f);
+        }
+        F u=k*frame.theta(f+3)-frame.phi(f);
+        F v=k*frame.phi(f+3)+frame.theta(f);
+        out[a.row(b,2*h)*a.d+q]=(k*u).times_i()*(-1.f);
+        out[a.row(b,2*h+1)*a.d+q]=(k*v).times_i()*(-1.f);
     }
 }
 // Compile out attenuation and complex-index products when they vanish.
@@ -82,8 +116,9 @@ template<bool ambient,bool real>
 __global__ void receive(Layout g,Grid a,const F* __restrict__ in,const int* owner,F* out,float sign){
     int j=blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(j>=g.nodes)return;
-    // Adjacent warps now read the same leaf spectrum. Write back in
-    // physical order and retain the original per-node summation order.
+    // Adjacent warps read the same leaf spectrum. The magnetic field
+    // carries one common k, so multiply it after the linear test and
+    // warp reduction. This changes rounding, not the angular quadrature.
     int i=a.ids[j];
     int b=owner[i];
     const F k=ambient?F{1.f,0.f}:real?F{a.k.x,0.f}:a.k;
@@ -101,15 +136,15 @@ __global__ void receive(Layout g,Grid a,const F* __restrict__ in,const int* owne
             e[0]=e[0]+u*(frame.z*frame.x)-v*frame.y;
             e[1]=e[1]+u*(frame.z*frame.y)+v*frame.x;
             e[2]=e[2]-u*frame.r;
-            m[0]=m[0]-k*(v*(frame.z*frame.x)+u*frame.y);
-            m[1]=m[1]+k*(u*frame.x-v*(frame.z*frame.y));
-            m[2]=m[2]+k*(v*frame.r);
+            m[0]=m[0]-v*(frame.z*frame.x)-u*frame.y;
+            m[1]=m[1]+u*frame.x-v*(frame.z*frame.y);
+            m[2]=m[2]+v*frame.r;
         }
     }
     for(int h=0;h<2;h++)for(int p=0;p<4;p++){
         F value=sum(g.plane[i].test(p%2,p<2?field.j[h]:field.k[h]));
         int j=(h*g.nodes+i)*4+p;
-        if(!lane)out[j]=out[j]+value;
+        if(!lane)out[j]=out[j]+(p<2?value:k*value);
     }
 }
 // Legendre synthesis in FP64. The coefficient includes i*k*(2l+1)*i^l*h_l.
@@ -159,16 +194,24 @@ __global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const 
 struct Map {const int* idx;const Tap* taps;};
 // Tap-major storage allows a warp to read successive longitudes together.
 template<bool back>
-__global__ void longitude(int rows,int from,int to,Map map,const F* __restrict__ x,F* y){
+__global__ void longitude(int rows,int from,int to,Map map,const F* __restrict__ x,
+                          F* __restrict__ y,size_t gap=0){
     int j=blockIdx.x*blockDim.x+threadIdx.x;
     if(j>=rows*to)return;
     int p=j%to;
-    F z{};
-    for(int t=0;t<map.idx[p];t++){
+    const int base=(j/to)*from;
+    F z{},v{};
+    const int end=map.idx[p];
+#pragma unroll 4
+    for(int t=0;t<end;t++){
         auto w=map.taps[t*to+p];
-        z=z+x[(j/to)*from+w.id]*w.w;
+        z=z+x[base+w.id]*w.w;
+        if constexpr(back)v=v+x[size_t(rows)*from+base+w.id]*w.w;
     }
-    if constexpr(back)y[j]=y[j]+z;
+    if constexpr(back) {
+        y[j]=y[j]+z;
+        y[j+gap]=y[j+gap]+v;
+    }
     else y[j]=z;
 }
 __device__ int polar_index(int id,int p,int n){
@@ -402,7 +445,10 @@ struct Solver {
             for(int h=0;h<int(ls.size());h++){
                 auto& l=*ls[h];
                 auto a=l.a;
-                if(!h)emit<<<l.grid(),128>>>(g,a,outgoing(l));
+                if(!h) {
+                    if(a.k.y==0.f)emit<true><<<dim3((a.d/2+127)/128,a.boxes),128>>>(g,a,outgoing(l));
+                    else emit<false><<<l.grid(),128>>>(g,a,outgoing(l));
+                }
                 else {
                     auto& c=*ls[h-1];
                     int rows=c.a.boxes*2*c.a.n;
@@ -441,11 +487,9 @@ struct Solver {
                     const int count=std::min(span,c.a.boxes-first),rows=count*2*c.a.n;
                     descend<<<dim3((c.a.n*2*a.n+127)/128,count),128>>>(a,c.a.n,l.thetaT.view(),
                         l.owner.ptr,down+l.off,temp,l.phase.ptr,first);
-                    for(int p=0;p<2;p++){
-                        longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
-                            l.phiT.view(),temp+size_t(p)*rows*2*a.n,
-                            down+c.off+p*c.words()/2+size_t(2)*first*c.a.d);
-                    }
+                    // The two incident polarizations use exactly the same taps.
+                    longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
+                        l.phiT.view(),temp,down+c.off+size_t(2)*first*c.a.d,c.words()/2);
                 }
             }
             const auto leaf=ls[0]->a;

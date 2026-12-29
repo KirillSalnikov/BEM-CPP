@@ -23,7 +23,7 @@ def _task(kw):
 def plan(cases, *, device="cpu", threads=1, angular_threads=0, memory_gib=None):
     if not cases or not 1 <= threads <= 1024 or not 0 <= angular_threads <= 1024:
         raise ValueError("need a nonempty ensemble and valid thread counts")
-    reserved = {"device", "threads", "scratch", "save_t", "plan", "task", "session", "memory_gib"}
+    reserved = {"device", "threads", "scratch", "save_t", "plan", "task", "session", "memory_gib", "_ensemble_t"}
     rows = []
     peak = disk = previous = previous_t = 0.0
     quadrature = None
@@ -89,7 +89,10 @@ def finish(result, folder, threads, resources):
         if r.get("no_contrast"):
             matrix = np.zeros((len(result.theta), 4, 4))
         else:
-            matrix = facets.angular(folder, r["order"], r["wavelength_um"], result.theta, threads)
+            matrix = facets.angular(
+                folder, r["order"], r["wavelength_um"], result.theta, threads,
+                bool(r.get("native_t_bytes")),
+            )
     finally:
         (folder / "t.bin").unlink(missing_ok=True)
     if not np.isfinite(matrix).all() or np.min(matrix[:, 0, 0]) < 0:
@@ -158,6 +161,7 @@ def iter_results(cases, *, device="cpu", threads=1, angular_threads=0, scratch=N
                     mesh,
                     **kw,
                     task="tmatrix",
+                    _ensemble_t=True,
                     scratch=area,
                     save_t=slots[idx % 2] / "t.bin",
                     memory_gib=memory_gib,

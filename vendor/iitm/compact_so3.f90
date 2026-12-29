@@ -4,6 +4,7 @@
 module iitm_block_input
 implicit none
 integer :: azimuth_limit=0
+logical :: dense_c64=.false.
 ! Native D6h: collect the optical checks on the same pass as the contraction.
 real(8) :: power=0d0,extinction=0d0,energy_defect=0d0,passivity_defect=0d0
 character(4096) :: report_path=''
@@ -215,6 +216,7 @@ subroutine read_dense(path,order,vmax,offset,phase,coeff)
  complex(8),intent(in)::phase(:)
  complex(8),intent(out)::coeff(:,:,:)
  complex(8),allocatable::tile(:,:,:,:)
+ complex(4),allocatable::single_tile(:,:,:,:)
  complex(8)::a,b
  integer::blk,width,unit,first,cols,n,l,j,m,t,p,tn
  integer(8)::idx,bytes
@@ -222,13 +224,22 @@ subroutine read_dense(path,order,vmax,offset,phase,coeff)
  if(vmax/=2*order.or.size(coeff,2)/=2.or.size(coeff,3,kind=8)/=int(blk,8)*blk) &
       error stop 'invalid dense degree layout'
  width=min(blk,max(1,33554432/(64*blk)))
- allocate(tile(2,blk,2,width))
  open(newunit=unit,file=path,access='stream',form='unformatted',status='old',action='read')
  inquire(unit=unit,size=bytes)
- if(bytes/=64_8*blk*blk)error stop 'incompatible dense T file'
+ if(dense_c64)then
+  if(bytes/=32_8*blk*blk)error stop 'incompatible dense FP32 scratch'
+  allocate(single_tile(2,blk,2,width))
+ else
+  if(bytes/=64_8*blk*blk)error stop 'incompatible dense T file'
+  allocate(tile(2,blk,2,width))
+ endif
  do first=1,blk,width
   cols=min(width,blk-first+1)
-  read(unit)tile(:,:,:,1:cols)
+  if(dense_c64)then
+   read(unit)single_tile(:,:,:,1:cols)
+  else
+   read(unit)tile(:,:,:,1:cols)
+  endif
 !$omp parallel do schedule(dynamic) private(j,l,m,t,p,tn,a,b,idx)
   do n=1,order
    do j=1,cols
@@ -238,8 +249,14 @@ subroutine read_dense(path,order,vmax,offset,phase,coeff)
      tn=n*(n+1)+t
      idx=offset(t,t-m,n)+l
      do p=1,2
-      a=tile(p,tn,1,j)*phase(l)
-      b=tile(p,tn,2,j)*phase(l)
+      if(dense_c64)then
+       ! Widen the original FP32 values before any arithmetic.
+       a=cmplx(single_tile(p,tn,1,j),kind=8)*phase(l)
+       b=cmplx(single_tile(p,tn,2,j),kind=8)*phase(l)
+      else
+       a=tile(p,tn,1,j)*phase(l)
+       b=tile(p,tn,2,j)*phase(l)
+      endif
       coeff(p,1,idx)=a-b
       coeff(p,2,idx)=-a-b
      enddo
@@ -249,14 +266,15 @@ subroutine read_dense(path,order,vmax,offset,phase,coeff)
 !$omp end parallel do
  enddo
  close(unit)
- deallocate(tile)
+ if(allocated(tile))deallocate(tile)
+ if(allocated(single_tile))deallocate(single_tile)
 end subroutine
 #endif
 end module
 program bem_so3
 use bem_mstm_average
 #if defined(IITM_BLAS_SO3) && BEM_SO3_STORAGE_KIND == 8
-use iitm_block_input, only: read_dense
+use iitm_block_input, only: read_dense,dense_c64
 #endif
 use iitm_block_input, only: read_blocks,both_polarizations,vertical_pairs,azimuth_limit, &
      report_path,power,extinction,energy_defect,passivity_defect
@@ -290,7 +308,8 @@ if(cyclic<1)error stop "invalid symmetry order"
 call get_command_argument(7,arg);compact=trim(arg)=='compact'
 tiled=.false.
 #if defined(IITM_BLAS_SO3) && BEM_SO3_STORAGE_KIND == 8
-tiled=trim(arg)=='dense-tiled'
+dense_c64=trim(arg)=='dense-tiled-c64'
+tiled=trim(arg)=='dense-tiled'.or.dense_c64
 if(tiled.and.cyclic/=1)error stop 'dense-tiled requires the full dense T'
 #endif
 native=.false.

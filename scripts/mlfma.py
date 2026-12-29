@@ -7,11 +7,14 @@ from scipy.spatial import cKDTree
 
 
 class Tree:
-    def __init__(self, xyz):
+    def __init__(self, xyz, leaf=16):
+        if type(leaf) is not int or not 8 <= leaf <= 32:
+            raise ValueError("MLFMA leaf edge must be an integer from 8 to 32")
+        self.leaf = leaf
         self.xyz = xyz
         # The C++ and SciPy quadratures round symmetric nodes independently.
         # Snap the box index only. Physical positions and phases are unchanged.
-        scaled = xyz / 16
+        scaled = xyz / self.leaf
         face = np.rint(scaled)
         scaled = np.where(np.abs(scaled - face) <= 1e-11, face, scaled)
         self.cells, owner = np.unique(np.floor(scaled).astype(np.int64), axis=0, return_inverse=True)
@@ -72,7 +75,7 @@ class Tree:
         for k in (1, index):
             size = child = 0
             for h, ((cells, owner, _), row) in enumerate(zip(levels, data)):
-                x = math.sqrt(3) * (16 << h) * k
+                x = math.sqrt(3) * (self.leaf << h) * k
                 n = math.ceil(x + margin * x ** (1 / 3) + 2) + extra
                 if n > 1024:
                     raise MemoryError("MLFMA angular grid limit")
@@ -106,6 +109,7 @@ class Tree:
         return dict(
             mlfma_tree=data,
             mlfma_compact=bool(compact),
+            mlfma_leaf=self.leaf,
             mlfma_interpolation_taps=taps,
             mlfma_min_distance_squared=guard,
             mlfma_local_pairs=direct,
