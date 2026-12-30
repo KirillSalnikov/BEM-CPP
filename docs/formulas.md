@@ -76,7 +76,7 @@ $$
 
 - [`kernel`](../facets/operator.hpp#L114) · `facets/operator.hpp`, строка 114
 - [`put`](../facets/operator.hpp#L192) · `facets/operator.hpp`, строка 192
-- [`incoming`](../facets/solve.cpp#L245) · `facets/solve.cpp`, строка 245
+- [`incoming`](../facets/solve.cpp#L276) · `facets/solve.cpp`, строка 276
 
 ## Квадратура и симметрия
 
@@ -101,7 +101,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 - [`assemble_sector`](../surface/assembly.hpp#L102) · `surface/assembly.hpp`, строка 102
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
-- [`compute`](../facets/solve.cpp#L524) · `facets/solve.cpp`, строка 524
+- [`compute`](../facets/solve.cpp#L555) · `facets/solve.cpp`, строка 555
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -115,8 +115,8 @@ $n^2+(2n+q)w$ комплексных элементов GPU. Дополните�
 $2048,1024,512,\ldots,1$. Учитываются пик сборки и размер массивов волн.
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
-- [`_device_arrays`](../scripts/facets.py#L373) · `scripts/facets.py`, строка 373
-- [`panel_solve`](../facets/solve.cpp#L354) · `facets/solve.cpp`, строка 354
+- [`_device_arrays`](../scripts/facets.py#L376) · `scripts/facets.py`, строка 376
+- [`panel_solve`](../facets/solve.cpp#L385) · `facets/solve.cpp`, строка 385
 - [`contract_panel`](../surface/cuda.hpp#L429) · `surface/cuda.hpp`, строка 429
 
 ## Блочное LU для призмы
@@ -412,7 +412,7 @@ $2^{-40}$. Это ограничение одной записи. Накопле
 зависит от обусловленности и проверяется через исходную систему в FP64.
 Выбор ведущего элемента в резервной схеме ограничен диагональным блоком.
 
-- [`_stream_arrays`](../scripts/facets.py#L419) · `scripts/facets.py`, строка 419
+- [`_stream_arrays`](../scripts/facets.py#L422) · `scripts/facets.py`, строка 422
 - [`stream_project`](../facets/stream_lu.hpp#L159) · `facets/stream_lu.hpp`, строка 159
 - [`encode`](../facets/packed.cuh#L13) · `facets/packed.cuh`, строка 13
 - [`check_packing`](../tests/check_tensor.cpp#L12) · `tests/check_tensor.cpp`, строка 12
@@ -457,7 +457,7 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех столбцов
 использует другой режим хранения.
 
-- [`add_codes`](../facets/solve.cpp#L412) · `facets/solve.cpp`, строка 412
+- [`add_codes`](../facets/solve.cpp#L443) · `facets/solve.cpp`, строка 443
 - [`device_radiation_ray`](../surface/radiation.cu#L210) · `surface/radiation.cu`, строка 210
 - [`host_memory`](../scripts/krylov.py#L438) · `scripts/krylov.py`, строка 438
 - [`subdivide_patches`](../scripts/krylov.py#L8) · `scripts/krylov.py`, строка 8
@@ -465,8 +465,8 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 - [`bands`](../scripts/krylov.py#L104) · `scripts/krylov.py`, строка 104
 - [`expand_currents`](../facets/matvec.cuh#L84) · `facets/matvec.cuh`, строка 84
 - [`distant_field`](../facets/matvec.cuh#L129) · `facets/matvec.cuh`, строка 129
-- [`corrected_field`](../facets/krylov.cuh#L12) · `facets/krylov.cuh`, строка 12
-- [`krylov_solve`](../facets/krylov.cuh#L568) · `facets/krylov.cuh`, строка 568
+- [`corrected_field`](../facets/krylov.cuh#L13) · `facets/krylov.cuh`, строка 13
+- [`krylov_solve`](../facets/krylov.cuh#L569) · `facets/krylov.cuh`, строка 569
 - [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L527) · `tests/test_gpu.py`, строка 527
 - [`test_gmres_host_bands`](../tests/test_gpu.py#L702) · `tests/test_gpu.py`, строка 702
 
@@ -752,7 +752,7 @@ $\Vert b-Ax\Vert_2/\Vert b\Vert_2\le\varepsilon_{\mathrm{GMRES}}$
 - [`emit`](../experiments/mlfma/waves.cuh#L42) · `experiments/mlfma/waves.cuh`, строка 42
 - [`translate`](../experiments/mlfma/waves.cuh#L168) · `experiments/mlfma/waves.cuh`, строка 168
 - [`receive`](../experiments/mlfma/waves.cuh#L116) · `experiments/mlfma/waves.cuh`, строка 116
-- [`check_wave_field`](../facets/krylov.cuh#L415) · `facets/krylov.cuh`, строка 415
+- [`check_wave_field`](../facets/krylov.cuh#L416) · `facets/krylov.cuh`, строка 416
 
 ## От токов к наблюдаемым величинам
 
@@ -1256,8 +1256,8 @@ $$
 
 - [`CodedCurrents`](../surface/residual.hpp#L14) · `surface/residual.hpp`, строка 14
 - [`Residual`](../surface/residual.hpp#L129) · `surface/residual.hpp`, строка 129
-- [`residual`](../facets/solve.cpp#L435) · `facets/solve.cpp`, строка 435
-- [`incoming_device`](../facets/solve.cpp#L325) · `facets/solve.cpp`, строка 325
+- [`residual`](../facets/solve.cpp#L466) · `facets/solve.cpp`, строка 466
+- [`incoming_device`](../facets/solve.cpp#L356) · `facets/solve.cpp`, строка 356
 - [`regular_columns`](../facets/device.cu#L623) · `facets/device.cu`, строка 623
 - [`iter_results`](../scripts/ensemble.py#L123) · `scripts/ensemble.py`, строка 123
 - [`per_shape_change`](../scripts/bem_cli.py#L1704) · `scripts/bem_cli.py`, строка 1704

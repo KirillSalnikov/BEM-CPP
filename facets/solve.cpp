@@ -26,6 +26,36 @@ struct Job {
 #ifdef PRISM_CUDA
     void select_operator(OperatorSlot* slot) {
         const auto request=dir+"/gmres_operator";
+        const auto initial=dir+"/gmres_seed";
+        if(std::filesystem::exists(initial)) {
+            std::string mode;
+            if(!slot || !krylov || !gmres.tuned_waves || !gmres.schur || !grid ||
+               gmres.coarse || gmres.refine || gmres.window || gmres.panels ||
+               std::filesystem::exists(request) || !(std::ifstream(initial)>>mode) ||
+               (mode!="keep" && mode!="consume"))
+                throw std::invalid_argument("surface seeding needs a tuned Schur batch");
+            // Mesh orders may differ. The oriented corner triples, material
+            // and incident frames must agree exactly, including their order.
+            std::ifstream in(dir+"/directions",std::ios::binary|std::ios::ate);
+            in.exceptions(std::ios::badbit|std::ios::failbit);
+            const auto bytes=in.tellg();
+            if(bytes<0 || bytes>16*1024*1024)throw std::invalid_argument("seed direction table too large");
+            std::string data(static_cast<size_t>(bytes),char(0));
+            in.seekg(0);
+            in.read(data.data(),bytes);
+            const double medium[]={m,loss,wavelength};
+            std::vector<std::string> inputs;
+            inputs.emplace_back(reinterpret_cast<const char*>(medium),sizeof medium);
+            inputs.emplace_back(reinterpret_cast<const char*>(corners.data()),corners.size()*sizeof(V));
+            inputs.emplace_back(std::move(data));
+            if(inputs!=slot->inputs)*slot={};
+            slot->state.reset();
+            slot->inputs=std::move(inputs);
+            gmres.slot=slot;
+            gmres.seed=true;
+            gmres.save_seed=mode=="keep";
+            return;
+        }
         if(!std::filesystem::exists(request)) {
             if(slot)*slot={};
             return;
@@ -50,6 +80,7 @@ struct Job {
         }
         inputs.emplace_back(reinterpret_cast<const char*>(corners.data()),corners.size()*sizeof(V));
         inputs.push_back(std::to_string(gmres.wave_leaf));
+        slot->seed.reset();
         if(inputs!=slot->inputs)slot->state.reset();
         slot->inputs=std::move(inputs);
         gmres.slot=slot;
@@ -913,6 +944,12 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_block_setup_s",iterative.block_setup);
         field("gmres_operator_retained",job.gmres.retain?"true":"false");
         field("gmres_operator_reused",iterative.operator_reused?"true":"false");
+        if(job.gmres.seed) {
+            field("gmres_seed_retained",job.gmres.save_seed?"true":"false");
+            field("gmres_initial_products",iterative.initial_products);
+            field("gmres_initial_rejected",iterative.initial_rejected);
+            field("gmres_interpolate_s",iterative.interpolate_s);
+        }
         field("gmres_reused",iterative.reused);field("gmres_estimated",iterative.estimated);
         field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
         field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);

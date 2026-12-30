@@ -52,6 +52,9 @@ class Session:
     gmres_operator="keep" retains one prepared operator for the next job.
     "consume" uses a matching entry once and releases it. Any other input
     surface, material, solver policy, or omitted flag discards the old entry.
+    gmres_seed="keep" caches currents in host RAM to seed a different
+    quadrature on the same triangles and incidences. "consume" releases
+    them. A cache miss starts normally. No currents are written to disk.
     Use one client thread per session. Exiting the block frees all resources.
     """
 
@@ -571,6 +574,7 @@ def solve(
     gmres_schur=False,
     gmres_join_angle=None,
     gmres_operator=None,
+    gmres_seed=None,
     gmres_coarse=0,
     gmres_quadrature="double",
     gmres_panels="warp",
@@ -717,6 +721,11 @@ def solve(
         not gmres_schur or type(gmres_join_angle) not in (int, float) or not 0 < gmres_join_angle <= 180
     ):
         raise ValueError("--gmres-join-angle requires --gmres-schur and an angle in (0, 180] degrees")
+    if gmres_seed is not None and (
+        gmres_seed not in ("keep", "consume") or (session is None and not plan)
+        or not gmres_schur or gmres_operator is not None
+    ):
+        raise ValueError("gmres_seed needs keep or consume in a Schur session without gmres_operator")
     if gmres_operator is not None and (
         gmres_operator not in ("keep", "consume") or (session is None and not plan)
         or not krylov or mlfma != "tuned" or panel_mode or gmres_coarse or gmres_refine
@@ -961,6 +970,17 @@ def solve(
         )
         if mlfma:
             resources["approx_ram_gib"] += resources["mlfma_host_gib"]
+        if gmres_seed is not None:
+            # One bounded previous seed plus a possible replacement. Include
+            # interpolation axes, a single output pair and direction keys.
+            seed_bytes = (512 + 32 * q) * npnt
+            if seed_bytes > 512 << 20:
+                raise MemoryError("GMRES surface seed exceeds 512 MiB")
+            resources["gmres_seed_gib"] = (
+                (512 << 20) + (seed_bytes if gmres_seed == "keep" else 0)
+                + 64 * npnt + (64 << 20)
+            ) / GIB
+            resources["approx_ram_gib"] += resources["gmres_seed_gib"]
         if resources["gpu_array_gib"] > resources["gpu_array_budget_gib"] and not plan:
             raise MemoryError(f"GMRES needs about {resources['gpu_array_gib']:.2f} GiB GPU arrays")
     elif stream_lu:
@@ -1037,7 +1057,7 @@ def solve(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol,
             gmres_recycle=gmres_recycle, gmres_check_period=gmres_check_period, gmres_block=gmres_block,
             gmres_coarse=gmres_coarse, gmres_quadrature=gmres_quadrature, gmres_refine=gmres_refine,
-            gmres_schur=gmres_schur, gmres_operator=gmres_operator,
+            gmres_schur=gmres_schur, gmres_operator=gmres_operator, gmres_seed=gmres_seed,
             gmres_panels=gmres_panels,
         )
         if gmres_join_angle is not None:
@@ -1128,6 +1148,8 @@ def solve(
                 + "\n",
                 encoding="ascii",
             )
+            if gmres_seed is not None:
+                (work / "gmres_seed").write_text(gmres_seed + "\n", encoding="ascii")
             if gmres_operator is not None:
                 (work / "gmres_operator").write_text(gmres_operator + "\n", encoding="ascii")
             if mlfma in ("compact", "tuned"):
@@ -1241,6 +1263,14 @@ def solve(
                 or report.get("gmres_block_requested", 0) != gmres_block
                 or report.get("gmres_schur_used", False) != gmres_schur
                 or report.get("gmres_joined_regions", 0) != resources.get("gmres_region_count", 0)
+                or (gmres_seed is not None and (
+                    report.get("gmres_seed_retained") != (gmres_seed == "keep")
+                    or report.get("gmres_initial_products") not in (0, q // 2)
+                    or not 0 <= report.get("gmres_initial_rejected", -1) <= report["gmres_initial_products"]
+                    or not 0 <= report.get("gmres_interpolate_s", -1)
+                    or report["gmres_applications"] != (report["gmres_iterations"] + report["gmres_cycles"]
+                                                        + report["gmres_initial_products"])))
+                or (gmres_seed is None and report.get("gmres_initial_products", 0))
                 or (gmres_operator is not None and (
                     report.get("gmres_operator_retained") != (gmres_operator == "keep")
                     or type(report.get("gmres_operator_reused")) is not bool))

@@ -59,8 +59,9 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
     if(!(bnorm>0.))throw std::runtime_error("GMRES received empty incident field");
     double rnorm=bnorm;
     if(initial) {
-        // A rank-deficient block restart can still give a useful physical
-        // solution. Recompute its residual without reusing projected data.
+        // Verify any candidate (including a neighboring quadrature)
+        // with a fresh direct product before accepting or restarting.
+        if constexpr(!std::is_void_v<Preconditioner>)++stats.initial_products;
         x.put(reinterpret_cast<const float2*>(initial),n);
         op.apply(x.ptr,basis.ptr,true);
         checked(cublasCscal(handle,n,&minus,basis.ptr,1),"negative initial product");
@@ -74,7 +75,10 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
     }
     if(!initial || rnorm>=bnorm) {
         checked(cublasCcopy(handle,n,rhs.ptr,1,basis.ptr,1),"initial residual");
-        if(initial)checked(cudaMemset(x.ptr,0,n*sizeof(float2)),"discard initial guess");
+        if(initial) {
+            if constexpr(!std::is_void_v<Preconditioner>)++stats.initial_rejected;
+            checked(cudaMemset(x.ptr,0,n*sizeof(float2)),"discard initial guess");
+        }
         rnorm=bnorm;
     }
     bool direct=false;
@@ -132,7 +136,7 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
             // further. This is never an acceptance or a deferred check.
             if(opts.tuned_waves && !direct && !stats.ml_rejected && !stats.ml_slower &&
                stats.cycles==first_cycle+1 && k<standard && stats.ml_gap>0. &&
-               std::abs(b[k])<=1.1*stats.ml_gap*bnorm) {
+               std::abs(b[k])<=1.1*stats.ml_gap*rnorm) {
                 ++stats.early_checks;
                 break;
             }

@@ -20,16 +20,18 @@ inline bool supported_on_device(const Products& g) {
 }
 void pack_rows(const C*,unsigned char*,int,int*,void* stream=nullptr);
 void unpack_rows(const unsigned char*,C*,int,void* stream=nullptr);
-// One optional slot per --batch process. It owns no incident fields or
-// solver handles between jobs. Equality is tested on full input bytes.
-namespace mfree { struct Prepared; }
+// One optional slot per --batch process. It holds either a resident
+// operator or a bounded host-side initial guess. No solver handles
+// survive between jobs. Compare input bytes before moving ownership.
+namespace mfree { struct Prepared; struct SurfaceSeed; }
 struct OperatorSlot {
     std::shared_ptr<mfree::Prepared> state;
+    std::shared_ptr<mfree::SurfaceSeed> seed;
     std::vector<std::string> inputs;
 };
 struct KrylovOptions {
     OperatorSlot* slot=nullptr;
-    bool retain=false;
+    bool retain=false,seed=false,save_seed=false;
     bool compact_waves=false,tuned_waves=false,schur=false;
     int wave_leaf=16;
     bool near_orbits=false,correction_orbits=false;
@@ -72,6 +74,8 @@ struct KrylovStats {
     int correction_iterations=0,defect_rays=0;
     double defect_s=0.,defect_relative=0.,correction_s=0.,correction_relative=0.;
     bool fast=false,operator_reused=false;
+    int initial_products=0,initial_rejected=0;
+    double interpolate_s=0.;
 };
 // The sampled path keeps one polarization pair in host memory. Once the
 // Arnoldi basis has been freed, the observer consumes that pair immediately.

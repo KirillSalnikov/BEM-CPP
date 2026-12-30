@@ -1702,3 +1702,44 @@ def test_mlfma_schur_joined_regions(tmp_path):
         assert not fresh.report["gmres_operator_reused"]
         np.testing.assert_array_equal(fresh.matrix, baseline.matrix)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("loss", [0., .009653489])
+def test_mlfma_surface_interpolation(tmp_path, loss):
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("sphere", 5.2, ref=0)
+    other = mesh.load_mesh("sphere", 5.3, ref=0)
+    kw = dict(index=1.465, loss=loss, reach=2.3, max_patch_edge=4., krylov=True,
+              gmres_block=64, gmres_schur=True, gmres_rtol=3e-6, scratch=tmp_path, check=32,
+              theta=np.linspace(0, 180, 51), task="numeric-average", rqmc=(8, 1, 16), seed=731)
+    with facets.Session(device="cuda", threads=2, mlfma="tuned") as session:
+        def solve(density, mode, reused, surface=body, **change):
+            sol = session.solve(surface, density=density, gmres_seed=mode, **{**kw, **change})
+            r = sol.report
+            assert r["gmres_residual"] <= 3e-6 and r["residual_max"] < 5e-5
+            assert r["gmres_applications"] == r["gmres_iterations"] + r["gmres_cycles"] + 8 * reused
+            assert r.get("gmres_initial_products", 0) == 8 * reused
+            assert r.get("gmres_seed_retained", False) == (mode == "keep")
+            assert not r["gmres_operator_reused"]
+            if reused:
+                assert r["gmres_interpolate_s"] > 0 and not r["gmres_initial_rejected"]
+            return sol
+
+        a = solve(.91, "keep", False)
+        b = solve(.66, "keep", True)
+        c = solve(.43, "consume", True)
+        assert a.report["points"] != b.report["points"] != c.report["points"]
+        for d, earlier in ((.66, b), (.43, c)):
+            cold = solve(d, "consume", False)
+            np.testing.assert_array_equal(earlier.orientation["incident_frames_deg"],
+                                          cold.orientation["incident_frames_deg"])
+            assert np.max(abs(earlier.matrix - cold.matrix) / cold.matrix[:, :1, :1]) < 3e-4
+        solve(.91, "keep", False)
+        solve(.66, "keep", False, seed=732)
+        solve(.91, "keep", False, seed=732, surface=other)
+        solve(.66, "keep", False, seed=732, surface=other, index=1.47)
+        solve(.91, None, False)
+        solve(.66, "consume", False)

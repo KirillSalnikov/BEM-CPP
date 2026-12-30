@@ -5,6 +5,7 @@
 #pragma once
 namespace mfree {
 
+#include "surface_seed.hpp"
 #include "matvec.cuh"
 #include "near_orbit.hpp"
 #include "panel_products.cuh"
@@ -569,7 +570,17 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
                          QuadratureStats& info,int rays,const KrylovRay* stream) {
     auto handle=static_cast<cublasHandle_t>(blas);
     std::shared_ptr<mfree::Prepared> state;
-    if(opts.slot)state=std::move(opts.slot->state);
+    std::shared_ptr<mfree::SurfaceSeed> previous,next;
+    std::vector<C> initial;
+    if(opts.seed) {
+        if(!opts.slot || !opts.schur || opts.refine ||
+           (512ULL+64ULL*rays)*g.points.size()>(512ULL<<20))
+            throw std::invalid_argument("invalid or oversized surface seed");
+        previous=std::move(opts.slot->seed);
+        if(previous && previous->nodes==int(g.points.size()))previous.reset();
+        if(previous)initial.resize(8ULL*g.points.size());
+        if(opts.save_seed)next=std::make_shared<mfree::SurfaceSeed>(g,rays);
+    } else if(opts.slot)state=std::move(opts.slot->state);
     if(state)state->reset(handle);
     else state=std::make_shared<mfree::Prepared>(g,opts,info,handle,static_cast<cusolverDnHandle_t>(solver));
     auto& result=state->current;
@@ -582,11 +593,17 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
         const bool streaming=stream && stream->incident;
         if(streaming)stream->incident(i);
         C* data=streaming?field:field+8ULL*g.points.size()*i;
+        if(previous) {
+            const double tic=seconds();
+            previous->interpolate(g,i,initial.data());
+            result.interpolate_s+=seconds()-tic;
+        }
         auto run=[&](const KrylovOptions& mode) {
-            if(pre.local || pre.coarse)mfree::solve(op,handle,data,mode,&pre);
+            if(pre.local || pre.coarse)mfree::solve(op,handle,data,mode,&pre,previous?initial.data():nullptr);
             else mfree::solve(op,handle,data,mode);
         };
         run(opts);
+        if(next)next->save(i,data);
         total+=result.iterations;
         worst=std::max(worst,result.residual);
         if(opts.refine) {
@@ -620,6 +637,7 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
     }
     result.iterations=total;
     result.residual=worst;
+    if(opts.seed)opts.slot->seed=std::move(next);
     if(opts.retain) {
         if(pre.local)pre.local->blas=nullptr;
         opts.slot->state=state;

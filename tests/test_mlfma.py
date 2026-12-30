@@ -276,3 +276,18 @@ def test_schur_region_plan_preserves_operator():
             facets.solve(body, gmres_join_angle=value, **kw)
     with pytest.raises(ValueError, match="gmres-join-angle"):
         facets.solve(body, gmres_join_angle=.1, **{**kw, "gmres_schur": False})
+
+
+def test_surface_seed_plan():
+    body = mesh.load_mesh("prism", 21)
+    kw = dict(plan=True, device="cuda", density=.47, task="fixed", max_patch_edge=12,
+              gmres_block=320, mlfma="tuned", gmres_schur=True, krylov=True)
+    ref = facets.solve(body, **kw).report["resources"]
+    for mode in ("keep", "consume"):
+        actual = facets.solve(body, gmres_seed=mode, **kw).report["resources"]
+        assert actual["gpu_array_gib"] == ref["gpu_array_gib"]
+        assert actual["approx_ram_gib"] == pytest.approx(ref["approx_ram_gib"] + actual["gmres_seed_gib"])
+        assert actual["gmres_seed_gib"] > .5
+    for extra in (dict(gmres_seed="save"), dict(gmres_operator="keep"), dict(gmres_schur=False), dict(plan=False)):
+        with pytest.raises(ValueError, match="gmres_seed"):
+            facets.solve(body, **{**kw, "gmres_seed": "keep", **extra})
