@@ -1627,3 +1627,49 @@ def test_tuned_mlfma_planar_preconditioner(tmp_path, loss, reach):
     assert 0 <= r["mlfma_early_checks"] <= 1
     assert np.linalg.norm(result.jones - ref.jones) < 5e-5 * np.linalg.norm(ref.jones)
     assert np.max(abs(result.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4
+
+
+@pytest.mark.parametrize("block", [64, 320])
+def test_mlfma_schur_cached_operator(tmp_path, block):
+    """Reuse the discretization only. Every new incident wave gets independent checks."""
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("sphere", 5.2, ref=0)
+    other = mesh.load_mesh("sphere", 5.21, ref=0)
+    kw = dict(density=.61, task="fixed", index=1.465, loss=.009653489, reach=1.5,
+              max_patch_edge=3.1, scratch=tmp_path, check=32, theta=np.linspace(0, 180, 51),
+              incident=(51., 27., 8.), krylov=True, gmres_block=block, gmres_rtol=3e-6,
+              gmres_schur=True, mlfma_leaf=13)
+    with facets.Session(device="cuda", threads=2, mlfma="tuned") as session:
+        def run(mode, reuse, surface=body, **option):
+            sol = session.solve(surface, gmres_operator=mode, **{**kw, **option})
+            r = sol.report
+            assert r["gmres_operator_reused"] is reuse
+            assert r["gmres_operator_retained"] == (mode == "keep")
+            assert (r["gmres_block_setup_s"] == 0) == reuse
+            assert (r["near_integrate_s"] == r["near_plan_s"] == 0) == reuse
+            assert r["gmres_schur_used"] and r["gmres_residual"] <= 3e-6
+            assert r["residual_max"] < 5e-5 and r["mlfma_first_gap"] >= 0
+            return sol
+
+        run("keep", False, incident=(18., 23., 0.))
+        hit = run("consume", True)
+        fresh = run("consume", False)
+        np.testing.assert_array_equal(hit.jones, fresh.jones)
+        np.testing.assert_array_equal(hit.matrix, fresh.matrix)
+        if block == 64:
+            run("keep", False, other)
+            run("keep", False)
+            run("keep", False, loss=0.)
+            run("keep", False, loss=0., mlfma_leaf=14)
+            run("keep", False, loss=0., mlfma_leaf=14, gmres_block=96)
+            run("keep", True, loss=0., mlfma_leaf=14, gmres_block=96)
+            run(None, False, loss=0., mlfma_leaf=14, gmres_block=96)
+            run("consume", False, loss=0., mlfma_leaf=14, gmres_block=96)
+    ref = facets.solve(body, device="cuda", threads=2, **{**kw, "gmres_block": 32,
+                       "gmres_schur": False, "mlfma_leaf": 16})
+    assert np.max(abs(ref.matrix - hit.matrix) / ref.matrix[:, :1, :1]) < 3e-4
+    assert np.linalg.norm(hit.jones - ref.jones) < 5e-5 * np.linalg.norm(ref.jones)
+    assert not list(tmp_path.iterdir())

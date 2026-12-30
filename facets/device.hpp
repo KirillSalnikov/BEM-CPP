@@ -1,6 +1,7 @@
 #pragma once
 #include "patches.hpp"
 #include <functional>
+#include <memory>
 #include "../surface/illumination.hpp"
 
 namespace prism::facets {
@@ -19,8 +20,17 @@ inline bool supported_on_device(const Products& g) {
 }
 void pack_rows(const C*,unsigned char*,int,int*,void* stream=nullptr);
 void unpack_rows(const unsigned char*,C*,int,void* stream=nullptr);
+// One optional slot per --batch process. It owns no incident fields or
+// solver handles between jobs. Equality is tested on full input bytes.
+namespace mfree { struct Prepared; }
+struct OperatorSlot {
+    std::shared_ptr<mfree::Prepared> state;
+    std::vector<std::string> inputs;
+};
 struct KrylovOptions {
-    bool compact_waves=false,tuned_waves=false;
+    OperatorSlot* slot=nullptr;
+    bool retain=false;
+    bool compact_waves=false,tuned_waves=false,schur=false;
     int wave_leaf=16;
     bool near_orbits=false,correction_orbits=false;
     bool fft_grouped=false,fft_fast=false;
@@ -61,7 +71,7 @@ struct KrylovStats {
     int panel_calls=0;
     int correction_iterations=0,defect_rays=0;
     double defect_s=0.,defect_relative=0.,correction_s=0.,correction_relative=0.;
-    bool fast=false;
+    bool fast=false,operator_reused=false;
 };
 // The sampled path keeps one polarization pair in host memory. Once the
 // Arnoldi basis has been freed, the observer consumes that pair immediately.

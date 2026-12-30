@@ -48,9 +48,11 @@ def solver_binary(device, pfft=False, mlfma=False):
 class Session:
     """Run a sequence of surfaces in one process with a shared CUDA context.
 
-    All matrices and job directories are local to a single solve. The context
-    and OpenMP threads are torn down on exiting the with block. Use one client
-    thread per session and avoid concurrent calls to the same worker.
+    By default every job releases its arrays. With tuned resident MLFMA,
+    gmres_operator="keep" retains one prepared operator for the next job.
+    "consume" uses a matching entry once and releases it. Any other input
+    surface, material, solver policy, or omitted flag discards the old entry.
+    Use one client thread per session. Exiting the block frees all resources.
     """
 
     def __init__(self, device="cpu", threads=1, *, pfft=False, mlfma=False):
@@ -566,6 +568,8 @@ def solve(
     mlfma_leaf=16,
     gmres_restart=96,
     gmres_block=0,
+    gmres_schur=False,
+    gmres_operator=None,
     gmres_coarse=0,
     gmres_quadrature="double",
     gmres_panels="warp",
@@ -701,6 +705,19 @@ def solve(
              or type(gmres_block) is str and gmres_block == "auto")
             or (gmres_block and (not krylov or pfft_d6h in ("near", "lists")))):
         raise ValueError("--gmres-block requires --krylov, 0..1024 or auto and uncompressed intervals")
+    if type(gmres_schur) is not bool or (gmres_schur and (
+        mlfma != "tuned" or type(gmres_block) is not int or gmres_block % 32 or
+        not 64 <= gmres_block <= 512 or gmres_coarse or gmres_refine or
+        gmres_window_mib is not None or panel_mode
+    )):
+        raise ValueError("--gmres-schur needs tuned MLFMA, an explicit multiple of 32 in 64..512, "
+                         "resident warp panels and no coarse or defect solve")
+    if gmres_operator is not None and (
+        gmres_operator not in ("keep", "consume") or (session is None and not plan)
+        or not krylov or mlfma != "tuned" or panel_mode or gmres_coarse or gmres_refine
+        or gmres_window_mib is not None
+    ):
+        raise ValueError("gmres_operator needs keep or consume in a resident tuned MLFMA session")
     if (type(gmres_recycle) is not int or type(gmres_check_period) is not int
             or not 1 <= gmres_check_period <= 32 or gmres_recycle < 0
             or (gmres_recycle and gmres_check_period != 1)
@@ -912,7 +929,7 @@ def solve(
                 parents,
                 budget=resources["gpu_array_budget_gib"],
                 recycle=gmres_recycle,
-                block=gmres_block, coarse=gmres_coarse, panels=gmres_panels,
+                block=gmres_block, coarse=gmres_coarse, panels=gmres_panels, schur=gmres_schur,
                 check_period=gmres_check_period,
                 window_mib=gmres_window_mib,
                 pfft=pfft,
@@ -1011,6 +1028,7 @@ def solve(
             krylov=True, gmres_restart=gmres_restart, gmres_limit=gmres_limit, gmres_rtol=gmres_rtol,
             gmres_recycle=gmres_recycle, gmres_check_period=gmres_check_period, gmres_block=gmres_block,
             gmres_coarse=gmres_coarse, gmres_quadrature=gmres_quadrature, gmres_refine=gmres_refine,
+            gmres_schur=gmres_schur, gmres_operator=gmres_operator,
             gmres_panels=gmres_panels,
         )
         if pfft_d6h:
@@ -1085,6 +1103,7 @@ def solve(
                 f"{gmres_restart} {gmres_limit} {gmres_rtol} {capacity}\n"
                 + (f"policy {gmres_recycle} {gmres_check_period} {gmres_block}\n"
                    if gmres_recycle or gmres_check_period != 1 or gmres_block else "")
+                + ("schur\n" if gmres_schur else "")
                 + (f"levels {gmres_coarse} {int(gmres_quadrature == 'mixed')}\n"
                    if gmres_coarse or gmres_quadrature == "mixed" else "")
                 + ("refine\n" if gmres_refine else "")
@@ -1097,6 +1116,8 @@ def solve(
                 + "\n",
                 encoding="ascii",
             )
+            if gmres_operator is not None:
+                (work / "gmres_operator").write_text(gmres_operator + "\n", encoding="ascii")
             if mlfma in ("compact", "tuned"):
                 (work / "mlfma_compact").touch()
                 if mlfma == "tuned":
@@ -1206,6 +1227,11 @@ def solve(
                 or report.get("gmres_recycle_requested", 0) != gmres_recycle
                 or report.get("gmres_check_period_requested", 1) != gmres_check_period
                 or report.get("gmres_block_requested", 0) != gmres_block
+                or report.get("gmres_schur_used", False) != gmres_schur
+                or (gmres_operator is not None and (
+                    report.get("gmres_operator_retained") != (gmres_operator == "keep")
+                    or type(report.get("gmres_operator_reused")) is not bool))
+                or (gmres_operator is None and report.get("gmres_operator_reused", False))
                 or report.get("gmres_panel_mode", 0) != panel_mode
                 or (panel_mode and not 0 < report.get("gmres_panel_applications", 0) < report["gmres_applications"])
                 or report.get("gmres_coarse_requested", 0) != gmres_coarse

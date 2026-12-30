@@ -167,27 +167,32 @@ __global__ void synthesize(Grid a,int degree,const double3* R,const double2* coe
 // different CUDA compiler or register allocation than the tuned SM 86.
 __global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const Link* __restrict__ pairs,
                           const F* __restrict__ table,const F* __restrict__ up,F* __restrict__ down){
-    // One warp processes a box. Neighboring warps reuse the same 32
-    // angular samples of common sources and translations in L1/L2.
-    // Each lane still traverses its interaction list in the original order.
-    int j=(blockIdx.z*gridDim.y+blockIdx.y)*32+threadIdx.x;
-    int b=blockIdx.x*blockDim.y+threadIdx.y;
+    // Each warp samples one target at 32 angular modes. Compute the four
+    // possible azimuths and two polar rows once per mode, not per source.
+    // The pair list carries pre-scaled offsets into up and table.
+    const int j=(blockIdx.z*gridDim.y+blockIdx.y)*32+threadIdx.x;
+    const int b=blockIdx.x*blockDim.y+threadIdx.y;
     if(b>=a.boxes || j>=a.d)return;
-    int w=2*a.n,y=j/w,x=j%w;
+    const int w=2*a.n,y=j/w,x=j%w;
+    const int nx=a.n-x;
+    const int r0=j-x,r1=(a.n-1-y)*w;
+    const int u0=x, u1=nx<0?nx+w:nx, u2=x?w-x:0, u3=nx>0?w-nx:-nx;
+    const int delta=a.boxes*2*a.d;
     F z[4]={};
     const int last=start[b+1];
-#pragma unroll 3
+    #pragma unroll 3
     for(int i=start[b];i<last;i++){
         auto e=pairs[i];
-        int u=(e.flip&1)?a.n-x:x;
-        if(e.flip&2)u=-u;
-        if(u<0)u+=w;
-        int v=(e.flip&4)?a.n-1-y:y;
-        F coeff=table[(e.shift*a.n+v)*w+u];
-#pragma unroll
-        for(int k=0;k<4;k++)z[k]=z[k]+coeff*up[a.row(e.src,k)*a.d+j];
+        const int u=(e.flip&2)?((e.flip&1)?u3:u2):((e.flip&1)?u1:u0);
+        const int row=(e.flip&4)?r1:r0;
+        const F coeff=table[e.shift+row+u];
+        const F* values=up+e.src+j;
+        z[0]=z[0]+coeff*values[0];
+        z[1]=z[1]+coeff*values[a.d];
+        z[2]=z[2]+coeff*values[delta];
+        z[3]=z[3]+coeff*values[delta+a.d];
     }
-#pragma unroll
+    #pragma unroll
     for(int k=0;k<4;k++)down[a.row(b,k)*a.d+j]=z[k];
 }
 
@@ -343,7 +348,14 @@ struct Level {
         if(size_t(d)*std::max(l.shift.size(),4*l.keys.size())>2147483647ULL)
             throw std::runtime_error("MLFMA index overflow");
         mem.put(start,l.start);mem.put(ids,l.ids);mem.put(owner,l.owner);
-        mem.put(links,l.links);mem.put(pairs,l.pairs);
+        mem.put(links,l.links);
+        // d*shifts and 4*d*boxes were range checked above. Keep the order
+        // of the physical interactions and the host tree unchanged.
+        if(!l.pairs.empty()) {
+            auto encoded=l.pairs;
+            for(auto& e:encoded){e.shift*=d;e.src*=2*d;}
+            mem.put(pairs,encoded);
+        }
         std::vector<float3> offsets;
         auto center=[](const TreeLevel& l,int i){
             auto b=l.keys[i];
@@ -407,8 +419,12 @@ struct Solver {
     DeviceBuffer<F> arena;
     DeviceBuffer<int> local,offset;
     size_t bytes=0,direct=0;
+    int polar_threads=128;
     Solver(const Products& g,const Tree& tree,size_t budget) {
         Memory mem{0,budget};
+        // Consecutive polar targets load many of the same rings. A wider
+        // block improves L1 reuse on the tuned compact hierarchy.
+        if(tree.tuned)polar_threads=384;
         mem.put(local,tree.local);mem.put(offset,tree.offset);
         direct=tree.direct;
         size_t workspace=0,intermediate=0;
@@ -462,7 +478,9 @@ struct Solver {
                         const int p=c.words()>l.words()?1-t:t;
                         longitude<false><<<(rows*2*a.n+127)/128,128>>>(rows,2*c.a.n,2*a.n,
                             l.phi.view(),outgoing(c)+p*c.words()/2,temp);
-                        ascend<<<l.grid(),128>>>(a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/2,l.phase.ptr);
+                        const int tpb=polar_threads;
+                        ascend<<<dim3((a.d+tpb-1)/tpb,a.boxes),tpb>>>(
+                            a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/2,l.phase.ptr);
                     }
                 }
                 // At n=1024, 2*n*n directions need 65536 warps, one more
@@ -487,7 +505,8 @@ struct Solver {
                 if(!span)throw std::logic_error("MLFMA descent workspace too small");
                 for(int first=0;first<c.a.boxes;first+=span) {
                     const int count=std::min(span,c.a.boxes-first),rows=count*2*c.a.n;
-                    descend<<<dim3((c.a.n*2*a.n+127)/128,count),128>>>(a,c.a.n,l.thetaT.view(),
+                    const int tpb=polar_threads;
+                    descend<<<dim3((c.a.n*2*a.n+tpb-1)/tpb,count),tpb>>>(a,c.a.n,l.thetaT.view(),
                         l.owner.ptr,down+l.off,temp,l.phase.ptr,first);
                     // The two incident polarizations use exactly the same taps.
                     longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,

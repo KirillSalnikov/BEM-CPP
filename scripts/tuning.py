@@ -235,6 +235,8 @@ def describe(a, report):
         for key in ("stream_lu", "tensor_lu", "gmres_refine"):
             if getattr(a, key, False):
                 flags.append("--" + key.replace("_", "-"))
+        if getattr(a, "gmres_schur", False):
+            flags.append("--gmres-schur")
         if a.mlfma:
             flags.append(f"--mlfma-{a.mlfma}" if isinstance(a.mlfma, str) else "--mlfma")
             if getattr(a, "mlfma_leaf", None) is not None:

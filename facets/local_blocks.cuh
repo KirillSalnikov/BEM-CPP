@@ -7,13 +7,13 @@
 // (I-tD) U=t f+i g, (I+tD) V=t f-i g. This is purely local algebra.
 // No rotation, reflection, or assumed pairing of patches is involved.
 __device__ inline void coarse_pair(Layout g,int i,int j,float factor,F* sum);
-__global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,int end,F t,F* dst) {
+__global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,int end,F t,F* dst,int origin=0) {
     const int group=base+blockIdx.z,w=2*b;
     const int row=8*blockIdx.x+threadIdx.x,col=8*blockIdx.y+threadIdx.y;
     if(row>=b || col>=b)return;
     const int i=ids[group*b+row],j=ids[group*b+col];
     if(i>=0 && (i<first || i>=end))return;
-    F* d=dst+size_t(2*group)*w*w+2*row+2*col*w;
+    F* d=dst+size_t(2*(group-origin))*w*w+2*row+2*col*w;
     const F* src=nullptr;
     F temp[12]{};
     if(i>=0 && j>=0) {
@@ -58,11 +58,58 @@ __global__ void local_fields(int n,int b,int size,const int* ids,F factor,const 
     }
 }
 
+// This storage is exclusive to the optional right inverse. The residual
+// still uses the original direct operator, including the full near weights.
+__global__ void pack_inverse(const float2* src,__half2* dst,int size,int* overflow) {
+    const int i=blockDim.x*blockIdx.x+threadIdx.x;
+    if(i>=size)return;
+    const auto a=src[i];
+    if(!(fabsf(a.x)<=65504.f && fabsf(a.y)<=65504.f))atomicExch(overflow,1);
+    else dst[i]=__floats2half2_rn(a.x,a.y);
+}
+template<int warps>
+__global__ void block_rhs(int width,const __half2* __restrict__ packed,
+        const float2* __restrict__ rhs,float2* __restrict__ out) {
+    const int group=blockIdx.y+gridDim.y*blockIdx.z;
+    const int i=blockIdx.x*32+threadIdx.x;
+    const int row=group*2*width+i;
+    float4 t{};
+    const int src=group*2*width;
+    #pragma unroll 4
+    for(int j=threadIdx.y;j<width;j+=warps) {
+        size_t k=(size_t(group)*width+j)*width+i;
+        const auto a=__half22float2(packed[k]);
+        const float2 x=rhs[src+j],y=rhs[src+j+width];
+        t.x+=a.x*x.x;t.x-=a.y*x.y;
+        t.y+=a.x*x.y;t.y+=a.y*x.x;
+        t.z+=a.x*y.x;t.z-=a.y*y.y;
+        t.w+=a.x*y.y;t.w+=a.y*y.x;
+    }
+    __shared__ float4 accum[warps][32];
+    accum[threadIdx.y][threadIdx.x]=t;
+    __syncthreads();
+    if(threadIdx.y)return;
+    #pragma unroll
+    for(int j=1;j<warps;j++){
+        auto r=accum[j][threadIdx.x];
+        t.x+=r.x;t.y+=r.y;t.z+=r.z;t.w+=r.w;
+    }
+    out[row]={t.x,t.y};out[row+width]={t.z,t.w};
+}
+__global__ void copy_diagonal(float2* dst,const float2* src,int w,int size) {
+    int r=blockIdx.x*32+threadIdx.x, c=blockIdx.y*8+threadIdx.y;
+    if(r<size && c<size) {
+        size_t k=size_t(blockIdx.z)*w*w+c*w+r;
+        dst[k]=src[k];
+    }
+}
+
 struct LocalBlocks {
     DeviceBuffer<int> ids;
     DeviceBuffer<float2> inverse,rhs,out;
     cublasHandle_t blas;
     int n,b,count;
+    DeviceBuffer<__half2> packed;
     F root,half_inverse;
 
     // Median cuts keep neighbours together even on skinny nonuniform rules.
@@ -87,10 +134,10 @@ struct LocalBlocks {
         });
         split(g,list,lo,mid,b);split(g,list,mid,hi,b);
     }
-    LocalBlocks(Operator& op,const Products& g,int block,cublasHandle_t handle)
+    LocalBlocks(Operator& op,const Products& g,int block,cublasHandle_t handle,bool schur)
         :blas(handle),n(op.view.nodes),b(block),count(int(op.stats.blocks)) {
         const double tic=seconds();
-        if(!count || size_t(count)*8*b>2147483392ULL)
+        if(!count || (schur && count>65535) || size_t(count)*8*b>2147483392ULL)
             throw std::runtime_error("local block indexing limit exceeded");
         std::vector<int> order,starts,offsets;
         order.reserve(size_t(count)*b);
@@ -111,30 +158,39 @@ struct LocalBlocks {
         if(!std::isfinite(std::abs(t)) || !std::isfinite(std::abs(u)))
             throw std::runtime_error("invalid local GMRES scaling");
         root={float(t.real()),float(t.imag())};half_inverse={float(u.real()),float(u.imag())};
-        inverse.reserve(2*matrix*count);
-        for(const auto& band:op.bands) {
-            Layout local=op.view;
-            if(band.offset>=op.resident) {
-                auto* dst=op.saved.ptr+4*op.resident;
-                const auto* src=op.host.get()+4*(band.offset-op.resident);
-                checked(cudaMemcpy(dst,src,band.items*4*sizeof(float2),cudaMemcpyHostToDevice),
-                        "upload local GMRES coefficients");
-                local.saved=reinterpret_cast<F*>(dst);
-            }
-            // A band may split a patch. Only write rows in this band.
-            int base=offsets[std::upper_bound(starts.begin(),starts.end(),band.first)-starts.begin()-1];
-            const int stop=offsets[std::lower_bound(starts.begin(),starts.end(),band.end)-starts.begin()];
-            while(base<stop) {
-                const int groups=std::min(65535,stop-base);
-                assemble_local<<<dim3((b+7)/8,(b+7)/8,groups),dim3(8,8)>>>
-                    (local,ids.ptr,b,base,band.first,band.end,root,reinterpret_cast<F*>(inverse.ptr));
-                checked(cudaGetLastError(),"assemble local GMRES blocks");
-                base+=groups;
+        if(schur) {
+            if(op.stats.host)throw std::runtime_error("Schur blocks require resident near weights");
+            packed.reserve(2*matrix*count);
+        } else {
+            inverse.reserve(2*matrix*count);
+            for(const auto& band:op.bands) {
+                Layout local=op.view;
+                if(band.offset>=op.resident) {
+                    auto* dst=op.saved.ptr+4*op.resident;
+                    const auto* src=op.host.get()+4*(band.offset-op.resident);
+                    checked(cudaMemcpy(dst,src,band.items*4*sizeof(float2),cudaMemcpyHostToDevice),
+                            "upload local GMRES coefficients");
+                    local.saved=reinterpret_cast<F*>(dst);
+                }
+                // A band may split a patch. Only write rows in this band.
+                int base=offsets[std::upper_bound(starts.begin(),starts.end(),band.first)-starts.begin()-1];
+                const int stop=offsets[std::lower_bound(starts.begin(),starts.end(),band.end)-starts.begin()];
+                while(base<stop) {
+                    const int groups=std::min(65535,stop-base);
+                    assemble_local<<<dim3((b+7)/8,(b+7)/8,groups),dim3(8,8)>>>
+                        (local,ids.ptr,b,base,band.first,band.end,root,reinterpret_cast<F*>(inverse.ptr));
+                    checked(cudaGetLastError(),"assemble local GMRES blocks");
+                    base+=groups;
+                }
             }
         }
-        // A second full matrix would halve the usable device budget.
-        // Invert small batches and recycle at most 32 MiB of coefficient space.
-        const int chunk=std::min(2*count,int((32ULL<<20)/(matrix*sizeof(float2))));
+        // Split a pair of planar systems into small pivoted leaves. The temporary
+        // arrays are shared across chunks and the Arnoldi basis is still absent.
+        const int cap=std::min(2*count,int((32ULL<<20)/(matrix*sizeof(float2))));
+        const int chunk=schur?cap-cap%2:cap;
+        if(!chunk)throw std::logic_error("empty GMRES inverse batch");
+        DeviceBuffer<float2> batch;
+        if(schur)batch.reserve(matrix*chunk);
         DeviceBuffer<float2> temp;
         temp.reserve(matrix*chunk);
         DeviceBuffer<float2*> ptr;
@@ -142,10 +198,36 @@ struct LocalBlocks {
         DeviceBuffer<int> pivot,info;
         pivot.reserve(size_t(w)*chunk);info.reserve(chunk);
         std::vector<int> code(chunk);
-        for(int start=0;start<2*count;start+=chunk) {
-            const int amount=std::min(chunk,2*count-start);
+        // Keep the pivoted leaf batch close to saturation. For a split
+        // inverse, the two halves use the same scratch after each GEMM.
+        auto invert=[&](auto& rec,float2* dst,int size,int amount)->void {
+            // For [[A,B],[C,D]], first invert A and S = D - C inv(A) B.
+            // Recompute cheap GEMMs to keep only one scratch array live.
+            if(schur && size>64 && size%2==0){
+                const int m=size/2;
+                auto *A=dst,*B=dst+m*w,*C=dst+m,*D=dst+m*w+m;
+                float2* T=temp.ptr;
+                const int stride=m*m;
+                const float2 plus{1.f,0.f},minus{-1.f,0.f},zero{};
+                auto product=[&](float2* x,float2* y,float2* z,float2 factor,float2 start){
+                    const bool xs=x==T,ys=y==T,zs=z==T;
+                    checked(cublasCgemmStridedBatched(blas,CUBLAS_OP_N,CUBLAS_OP_N,m,m,m,
+                           &factor,x,xs?m:w,xs?stride:matrix,y,ys?m:w,ys?stride:matrix,&start,z,
+                           zs?m:w,zs?stride:matrix,amount),"local Schur update");
+                };
+                rec(rec,A,m,amount);                         // A <- inv(A)
+                product(A,B,T,plus,zero);                    // T <- A^-1 B
+                product(C,T,D,minus,plus);                   // S <- D - C T
+                rec(rec,D,m,amount);                         // D <- inv(S)
+                product(A,B,T,plus,zero);
+                product(T,D,B,minus,zero);                   // B <- -A^-1 B S^-1
+                product(C,A,T,plus,zero);
+                product(B,T,A,minus,plus);                   // A <- A^-1 - B C A^-1
+                product(D,T,C,minus,zero);                   // C <- -S^-1 C A^-1
+                return;
+            }
             for(int i=0;i<amount;++i) {
-                addresses[i]=inverse.ptr+matrix*(start+i);
+                addresses[i]=dst+matrix*i;
                 addresses[i+amount]=temp.ptr+matrix*i;
             }
             ptr.put(addresses.data(),2*amount);
@@ -154,13 +236,33 @@ struct LocalBlocks {
                 for(int j=0;j<amount;++j)
                     if(code[j])throw std::runtime_error("singular local block in GMRES");
             };
-            checked(cublasCgetrfBatched(blas,w,ptr.ptr,w,pivot.ptr,info.ptr,amount),"local LU");
+            checked(cublasCgetrfBatched(blas,size,ptr.ptr,w,pivot.ptr,info.ptr,amount),"local LU");
             verify();
-            checked(cublasCgetriBatched(blas,w,ptr.ptr,w,pivot.ptr,ptr.ptr+amount,w,info.ptr,amount),
+            checked(cublasCgetriBatched(blas,size,ptr.ptr,w,pivot.ptr,ptr.ptr+amount,w,info.ptr,amount),
                     "local inverse");
             verify();
-            checked(cudaMemcpy(inverse.ptr+matrix*start,temp.ptr,matrix*amount*sizeof(float2),
-                               cudaMemcpyDeviceToDevice),"store local GMRES inverse");
+            if(w==size)checked(cudaMemcpy(dst,temp.ptr,matrix*amount*sizeof(float2),
+                                        cudaMemcpyDeviceToDevice),"store local GMRES inverse");
+            else copy_diagonal<<<dim3((size+31)/32,(size+7)/8,amount),dim3(32,8)>>>(dst,temp.ptr,w,size);
+        };
+        for(int start=0;start<2*count;start+=chunk) {
+            const int amount=std::min(chunk,2*count-start);
+            if(!schur) {
+                invert(invert,inverse.ptr+matrix*start,w,amount);
+                continue;
+            }
+            // Both signs of each planar block stay in the same chunk.
+            const int first=start/2;
+            assemble_local<<<dim3((b+7)/8,(b+7)/8,amount/2),dim3(8,8)>>>
+                (op.view,ids.ptr,b,first,0,n,root,reinterpret_cast<F*>(batch.ptr),first);
+            checked(cudaGetLastError(),"assemble Schur blocks");
+            invert(invert,batch.ptr,w,amount);
+            // After a successful getri all info entries are zero.
+            const int size=int(amount*matrix);
+            pack_inverse<<<(size+255)/256,256>>>(batch.ptr,packed.ptr+matrix*start,size,info.ptr);
+            checked(cudaGetLastError(),"pack Schur inverse");
+            info.get(code.data(),1);
+            if(code[0])throw std::runtime_error("Schur inverse outside FP16 range");
         }
         rhs.reserve(8*order.size());out.reserve(8*order.size());
         op.stats.block_setup=seconds()-tic;
@@ -170,7 +272,11 @@ struct LocalBlocks {
         const float2 one{1.f,0.f},zero{};
         local_fields<false><<<(size+255)/256,256>>>(n,b,size,ids.ptr,root,
                 reinterpret_cast<const F*>(a),reinterpret_cast<F*>(rhs.ptr));
-        checked(cublasCgemmStridedBatched(blas,CUBLAS_OP_N,CUBLAS_OP_N,w,2,w,
+        if(packed.ptr) {
+            constexpr int warps=8;
+            block_rhs<warps><<<dim3(w/32,count,2),dim3(32,warps)>>>(w,packed.ptr,rhs.ptr,out.ptr);
+        }
+        else checked(cublasCgemmStridedBatched(blas,CUBLAS_OP_N,CUBLAS_OP_N,w,2,w,
                 &one,inverse.ptr,w,w*w,rhs.ptr,w,2*w,&zero,out.ptr,w,2*w,2*count),
                 "apply local GMRES inverse");
         local_fields<true><<<(size+255)/256,256>>>(n,b,size,ids.ptr,half_inverse,

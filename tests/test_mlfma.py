@@ -201,3 +201,44 @@ def test_tuned_groups_only_coplanar_children():
         assert a[key] == b[key]
     assert a["gmres_blocks"] < b["gmres_blocks"]
     assert a["gmres_block_bytes"] < b["gmres_block_bytes"]
+
+
+@pytest.mark.parametrize("block", [64, 256, 320, 384, 512])
+def test_schur_streaming_workspace(block):
+    body = mesh.load_mesh("prism", 21)
+    kw = dict(plan=True, device="cuda", density=.47, task="fixed", max_patch_edge=12,
+              gmres_block=block, mlfma="tuned", mlfma_leaf=13, krylov=True)
+    full, packed = [facets.solve(body, **kw, gmres_schur=k).report for k in (False, True)]
+    assert packed["gmres_schur"] and not full["gmres_schur"]
+    assert full["points"] == packed["points"]
+    a, b = full["resources"], packed["resources"]
+    groups = b["gmres_blocks"]
+    for key in ("gmres_blocks", "gmres_vectors_gib", "gmres_near_gib", "mlfma_local_pairs"):
+        assert a[key] == b[key]
+    matrix = 8 * (2 * block) ** 2
+    assert a["gmres_block_bytes"] - b["gmres_block_bytes"] == groups * matrix
+    chunk = min(groups * 2, (32 << 20) // matrix)
+    extra = (chunk - chunk % 2) * (2 * matrix + 4 * (2 * block + 1) + 16)
+    assert b["gmres_block_setup_bytes"] - b["gmres_block_bytes"] == extra
+
+
+@pytest.mark.parametrize("change", [dict(gmres_block=i) for i in [0, 32, 90, 544, "auto"]] + [
+    dict(mlfma="compact"), dict(gmres_window_mib=4), dict(gmres_coarse=32),
+    dict(gmres_refine=True), dict(gmres_panels="gemm"), dict(gmres_schur=1),
+])
+def test_schur_rejects_incompatible_plans(change):
+    kw = dict(plan=True, device="cuda", density=.47, task="fixed", max_patch_edge=12,
+              gmres_block=320, mlfma="tuned", gmres_schur=True, krylov=True)
+    with pytest.raises(ValueError, match="gmres-schur"):
+        facets.solve(mesh.load_mesh("prism", 21), **{**kw, **change})
+
+
+@pytest.mark.parametrize("change", [
+    dict(mlfma="compact"), dict(gmres_operator="save"), dict(gmres_window_mib=1),
+    dict(gmres_refine=True), dict(gmres_panels="gemm"), dict(gmres_coarse=16), dict(plan=False),
+])
+def test_operator_requires_batch_and_resident_plan(change):
+    kw = dict(plan=True, device="cuda", density=.47, task="fixed", max_patch_edge=12,
+              gmres_operator="keep", mlfma="tuned", krylov=True)
+    with pytest.raises(ValueError, match="gmres_operator"):
+        facets.solve(mesh.load_mesh("prism", 21), **{**kw, **change})

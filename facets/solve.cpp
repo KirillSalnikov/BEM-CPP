@@ -23,6 +23,39 @@ struct Job {
 #endif
     std::vector<V> corners;
     std::unique_ptr<directions::Grid> grid;
+#ifdef PRISM_CUDA
+    void select_operator(OperatorSlot* slot) {
+        const auto request=dir+"/gmres_operator";
+        if(!std::filesystem::exists(request)) {
+            if(slot)*slot={};
+            return;
+        }
+        std::string mode;
+        if(!slot || !krylov || !gmres.tuned_waves || gmres.coarse || gmres.panels ||
+           gmres.refine || gmres.window || !(std::ifstream(request)>>mode) ||
+           (mode!="keep" && mode!="consume"))
+            throw std::invalid_argument("operator reuse requires a resident tuned MLFMA batch");
+        // These files fully specify material, scale, surface, quadrature,
+        // partition, near interactions, memory policy and block inverse.
+        // Only the directions and requested observations may change.
+        std::vector<std::string> inputs;
+        for(const auto* name:{"options","patches","krylov"}) {
+            std::ifstream in(dir+"/"+name,std::ios::binary|std::ios::ate);
+            in.exceptions(std::ios::badbit|std::ios::failbit);
+            const auto bytes=in.tellg();
+            std::string data(static_cast<size_t>(bytes),char(0));
+            in.seekg(0);
+            in.read(data.data(),bytes);
+            inputs.push_back(std::move(data));
+        }
+        inputs.emplace_back(reinterpret_cast<const char*>(corners.data()),corners.size()*sizeof(V));
+        inputs.push_back(std::to_string(gmres.wave_leaf));
+        if(inputs!=slot->inputs)slot->state.reset();
+        slot->inputs=std::move(inputs);
+        gmres.slot=slot;
+        gmres.retain=mode=="keep";
+    }
+#endif
     explicit Job(const std::string& path):dir(path) {
         std::ifstream f(dir+"/options");
         f.exceptions(std::ios::failbit|std::ios::badbit);
@@ -103,6 +136,14 @@ struct Job {
                     throw std::invalid_argument("invalid GMRES restart policy");
             }
             input>>std::ws;
+            if(input.peek()=='s') {
+                std::string tag;
+                if(!(input>>tag) || tag!="schur" || !gmres.tuned_waves ||
+                   gmres.block<64 || gmres.block>512 || gmres.block%32)
+                    throw std::invalid_argument("invalid Schur block configuration");
+                gmres.schur=true;
+                input>>std::ws;
+            }
             if(input.peek()=='l') {
                 std::string tag;
                 int mixed;
@@ -166,6 +207,8 @@ struct Job {
                     throw std::invalid_argument("invalid pFFT workspace reservation");
 #endif
             }
+            if(gmres.schur && (gmres.window || gmres.panels || gmres.coarse || gmres.refine))
+                throw std::invalid_argument("Schur blocks require resident, ungrouped near weights");
             krylov=true;
 #else
             throw std::invalid_argument("matrix-free GMRES requires CUDA");
@@ -834,6 +877,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_recycle_requested",job.gmres.recycle);
         field("gmres_check_period_requested",job.gmres.check_period);
         field("gmres_block_requested",job.gmres.block);
+        field("gmres_schur_used",job.gmres.schur?"true":"false");
         field("gmres_panel_mode",job.gmres.panels);
         field("gmres_panel_bytes",iterative.panel_bytes);
         field("gmres_panel_tiles",iterative.panel_tiles);
@@ -854,6 +898,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_blocks",iterative.blocks);field("gmres_block_bytes",iterative.block_bytes);
         field("gmres_block_setup_bytes",iterative.block_setup_bytes);
         field("gmres_block_setup_s",iterative.block_setup);
+        field("gmres_operator_retained",job.gmres.retain?"true":"false");
+        field("gmres_operator_reused",iterative.operator_reused?"true":"false");
         field("gmres_reused",iterative.reused);field("gmres_estimated",iterative.estimated);
         field("gmres_applications",iterative.applications);field("gmres_apply_s",iterative.apply);
         field("gmres_residual",iterative.residual);field("gmres_storage_bytes",iterative.storage);
@@ -890,9 +936,15 @@ template<class T> void run(const Job& job) {
 }
 } // namespace prism::facets
 
-static void execute(const std::string& path) {
+#ifdef PRISM_CUDA
+using BatchSlot=prism::facets::OperatorSlot;
+#else
+struct BatchSlot {};
+#endif
+static void execute(const std::string& path,[[maybe_unused]] BatchSlot* slot=nullptr) {
     prism::facets::Job job(path);
 #ifdef PRISM_CUDA
+    job.select_operator(slot);
     if(job.tensor_lu) {
         const double start=prism::seconds();
         try {
@@ -916,8 +968,9 @@ int main(int argc,char** argv) {
         if(argc!=2)throw std::invalid_argument("usage: facets input_directory | --batch");
         if(std::string(argv[1])=="--batch") {
             std::string path;
+            BatchSlot slot;
             while(std::getline(std::cin,path)) {
-                execute(path);
+                execute(path,&slot);
                 std::cout<<"BEM_JOB_COMPLETE"<<std::endl;
             }
         } else execute(argv[1]);

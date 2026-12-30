@@ -138,7 +138,7 @@ def surface_bricks(xyz, dims, step=1.18, width=12):
     return int(np.count_nonzero(directory)), int(np.prod(shape))
 
 
-def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0):
+def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0, schur=False):
     """Bytes for Arnoldi plus a bounded setup of the two planar systems."""
     vectors = steps + 3 + 2 * recycle + int(recycle > 0)
     blocks = block_bytes = setup = 0
@@ -152,6 +152,12 @@ def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0):
         matrix = width**2 * 8
         block_bytes = 2 * blocks * matrix + blocks * block * (16 * 8 + 4)
         chunk = min(2 * blocks, (32 << 20) // matrix)
+        if schur:
+            if block % 32 or not 64 <= block <= 512 or blocks > 65535:
+                raise ValueError("unsupported Schur block layout")
+            block_bytes -= blocks * matrix
+            chunk -= chunk % 2
+            matrix *= 2  # Batched assembly and Schur workspace before Arnoldi.
         setup = block_bytes + chunk * (matrix + 4 * (width + 1) + 16)
     basis = 8 * (vectors * n * 8 + steps) + n * 128
     return basis, blocks, block_bytes, setup
@@ -161,7 +167,7 @@ def memory(
     corners, layout, edge, reach, restart, parents, *,
     budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None, recycle=0,
     block=0, coarse=0, panels="warp", check_period=1, pfft_batch=2, pfft_grouped=False,
-    pfft_step=1.18, pfft_width=12, pfft_radius=14., ml_leaf=16, ml_tuned=False,
+    pfft_step=1.18, pfft_width=12, pfft_radius=14., ml_leaf=16, ml_tuned=False, schur=False,
 ):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
@@ -346,7 +352,7 @@ def memory(
     auto = block == "auto"
     for candidate in ((128, 64, 32, 0) if auto else (block,)):
         basis, blocks, block_bytes, setup = block_workspace(
-            block_counts, n, steps, recycle, check_period, candidate, coarse
+            block_counts, n, steps, recycle, check_period, candidate, coarse, schur
         )
         scratch = max(coarse_bytes + max(basis + block_bytes, setup), coarse_setup, (256 << 20) + maps)
         if auto and candidate and (

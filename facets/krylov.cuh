@@ -186,9 +186,11 @@ struct Operator {
             for(const auto& patch:patches)stats.blocks+=(patch.count+b-1)/b;
             const size_t matrix=width*width*sizeof(float2),systems=2*stats.blocks;
             const size_t chunk=std::min(systems,(size_t(32)<<20)/matrix);
-            stats.block_bytes=systems*matrix+stats.blocks*b*(16*sizeof(float2)+sizeof(int));
-            stats.block_setup_bytes=stats.block_bytes+
-                chunk*(matrix+(width+1)*sizeof(int)+2*sizeof(float2*));
+            if(opts.schur && (b<64 || b>512 || b%32 || stats.blocks>65535))
+                throw std::invalid_argument("unsupported Schur block layout");
+            stats.block_bytes=systems*(opts.schur?matrix/2:matrix)+stats.blocks*b*(16*sizeof(float2)+sizeof(int));
+            stats.block_setup_bytes=stats.block_bytes+(opts.schur?chunk-chunk%2:chunk)*
+                ((opts.schur?2:1)*matrix+(width+1)*sizeof(int)+2*sizeof(float2*));
         }
         if(opts.coarse) {
             if(opts.coarse<1 || opts.coarse>256 || shared)
@@ -523,17 +525,38 @@ struct Operator {
 #include "local_blocks.cuh"
 #include "coarse.cuh"
 #include "gmres.cuh"
+
+// The operator points at its own counters. Reuse an immutable snapshot of
+// the setup statistics, never a previous right-hand side or convergence state.
+struct Prepared {
+    KrylovStats current{},setup{};
+    Operator op;
+    RightInverse pre;
+    Prepared(const Products& g,const KrylovOptions& opts,QuadratureStats& info,
+             cublasHandle_t handle,cusolverDnHandle_t solver):op(g,opts,info,current) {
+        if(opts.coarse)pre.coarse=std::make_unique<Coarse>(op,g,opts.coarse,handle,solver);
+        if(opts.block)pre.local=std::make_unique<LocalBlocks>(op,g,opts.block,handle,opts.schur);
+        setup=current;
+    }
+    void reset(cublasHandle_t handle) {
+        current=setup;
+        current.assembly=current.block_setup=0.;
+        current.operator_reused=true;
+        if(pre.local)pre.local->blas=handle;
+    }
+};
 } // namespace mfree
 
 KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,void* blas,void* solver,
                          QuadratureStats& info,int rays,const KrylovRay* stream) {
-    KrylovStats result;
-    mfree::Operator op(g,opts,info,result);
     auto handle=static_cast<cublasHandle_t>(blas);
-    mfree::RightInverse pre;
-    if(opts.coarse)pre.coarse=std::make_unique<mfree::Coarse>(op,g,opts.coarse,handle,
-                                                               static_cast<cusolverDnHandle_t>(solver));
-    if(opts.block)pre.local=std::make_unique<mfree::LocalBlocks>(op,g,opts.block,handle);
+    std::shared_ptr<mfree::Prepared> state;
+    if(opts.slot)state=std::move(opts.slot->state);
+    if(state)state->reset(handle);
+    else state=std::make_shared<mfree::Prepared>(g,opts,info,handle,static_cast<cusolverDnHandle_t>(solver));
+    auto& result=state->current;
+    auto& op=state->op;
+    auto& pre=state->pre;
     int total=0;
     double worst=0.;
     for(int i=0;i<rays;++i) {
@@ -579,5 +602,9 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
     }
     result.iterations=total;
     result.residual=worst;
+    if(opts.retain) {
+        if(pre.local)pre.local->blas=nullptr;
+        opts.slot->state=state;
+    }
     return result;
 }

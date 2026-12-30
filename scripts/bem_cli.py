@@ -316,6 +316,10 @@ def common(p, ensemble=False):
     gpu.add_argument(
         "--krylov", action="store_true", help="GMRES без плотной матрицы для fixed и --rqmc"
     )
+    gpu.add_argument(
+        "--gmres-schur", action="store_true",
+        help="правый предобуславливатель с дополнением Шура и хранением FP16 для --mlfma-tuned",
+    )
     fft = gpu.add_mutually_exclusive_group()
     fft.add_argument(
         "--mlfma", action="store_true", help="многоуровневый перенос плоских волн для --krylov"
@@ -732,6 +736,8 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.gmres_schur and (a.mlfma != "tuned" or not a.gmres_block):
+        raise ValueError("--gmres-schur требует --mlfma-tuned и явный --gmres-block")
     if a.mlfma and not a.krylov:
         raise ValueError("--mlfma, --mlfma-compact и --mlfma-tuned требуют --krylov")
     if a.mlfma_leaf is not None and (a.mlfma not in ("compact", "tuned") or not 8 <= a.mlfma_leaf <= 32):
@@ -991,6 +997,7 @@ def general_inputs(a):
         **({"lu_vram_gib": a.lu_vram_gib} if a.stream_lu and a.lu_vram_gib is not None else {}),
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
         **({"mlfma": a.mlfma} if a.mlfma else {}),
+        **({"gmres_schur": True} if a.gmres_schur else {}),
         **({"mlfma_leaf": a.mlfma_leaf} if a.mlfma_leaf is not None else {}),
         **({"pfft": a.pfft} if a.pfft else {}),
         **({"pfft_d6h": a.pfft_d6h} if a.pfft_d6h else {}),
