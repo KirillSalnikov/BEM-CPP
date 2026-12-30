@@ -43,7 +43,7 @@ struct Correction {
 struct KrylovStats {
     size_t ml_bytes=0,ml_direct=0;
     double ml_gap=-1.;
-    bool ml_rejected=false,ml_slower=false;
+    bool ml_rejected=false,ml_slower=false,ml_timed_audit=false;
     double ml_probe=0.,direct_probe=0.;
     int probe_pairs=0,early_checks=0;
     int ml_applications=0,ml_levels=0;

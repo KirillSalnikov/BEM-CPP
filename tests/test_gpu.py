@@ -1011,6 +1011,7 @@ def test_compact_mlfma_with_host_window(tmp_path, leaf, loss):
     assert r["mlfma_leaf"] == leaf == meta["mlfma_leaf"]
     assert 0 <= r["mlfma_first_gap"] <= 1.e-4 and not r["mlfma_audit_rejected"]
     assert r["mlfma_probe_pairs"] in (1, 3) and r["direct_probe_s"] > 0
+    assert r["points"] < 80000 and not r["mlfma_timed_audit"]
     if r["mlfma_timing_rejected"]:
         assert r["mlfma_applications"] == 1
     assert r["gmres_residual"] <= 3.e-6

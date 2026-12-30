@@ -800,6 +800,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("mlfma_early_checks",iterative.early_checks);
         field("mlfma_leaf",job.gmres.wave_leaf);
         field("mlfma_audit_rejected",iterative.ml_rejected?"true":"false");
+        field("mlfma_timed_audit",iterative.ml_timed_audit?"true":"false");
         if(iterative.ml_gap>=0.)field("mlfma_first_gap",iterative.ml_gap);
         if(iterative.probe_pairs) {
             field("mlfma_timing_rejected",iterative.ml_slower?"true":"false");

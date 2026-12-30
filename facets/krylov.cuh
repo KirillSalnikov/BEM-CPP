@@ -388,14 +388,23 @@ struct Operator {
         ml.apply(view,b);
     }
 
-    // On entry b holds the first wave product. A compulsory direct audit also
-    // warms both paths before timing. Neither transfer nor the common singular
-    // quadrature is part of the comparison. Leave the selected product in b.
+    // The audit computes both products regardless of the timing policy.
+    // Time only the GPU work. A decisively cheaper wave product on a
+    // large surface needs no second O(N^2) pass just to make that decision.
+    // Keep the warmed measurements if startup or close timings could matter.
     void check_wave_field(F* b) {
         std::vector<C> trial(size_t(8)*view.nodes),ref(trial.size());
         const size_t bytes=trial.size()*sizeof(C);
+        checked(cudaDeviceSynchronize(),"prepare wave audit");
+        const double start=seconds();
+        wave_field(b);
+        checked(cudaDeviceSynchronize(),"time wave audit");
+        const double initial_wave=seconds()-start;
         checked(cudaMemcpy(trial.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA audit");
+        const double next=seconds();
         direct_field(b);
+        checked(cudaDeviceSynchronize(),"time direct audit");
+        const double initial_direct=seconds()-next;
         checked(cudaMemcpy(ref.data(),b,bytes,cudaMemcpyDeviceToHost),"MLFMA reference");
         double err=0.,scale=0.;
         for(size_t j=0;j<trial.size();j++){
@@ -406,8 +415,11 @@ struct Operator {
         if(!std::isfinite(stats.ml_gap))throw std::runtime_error("nonfinite MLFMA audit");
         stats.ml_rejected=compact && stats.ml_gap>1.e-4;
         if(compact && !stats.ml_rejected) {
-            double wave[3],direct[3];
-            for(int i=0;i<3;i++) {
+            double wave[3]={initial_wave},direct[3]={initial_direct};
+            stats.ml_timed_audit=view.nodes>=80000 && initial_direct>.05 &&
+                                 initial_wave>0. && initial_wave<.25*initial_direct;
+            if(stats.ml_timed_audit)stats.probe_pairs=1;
+            else for(int i=0;i<3;i++) {
                 const double t=seconds();
                 wave_field(b);
                 checked(cudaDeviceSynchronize(),"time wave product");
@@ -427,7 +439,8 @@ struct Operator {
             stats.direct_probe=direct[stats.probe_pairs/2];
             stats.ml_slower=stats.ml_probe>=.98*stats.direct_probe;
             std::cerr<<"MLFMA probe "<<stats.ml_probe<<" s, direct "<<stats.direct_probe
-                     <<" s ("<<stats.probe_pairs<<" warm pairs)\n";
+                     <<" s ("<<stats.probe_pairs
+                     <<(stats.ml_timed_audit?" audit pair)\n":" warm pairs)\n");
         }
         if(!stats.ml_rejected && !stats.ml_slower)
             checked(cudaMemcpy(b,trial.data(),bytes,cudaMemcpyHostToDevice),"restore MLFMA");
@@ -444,9 +457,9 @@ struct Operator {
         expand_currents<<<(n+127)/128,128>>>(view,a);
 #ifdef PRISM_MLFMA
         if(!exact && !stats.ml_rejected && !stats.ml_slower) {
-            wave_field(b);
             if(!stats.ml_applications && (compact || std::getenv("BEM_MLFMA_AUDIT")))
                 check_wave_field(b);
+            else wave_field(b);
             ++stats.ml_applications;
         } else
 #endif

@@ -1157,6 +1157,8 @@ def ensemble_average(a):
                     "mlfma_early_checks",
                     "mlfma_audit_rejected",
                     "mlfma_timing_rejected",
+                    "mlfma_timed_audit",
+                    "mlfma_probe_pairs",
                     "mlfma_probe_s",
                     "direct_probe_s",
                     "factor_s",
