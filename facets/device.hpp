@@ -31,7 +31,7 @@ struct OperatorSlot {
 };
 struct KrylovOptions {
     OperatorSlot* slot=nullptr;
-    bool retain=false,seed=false,save_seed=false;
+    bool retain=false,seed=false,save_seed=false,paired=false;
     bool compact_waves=false,tuned_waves=false,schur=false;
     int wave_leaf=16;
     bool near_orbits=false,correction_orbits=false;
@@ -74,6 +74,8 @@ struct KrylovStats {
     int correction_iterations=0,defect_rays=0;
     double defect_s=0.,defect_relative=0.,correction_s=0.,correction_relative=0.;
     bool fast=false,operator_reused=false;
+    int paired_products=0;
+    size_t paired_bytes=0;
     int initial_products=0,initial_rejected=0;
     double interpolate_s=0.;
 };

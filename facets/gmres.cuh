@@ -15,6 +15,58 @@ struct Rotation {
         return {x/r,(x?a/x:Z(1.))*std::conj(b)/r};
     }
 };
+// One projected system per right-hand side. Reuse this exact arithmetic
+// for the ordinary, recycled and paired Arnoldi recurrences.
+struct Projection {
+    std::vector<float2> host;
+    std::vector<Rotation> rot;
+    Matrix<Z> h;
+    std::vector<Z> b;
+    explicit Projection(int steps):host(steps),rot(steps),h(steps+1,steps),b(steps+1) {}
+    void reset(double rnorm) {
+        std::fill(b.begin(),b.end(),Z{});
+        b[0]=rnorm;
+    }
+    template<class Norm>
+    double project(cublasHandle_t handle,int j,int n,DeviceBuffer<float2>& basis,
+                   DeviceBuffer<float2>& coef,const Norm& norm) {
+        const float2 one{1.f,0.f},minus{-1.f,0.f},zero{};
+        float2* w=basis.ptr+size_t(j+1)*n;
+        std::fill_n(h.col(j),j+2,Z{});
+        for(int rep=0;rep<2;++rep) {
+            checked(cublasCgemv(handle,CUBLAS_OP_C,n,j+1,&one,basis.ptr,n,w,1,&zero,coef.ptr,1),
+                    "GMRES inner products");
+            checked(cublasCgemv(handle,CUBLAS_OP_N,n,j+1,&minus,basis.ptr,n,coef.ptr,1,&one,w,1),
+                    "GMRES projection");
+            coef.get(host.data(),j+1);
+            for(int l=0;l<=j;++l)h(l,j)+=Z(host[l].x,host[l].y);
+        }
+        const double length=norm(w);
+        h(j+1,j)=length;
+        for(int l=0;l<j;++l)rot[l].apply(h(l,j),h(l+1,j));
+        rot[j]=Rotation::make(h(j,j),h(j+1,j));
+        rot[j].apply(h(j,j),h(j+1,j));rot[j].apply(b[j],b[j+1]);
+        return length;
+    }
+    void backsolve(int k,DeviceBuffer<float2>& coef) {
+        for(int j=k-1;j>=0;--j) {
+            Z y=b[j];
+            for(int l=j+1;l<k;++l)y-=h(j,l)*b[l];
+            if(!(std::abs(h(j,j))>1.e-25))throw std::runtime_error("GMRES breakdown");
+            b[j]=y/h(j,j);host[j]={float(b[j].real()),float(b[j].imag())};
+        }
+        coef.put(host.data(),k);
+    }
+    static bool early(const KrylovOptions& opts,KrylovStats& stats,bool direct,bool first,
+                      int k,int standard,double estimate,double rnorm) {
+        if(opts.tuned_waves && !direct && !stats.ml_rejected && !stats.ml_slower &&
+           first && k<standard && stats.ml_gap>0. && estimate<=1.1*stats.ml_gap*rnorm) {
+            ++stats.early_checks;
+            return true;
+        }
+        return false;
+    }
+};
 template<class Action,class Preconditioner=void>
 inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& opts,
                   Preconditioner* pre=nullptr,const C* initial=nullptr) {
@@ -84,9 +136,10 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
     bool direct=false;
     double verified=rnorm;
     bool reliable=true;
-    std::vector<float2> host(steps);
-    std::vector<Rotation> rot(steps);
-    Matrix<Z> h(steps+1,steps);
+    Projection projected(steps);
+    auto& host=projected.host;
+    auto& rot=projected.rot;
+    auto& b=projected.b;
     while(true) {
         if(stats.iterations>=opts.limit)throw std::runtime_error("GMRES iteration limit reached");
         ++stats.cycles;
@@ -95,8 +148,7 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
         };
         if(bank)copy(basis.ptr,images.ptr+size_t(bank)*n);
         scale(basis.ptr,rnorm);
-        std::vector<Z> b(steps+1);
-        b[0]=rnorm;
+        projected.reset(rnorm);
         int k=0;
         const int standard=std::min(opts.restart,opts.limit-stats.iterations);
         bool ran_full=false;
@@ -114,42 +166,19 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
                     op.apply(transformed.ptr,w,direct);
                 }
             }
-            std::fill_n(h.col(j),j+2,Z{});
-            for(int rep=0;rep<2;++rep) {
-                checked(cublasCgemv(handle,CUBLAS_OP_C,n,j+1,&one,basis.ptr,n,w,1,&zero,coef.ptr,1),
-                        "GMRES inner products");
-                checked(cublasCgemv(handle,CUBLAS_OP_N,n,j+1,&minus,basis.ptr,n,coef.ptr,1,&one,w,1),
-                        "GMRES projection");
-                coef.get(host.data(),j+1);
-                for(int l=0;l<=j;++l)h(l,j)+=Z(host[l].x,host[l].y);
-            }
-            const double length=norm(w);
-            h(j+1,j)=length;
-            for(int l=0;l<j;++l)rot[l].apply(h(l,j),h(l+1,j));
-            rot[j]=Rotation::make(h(j,j),h(j+1,j));
-            rot[j].apply(h(j,j),h(j+1,j));rot[j].apply(b[j],b[j+1]);
+            const double length=projected.project(handle,j,n,basis,coef,norm);
             k=j+1;
             if(length<1.e-12 || std::abs(b[k])<=opts.tolerance*bnorm*.8)break;
             // The very first wave product was compared with a direct
             // evaluation. At this scale it can be cheaper to measure the
             // defect and restart than to minimize the projected residual
             // further. This is never an acceptance or a deferred check.
-            if(opts.tuned_waves && !direct && !stats.ml_rejected && !stats.ml_slower &&
-               stats.cycles==first_cycle+1 && k<standard && stats.ml_gap>0. &&
-               std::abs(b[k])<=1.1*stats.ml_gap*rnorm) {
-                ++stats.early_checks;
-                break;
-            }
+            if(Projection::early(opts,stats,direct,stats.cycles==first_cycle+1,k,standard,
+                                 std::abs(b[k]),rnorm))break;
             scale(w,length);
             ran_full=(k==standard+live);
         }
-        for(int j=k-1;j>=0;--j) {
-            Z y=b[j];
-            for(int l=j+1;l<k;++l)y-=h(j,l)*b[l];
-            if(!(std::abs(h(j,j))>1.e-25))throw std::runtime_error("GMRES breakdown");
-            b[j]=y/h(j,j);host[j]={float(b[j].real()),float(b[j].imag())};
-        }
-        coef.put(host.data(),k);
+        projected.backsolve(k,coef);
         float2* update=correction.ptr?correction.ptr:basis.ptr+size_t(k)*n;
         if(!bank && std::is_void_v<Preconditioner>) {
             checked(cublasCgemv(handle,CUBLAS_OP_N,n,k,&one,basis.ptr,n,coef.ptr,1,&one,x.ptr,1),

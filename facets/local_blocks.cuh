@@ -75,34 +75,46 @@ __global__ void pack_inverse(const float2* src,__half2* dst,int size,int* overfl
     if(!(fabsf(a.x)<=65504.f && fabsf(a.y)<=65504.f))atomicExch(overflow,1);
     else dst[i]=__floats2half2_rn(a.x,a.y);
 }
-template<int warps>
+template<int warps,bool paired=false>
 __global__ void block_rhs(int width,const __half2* __restrict__ packed,
-        const float2* __restrict__ rhs,float2* __restrict__ out) {
+        const float2* __restrict__ rhs,float2* __restrict__ out,
+        const float2* __restrict__ rhs2=nullptr,float2* __restrict__ out2=nullptr) {
+    constexpr int rays=paired?2:1;
     const int group=blockIdx.y+gridDim.y*blockIdx.z;
     const int i=blockIdx.x*32+threadIdx.x;
-    const int row=group*2*width+i;
-    float4 t{};
-    const int src=group*2*width;
+    const int row=group*2*width+i,src=group*2*width;
+    float4 acc[rays]{};
     #pragma unroll 4
     for(int j=threadIdx.y;j<width;j+=warps) {
         size_t k=(size_t(group)*width+j)*width+i;
         const auto a=__half22float2(packed[k]);
-        const float2 x=rhs[src+j],y=rhs[src+j+width];
-        t.x+=a.x*x.x;t.x-=a.y*x.y;
-        t.y+=a.x*x.y;t.y+=a.y*x.x;
-        t.z+=a.x*y.x;t.z-=a.y*y.y;
-        t.w+=a.x*y.y;t.w+=a.y*y.x;
+        #pragma unroll
+        for(int ray=0;ray<rays;ray++) {
+            const auto v=ray?rhs2:rhs;
+            const float2 x=v[src+j],y=v[src+j+width];
+            auto& t=acc[ray];
+            t.x+=a.x*x.x;t.x-=a.y*x.y;
+            t.y+=a.x*x.y;t.y+=a.y*x.x;
+            t.z+=a.x*y.x;t.z-=a.y*y.y;
+            t.w+=a.x*y.y;t.w+=a.y*y.x;
+        }
     }
-    __shared__ float4 accum[warps][32];
-    accum[threadIdx.y][threadIdx.x]=t;
+    __shared__ float4 accum[rays][warps][32];
+    #pragma unroll
+    for(int ray=0;ray<rays;ray++)accum[ray][threadIdx.y][threadIdx.x]=acc[ray];
     __syncthreads();
     if(threadIdx.y)return;
     #pragma unroll
-    for(int j=1;j<warps;j++){
-        auto r=accum[j][threadIdx.x];
-        t.x+=r.x;t.y+=r.y;t.z+=r.z;t.w+=r.w;
+    for(int ray=0;ray<rays;ray++) {
+        auto& t=acc[ray];
+        #pragma unroll
+        for(int j=1;j<warps;j++){
+            auto r=accum[ray][j][threadIdx.x];
+            t.x+=r.x;t.y+=r.y;t.z+=r.z;t.w+=r.w;
+        }
+        auto dst=ray?out2:out;
+        dst[row]={t.x,t.y};dst[row+width]={t.z,t.w};
     }
-    out[row]={t.x,t.y};out[row+width]={t.z,t.w};
 }
 __global__ void copy_diagonal(float2* dst,const float2* src,int w,int size) {
     int r=blockIdx.x*32+threadIdx.x, c=blockIdx.y*8+threadIdx.y;

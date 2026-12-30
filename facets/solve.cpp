@@ -175,6 +175,13 @@ struct Job {
                 gmres.schur=true;
                 input>>std::ws;
             }
+            if(input.peek()=='u') {
+                std::string tag;
+                if(!(input>>tag) || tag!="unite-rays" || !gmres.schur || gmres.recycle || gmres.check_period!=1)
+                    throw std::invalid_argument("ray pairs require Schur with direct checks at each restart");
+                gmres.paired=true;
+                input>>std::ws;
+            }
             if(input.peek()=='l') {
                 std::string tag;
                 int mixed;
@@ -571,6 +578,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
     if(job.krylov) {
         if((job.grid->replicas==1 && (q!=2 || !job.grid->explicit_beams)) || q>8192)
             throw std::invalid_argument("GMRES requires one incidence or up to 4096 sampled rays");
+        if(job.gmres.paired && (job.check<=0 || job.grid->replicas<=1 || q%4))
+            throw std::invalid_argument("ray pairs require an even sampled stream with physical checks");
         need=0;
     } else if(job.stream) {
         const size_t w=job.stream;
@@ -944,6 +953,10 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_block_setup_s",iterative.block_setup);
         field("gmres_operator_retained",job.gmres.retain?"true":"false");
         field("gmres_operator_reused",iterative.operator_reused?"true":"false");
+        if(job.gmres.paired) {
+            field("gmres_paired_products",iterative.paired_products);
+            field("gmres_paired_bytes",iterative.paired_bytes);
+        }
         if(job.gmres.seed) {
             field("gmres_seed_retained",job.gmres.save_seed?"true":"false");
             field("gmres_initial_products",iterative.initial_products);

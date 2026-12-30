@@ -9,14 +9,16 @@ namespace mfree {
 #include "matvec.cuh"
 #include "near_orbit.hpp"
 #include "panel_products.cuh"
-template<bool reuse=false>
-__global__ void corrected_field(Layout g,const F* in,F* out,int first,int end,const unsigned* rev=nullptr) {
+template<bool reuse=false,bool paired=false>
+__global__ void corrected_field(Layout g,const F* in,F* out,int first,int end,const unsigned* rev=nullptr,
+                                const F* second=nullptr,F* other=nullptr) {
+    constexpr int polarizations=paired?4:2;
     const int i=first+blockDim.y*blockIdx.x+threadIdx.y,lane=threadIdx.x;
     if(i>=end)return;
     const auto t=g.sites[i];
     const bool reflected=reuse && (rev[i]&NearOrbit::flip);
     const float sign=reflected?-1.f:1.f;
-    F val[2][4]{};
+    F val[polarizations][4]{};
     for(int p=t.start;p<t.end;++p) {
         const auto s=g.intervals[p];
         const bool self=s.slot<0;
@@ -30,12 +32,12 @@ __global__ void corrected_field(Layout g,const F* in,F* out,int first,int end,co
                     const int o=2*u+v;
                     const F c=self?F{}:row[o],cc=self?F{}:row[4+o],a=row[(self?0:8)+o].times_i();
                     #pragma unroll
-                    for(int h=0;h<2;++h) {
+                    for(int h=0;h<polarizations;++h) {
                         // Pull the four current components into the representative
                         // basis. J is polar, K axial. Their local parities are
                         // (det Q,1) and (1,det Q), respectively.
                         const int l=reflected?int(rev[j]&~NearOrbit::flip):j;
-                        const F* input=in+4*(l+h*g.nodes);
+                        const F* input=(h<2?in:second)+4*(l+(h%2)*g.nodes);
                         const F electric=reuse && !v ? input[v]*sign : input[v];
                         const F magnetic=reuse && v ? input[v+2]*sign : input[v+2];
                         val[h][u]=val[h][u]-c*electric-a*magnetic;
@@ -46,14 +48,16 @@ __global__ void corrected_field(Layout g,const F* in,F* out,int first,int end,co
         }
     }
     #pragma unroll
-    for(int h=0;h<2;++h) {
-        const int addr=4*(i+h*g.nodes);
+    for(int h=0;h<polarizations;++h) {
+        const int addr=4*(i+(h%2)*g.nodes);
+        const F* x=h<2?in:second;
+        F* y=h<2?out:other;
         #pragma unroll
         for(int u=0;u<4;++u) {
             const F total=sum(val[h][u]);
             if(!lane) {
-                const auto f=out[addr+u]+(reuse && (u==0||u==3)?total*sign:total);
-                out[addr+u]=in[addr+u]+(u>=2?g.mat.scale*f:f);
+                const auto f=y[addr+u]+(reuse && (u==0||u==3)?total*sign:total);
+                y[addr+u]=x[addr+u]+(u>=2?g.mat.scale*f:f);
             }
         }
     }
@@ -544,6 +548,9 @@ struct Operator {
 #include "local_blocks.cuh"
 #include "coarse.cuh"
 #include "gmres.cuh"
+#ifdef PRISM_MLFMA
+#include "paired_rays.cuh"
+#endif
 
 // The operator points at its own counters. Reuse an immutable snapshot of
 // the setup statistics, never a previous right-hand side or convergence state.
@@ -588,7 +595,12 @@ KrylovStats krylov_solve(const Products& g,C* field,const KrylovOptions& opts,vo
     auto& pre=state->pre;
     int total=0;
     double worst=0.;
-    for(int i=0;i<rays;++i) {
+    int start=0;
+#ifdef PRISM_MLFMA
+    if(opts.paired && mfree::paired_batch(op,pre,field,rays,stream,opts,handle,g,
+                                          previous.get(),next.get(),total,worst))start=rays;
+#endif
+    for(int i=start;i<rays;++i) {
         result.iterations=0;
         const bool streaming=stream && stream->incident;
         if(streaming)stream->incident(i);

@@ -19,7 +19,8 @@ struct Plane {
     }
 };
 struct Range {int begin,end,slot;}; // negative slot for a shared planar parent
-struct Currents {F j[2][3],k[2][3];};
+template<int n> struct CurrentArray {F j[n][3],k[n][3];};
+using Currents=CurrentArray<2>;
 struct Medium {F m,eps,scale; double real; float tail,resolution;};
 struct Layout {
     int nodes;
@@ -125,11 +126,16 @@ __device__ __forceinline__ float split_correction(float r,bool near,float radius
 
 // One warp per target. Each thread carries its own position in the short
 // sorted list of corrected source intervals. There is no dense mask.
-template<bool split,bool correction=false,bool local=false,class Offset=int,bool orbit=false,bool exclude_close=false>
+template<bool split,bool correction=false,bool local=false,class Offset=int,bool orbit=false,bool exclude_close=false,
+         bool paired=false>
 __global__ void distant_field(Layout g,F* result,int first=0,
                               const Offset* offsets=nullptr,const Correction* pairs=nullptr,
                               const int* ids=nullptr,const int* owner=nullptr,const int* order=nullptr,
-                              float radius=Correction::radius) {
+                              float radius=Correction::radius,const float4* second=nullptr,F* other=nullptr) {
+    // The local path can reuse one evaluation of the Green functions
+    // for a second incident direction. The two polarizations stay together.
+    static_assert(!paired || local);
+    constexpr int rays=paired?2:1,polarizations=2*rays;
     const int target=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(target>=g.nodes)return;
     const int i=local?order[target]:target;
@@ -138,7 +144,7 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     const auto th=g.source[i],tl=g.source[i+g.nodes];
     int pos=t.start;
     Range next=g.intervals[pos];
-    Currents sum_field{};
+    CurrentArray<polarizations> sum_field{};
     // Each lane adds at most 256 source fields before starting a new
     // partial sum. This limits cancellation on very large surfaces.
     constexpr int stride=8192;
@@ -151,7 +157,7 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     const int count=(correction||local)?int(offsets[box+1]-begin):g.nodes;
     for(int base=0;base<count;base+=stride) {
         const int stop=min(count,base+stride);
-        Currents part{};
+        CurrentArray<polarizations> part{};
         for(int idx=base+lane;idx<stop;idx+=32) {
             int j=idx;
             bool corrected_panel=false;
@@ -191,29 +197,33 @@ __global__ void distant_field(Layout g,F* result,int first=0,
             const F c=(c0-cm)*w,cc=(c0-mat.eps*cm)*w;
             const F a=(u-mat.eps*v)*(float(r2)*w)+c;
             const F b=(a+c*2.f)*(-ri*ri);
-            Currents cur;
             #pragma unroll
-            for(int p=0;p<3;++p) {
-                const auto s=g.source[(2+p)*g.nodes+j],t0=g.source[(5+p)*g.nodes+j];
-                cur.j[0][p]={s.x,s.y};cur.j[1][p]={s.z,s.w};
-                cur.k[0][p]={t0.x,t0.y};cur.k[1][p]={t0.z,t0.w};
-            }
-            #pragma unroll
-            for(int h=0;h<2;++h) {
-                const F* J=cur.j[h];const F* K=cur.k[h];
-                const F bj=b*(J[0]*d[0]+J[1]*d[1]+J[2]*d[2]);
-                const F bk=b*(K[0]*d[0]+K[1]*d[1]+K[2]*d[2]);
+            for(int q=0;q<rays;++q) {
+                const auto source=q?second:g.source;
+                Currents cur;
                 #pragma unroll
                 for(int p=0;p<3;++p) {
-                    const int l=(p+1)%3,k=(p+2)%3;
-                    const F curl_j=J[k]*d[l]-J[l]*d[k],curl_k=K[k]*d[l]-K[l]*d[k];
-                    part.j[h][p]=part.j[h][p]-c*curl_j-(K[p]*a+bk*d[p]).times_i();
-                    part.k[h][p]=part.k[h][p]-cc*curl_k+(J[p]*a+bj*d[p]).times_i();
+                    const auto s=source[(2+p)*g.nodes+j],t0=source[(5+p)*g.nodes+j];
+                    cur.j[0][p]={s.x,s.y};cur.j[1][p]={s.z,s.w};
+                    cur.k[0][p]={t0.x,t0.y};cur.k[1][p]={t0.z,t0.w};
+                }
+                #pragma unroll
+                for(int h=0;h<2;++h) {
+                    const F* J=cur.j[h];const F* K=cur.k[h];
+                    const F bj=b*(J[0]*d[0]+J[1]*d[1]+J[2]*d[2]);
+                    const F bk=b*(K[0]*d[0]+K[1]*d[1]+K[2]*d[2]);
+                    #pragma unroll
+                    for(int p=0;p<3;++p) {
+                        const int l=(p+1)%3,k=(p+2)%3;
+                        const F curl_j=J[k]*d[l]-J[l]*d[k],curl_k=K[k]*d[l]-K[l]*d[k];
+                        part.j[2*q+h][p]=part.j[2*q+h][p]-c*curl_j-(K[p]*a+bk*d[p]).times_i();
+                        part.k[2*q+h][p]=part.k[2*q+h][p]-cc*curl_k+(J[p]*a+bj*d[p]).times_i();
+                    }
                 }
             }
         }
         #pragma unroll
-        for(int h=0;h<2;++h) {
+        for(int h=0;h<polarizations;++h) {
             #pragma unroll
             for(int p=0;p<3;++p) {
                 sum_field.j[h][p]=sum_field.j[h][p]+part.j[h][p];
@@ -223,8 +233,8 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     }
     const auto frame=g.plane[i];
     #pragma unroll
-    for(int h=0;h<2;++h) {
-        F* out=result+4*(i+h*g.nodes);
+    for(int h=0;h<polarizations;++h) {
+        F* out=(h<2?result:other)+4*(i+(h%2)*g.nodes);
         #pragma unroll
         for(int u=0;u<2;++u) {
             const auto sj=sum(frame.test(u,sum_field.j[h]));

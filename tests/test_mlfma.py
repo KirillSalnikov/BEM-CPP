@@ -291,3 +291,22 @@ def test_surface_seed_plan():
     for extra in (dict(gmres_seed="save"), dict(gmres_operator="keep"), dict(gmres_schur=False), dict(plan=False)):
         with pytest.raises(ValueError, match="gmres_seed"):
             facets.solve(body, **{**kw, "gmres_seed": "keep", **extra})
+
+def test_ray_pairs_plan():
+    body = mesh.load_mesh("sphere", 5.2, ref=0)
+    kw = dict(plan=True, device="cuda", density=.7, task="numeric-average", rqmc=(8, 1, 16),
+              gmres_block=64, mlfma="tuned", gmres_schur=True, krylov=True,
+              gmres_restart=32, check=32, max_patch_edge=4.)
+    single = facets.solve(body, **kw).report
+    both = facets.solve(body, **kw, gmres_ray_pairs=True).report
+    a, b = single["resources"], both["resources"]
+    expected = (8 * single["points"] * 38 + 32 + 16 * a["gmres_blocks"] * 64) * 8
+    assert b["gmres_paired_work_bytes"] == expected
+    assert b["gpu_array_gib"] == a["gpu_array_gib"] + expected / 2**30
+    assert a["approx_ram_gib"] < b["approx_ram_gib"]
+    for k in ("points", "rqmc", "rays", "rolls", "theta_count", "gmres_rtol", "gmres_restart"):
+        assert single[k] == both[k]
+    for extra in (dict(rqmc=(5, 1, 16)), dict(task="fixed", rqmc=None), dict(gmres_recycle=4),
+                  dict(gmres_check_period=2), dict(check=-1), dict(gmres_schur=False), dict(gmres_ray_pairs=1)):
+        with pytest.raises(ValueError, match="gmres-ray-pairs"):
+            facets.solve(body, **{**kw, "gmres_ray_pairs": True, **extra})

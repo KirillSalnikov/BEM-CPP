@@ -575,6 +575,7 @@ def solve(
     gmres_join_angle=None,
     gmres_operator=None,
     gmres_seed=None,
+    gmres_ray_pairs=False,
     gmres_coarse=0,
     gmres_quadrature="double",
     gmres_panels="warp",
@@ -721,6 +722,11 @@ def solve(
         not gmres_schur or type(gmres_join_angle) not in (int, float) or not 0 < gmres_join_angle <= 180
     ):
         raise ValueError("--gmres-join-angle requires --gmres-schur and an angle in (0, 180] degrees")
+    if type(gmres_ray_pairs) is not bool or (gmres_ray_pairs and (
+        not gmres_schur or rqmc is None or q % 4 or check <= 0 or gmres_recycle or gmres_check_period != 1
+    )):
+        raise ValueError("--gmres-ray-pairs needs --gmres-schur, even --rqmc rays, sampled checks, "
+                         "no recycling and a restart check period of one")
     if gmres_seed is not None and (
         gmres_seed not in ("keep", "consume") or (session is None and not plan)
         or not gmres_schur or gmres_operator is not None
@@ -970,6 +976,14 @@ def solve(
         )
         if mlfma:
             resources["approx_ram_gib"] += resources["mlfma_host_gib"]
+        if gmres_ray_pairs:
+            # One extra basis plus private source currents and preconditioner
+            # scratch for the other incident direction. The wave arena is shared.
+            words = 8 * npnt * (gmres_restart + 6) + gmres_restart
+            words += 16 * resources["gmres_blocks"] * gmres_block
+            resources["gmres_paired_work_bytes"] = words * 8
+            resources["gpu_array_gib"] += words * 8 / GIB
+            resources["approx_ram_gib"] += (npnt * 192 + 16 * gmres_restart * (gmres_restart + 8)) / GIB
         if gmres_seed is not None:
             # One bounded previous seed plus a possible replacement. Include
             # interpolation axes, a single output pair and direction keys.
@@ -1060,6 +1074,8 @@ def solve(
             gmres_schur=gmres_schur, gmres_operator=gmres_operator, gmres_seed=gmres_seed,
             gmres_panels=gmres_panels,
         )
+        if gmres_ray_pairs:
+            report["gmres_ray_pairs"] = True
         if gmres_join_angle is not None:
             report["gmres_join_angle"] = gmres_join_angle
         if pfft_d6h:
@@ -1135,6 +1151,7 @@ def solve(
                 + (f"policy {gmres_recycle} {gmres_check_period} {gmres_block}\n"
                    if gmres_recycle or gmres_check_period != 1 or gmres_block else "")
                 + ("schur\n" if gmres_schur else "")
+                + ("unite-rays\n" if gmres_ray_pairs else "")
                 + (f"levels {gmres_coarse} {int(gmres_quadrature == 'mixed')}\n"
                    if gmres_coarse or gmres_quadrature == "mixed" else "")
                 + ("refine\n" if gmres_refine else "")
@@ -1263,6 +1280,13 @@ def solve(
                 or report.get("gmres_block_requested", 0) != gmres_block
                 or report.get("gmres_schur_used", False) != gmres_schur
                 or report.get("gmres_joined_regions", 0) != resources.get("gmres_region_count", 0)
+                or (gmres_ray_pairs and (
+                    report.get("gmres_paired_bytes") not in (0, resources["gmres_paired_work_bytes"])
+                    or not 0 <= 2 * report.get("gmres_paired_products", -1) <= report["gmres_iterations"]
+                    or (not report["gmres_paired_bytes"] and report["gmres_paired_products"])
+                    or report["gmres_applications"] != (report["gmres_iterations"] + report["gmres_cycles"]
+                                                        + report.get("gmres_initial_products", 0))))
+                or (not gmres_ray_pairs and "gmres_paired_bytes" in report)
                 or (gmres_seed is not None and (
                     report.get("gmres_seed_retained") != (gmres_seed == "keep")
                     or report.get("gmres_initial_products") not in (0, q // 2)

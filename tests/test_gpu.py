@@ -1743,3 +1743,35 @@ def test_mlfma_surface_interpolation(tmp_path, loss):
         solve(.66, "keep", False, seed=732, surface=other, index=1.47)
         solve(.91, None, False)
         solve(.66, "consume", False)
+
+
+@pytest.mark.parametrize("loss", [0., .009653489])
+def test_mlfma_paired_incidence(tmp_path, loss):
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("sphere", 5.2, ref=0)
+    kw = dict(index=1.465, loss=loss, reach=2.3, max_patch_edge=4., krylov=True,
+              gmres_block=64, gmres_schur=True, gmres_rtol=3e-6, scratch=tmp_path, check=32,
+              theta=np.linspace(0, 180, 51), task="numeric-average", rqmc=(8, 1, 16),
+              gmres_restart=4, seed=731)
+    with facets.Session(device="cuda", threads=2, mlfma="tuned") as session:
+        def chain(pairs):
+            return [session.solve(body, gmres_ray_pairs=pairs, density=d, gmres_seed=mode, **kw)
+                    for d, mode in ((.91, "keep"), (.66, "consume"))]
+
+        for j, (single, both) in enumerate(zip(chain(False), chain(True))):
+            a, b = single.report, both.report
+            assert b["gmres_paired_bytes"] == b["resources"]["gmres_paired_work_bytes"] > 0
+            assert b["gmres_initial_products"] == 8 * j
+            assert b["gmres_residual"] <= 3e-6 and b["residual_max"] < 5e-5
+            assert b["gpu_array_bytes"] <= b["resources"]["gpu_array_gib"] * (1 << 30)
+            assert b["gmres_applications"] == b["gmres_cycles"] + b["gmres_iterations"] + 8 * j
+            assert b["gmres_cycles"] > 8
+            for key in ("incident_frames_deg", "replica_means_um2_per_sr"):
+                np.testing.assert_array_equal(single.orientation[key], both.orientation[key])
+            np.testing.assert_array_equal(single.matrix, both.matrix)
+            for key in ("gmres_iterations", "gmres_cycles", "gmres_residual"):
+                assert a[key] == b[key]
+    assert not list(tmp_path.iterdir())
