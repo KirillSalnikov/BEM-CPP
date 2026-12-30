@@ -29,7 +29,7 @@ class Result:
 
 
 def solver_binary(device, pfft=False, mlfma=False):
-    if mlfma not in (False, True, "compact"):
+    if mlfma not in (False, True, "compact", "tuned"):
         raise ValueError("invalid MLFMA mode")
     if mlfma:
         if pfft or device != "cuda":
@@ -587,7 +587,7 @@ def solve(
     """Run a dense collocation solve. Only an explicit save_t retains a large file."""
     start = time.monotonic()
     if type(mlfma_leaf) is not int or not 8 <= mlfma_leaf <= 32 or (
-        mlfma_leaf != 16 and mlfma != "compact"
+        mlfma_leaf != 16 and mlfma not in ("compact", "tuned")
     ):
         raise ValueError("a custom MLFMA leaf requires compact MLFMA and an integer from 8 to 32")
     if mlfma:
@@ -921,7 +921,8 @@ def solve(
                 pfft_grouped=pfft_backend is not None,
                 pfft_step=pfft_step, pfft_width=pfft_width, pfft_radius=pfft_radius,
                 ml_index=index if mlfma else None,
-                ml_compact=mlfma == "compact",
+                ml_compact=mlfma in ("compact", "tuned"),
+                ml_tuned=mlfma == "tuned",
                 ml_leaf=mlfma_leaf,
             )
         )
@@ -1018,7 +1019,7 @@ def solve(
             report.update(pfft_batch=pfft_batch or 2, pfft_backend=pfft_backend or "classic",
                           pfft_step=pfft_step, pfft_width=pfft_width, pfft_radius=pfft_radius)
         if mlfma:
-            report["mlfma_mode"] = "compact" if mlfma == "compact" else "standard"
+            report["mlfma_mode"] = mlfma if isinstance(mlfma, str) else "standard"
             report["mlfma_leaf"] = mlfma_leaf
         if gmres_window_mib is not None:
             report["gmres_window_mib"] = gmres_window_mib
@@ -1096,8 +1097,10 @@ def solve(
                 + "\n",
                 encoding="ascii",
             )
-            if mlfma == "compact":
+            if mlfma in ("compact", "tuned"):
                 (work / "mlfma_compact").touch()
+                if mlfma == "tuned":
+                    (work / "mlfma_tuned").touch()
                 if mlfma_leaf != 16:
                     (work / "mlfma_leaf").write_text(f"{mlfma_leaf}\n", encoding="ascii")
             if gmres_window_mib is not None:
@@ -1159,7 +1162,8 @@ def solve(
             report.update(json.loads((work / "solver.json").read_text()))
             if mlfma and (
                 not report.get("mlfma_applications")
-                or report.get("mlfma_compact", False) != (mlfma == "compact")
+                or report.get("mlfma_compact", False) != (mlfma in ("compact", "tuned"))
+                or report.get("mlfma_tuned", False) != (mlfma == "tuned")
                 or report.get("mlfma_leaf", 16) != mlfma_leaf
                 or report["mlfma_local_pairs"] != resources["mlfma_local_pairs"]
                 or report["mlfma_bytes"] != round(resources["mlfma_gpu_gib"] * GIB)

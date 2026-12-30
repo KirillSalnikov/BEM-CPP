@@ -20,7 +20,7 @@ inline bool supported_on_device(const Products& g) {
 void pack_rows(const C*,unsigned char*,int,int*,void* stream=nullptr);
 void unpack_rows(const unsigned char*,C*,int,void* stream=nullptr);
 struct KrylovOptions {
-    bool compact_waves=false;
+    bool compact_waves=false,tuned_waves=false;
     int wave_leaf=16;
     bool near_orbits=false,correction_orbits=false;
     bool fft_grouped=false,fft_fast=false;
@@ -45,7 +45,7 @@ struct KrylovStats {
     double ml_gap=-1.;
     bool ml_rejected=false,ml_slower=false;
     double ml_probe=0.,direct_probe=0.;
-    int probe_pairs=0;
+    int probe_pairs=0,early_checks=0;
     int ml_applications=0,ml_levels=0;
     size_t fft_bytes=0,fft_pairs=0;
     int fft_applications=0,fft_fused=0;

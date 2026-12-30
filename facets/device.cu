@@ -258,14 +258,14 @@ struct Plan {
             const int pos=int(vertical.size());
             vertical.resize(pos+s.outer.n);
             s.outer.interpolate(2*eta-1.,vertical.data()+pos);
-            const auto inner=split(base,lo,half,x.x,std::hypot(x.y-y,x.z),g.material.scale,g.margin,false);
             const int start=int(pieces.size());
             int count=0;
-            for(const auto& seg:inner) {
+            segments(base,lo,half,x.x,std::hypot(x.y-y,x.z),g.material.scale,g.margin,false,
+                     [&](const Segment& seg) {
                 pieces.push_back({seg.a,seg.b,seg.n,count});
                 order=std::max(order,seg.n);
                 count+=seg.n;
-            }
+            });
             samples+=count;
             strips.push_back({y,wy,lo,half,start,int(pieces.size()),count,0,pos});
         });
@@ -390,13 +390,21 @@ struct Engine {
                 checked(cudaGetLastError(),"mapped horizontal quadrature");
                 mapped::vertical<T,flat><<<row.size(),128>>>(proj,matrix,n,mat.eps);
                 checked(cudaGetLastError(),"mapped vertical quadrature");
-                checked(cudaDeviceSynchronize(),"mapped quadrature");
+                // Each new upload and kernel reuses these buffers on
+                // the default stream. Plan sparse jobs on the CPU while
+                // the preceding batch runs. Fence before reusing its band.
+                if(!sparse)checked(cudaDeviceSynchronize(),"mapped quadrature");
                 info.temporary_bytes=std::max(info.temporary_bytes,bytes());
                 info.integrate+=seconds()-before;
                 first=end;
             }
             info.prepare+=seconds()-start;
             begin=last;
+        }
+        if(sparse) {
+            const double before=seconds();
+            checked(cudaDeviceSynchronize(),"mapped quadrature");
+            info.integrate+=seconds()-before;
         }
     }
 };

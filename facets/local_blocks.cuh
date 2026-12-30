@@ -1,4 +1,4 @@
-// Right block Jacobi on individual, possibly irregular triangular patches.
+// Right block Jacobi on planar patches of the triangular surface.
 // Included inside prism::facets::mfree after Operator.
 #pragma once
 // A planar self term has no curl. After normalization its two equations
@@ -6,6 +6,7 @@
 // for complex s. With t=sqrt(s), U=t J+i K and V=t J-i K this becomes
 // (I-tD) U=t f+i g, (I+tD) V=t f-i g. This is purely local algebra.
 // No rotation, reflection, or assumed pairing of patches is involved.
+__device__ inline void coarse_pair(Layout g,int i,int j,float factor,F* sum);
 __global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,int end,F t,F* dst) {
     const int group=base+blockIdx.z,w=2*b;
     const int row=8*blockIdx.x+threadIdx.x,col=8*blockIdx.y+threadIdx.y;
@@ -14,14 +15,22 @@ __global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,
     if(i>=0 && (i<first || i>=end))return;
     F* d=dst+size_t(2*group)*w*w+2*row+2*col*w;
     const F* src=nullptr;
+    F temp[12]{};
     if(i>=0 && j>=0) {
         const auto site=g.sites[i];
-        // The entire diagonal triangle is mandatory at every reach.
+        // All triangles in a block share a planar parent.
         for(int p=site.start;p<site.end;++p) {
             const auto s=g.intervals[p];
             if(s.slot>=0 || j<s.begin || j>=s.end)continue;
             src=g.saved+4*(size_t(-1-s.slot)+(j-s.begin));
             break;
+        }
+        // The two nodes can belong to different children of the same
+        // face. Outside their near interval take the direct dyadic in
+        // the actual source and test frames, exactly as for R A P.
+        if(!src) {
+            coarse_pair(g,i,j,1.f,temp);
+            src=temp+8;
         }
     }
     for(int u=0;u<2;++u)for(int v=0;v<2;++v) {
@@ -85,7 +94,7 @@ struct LocalBlocks {
             throw std::runtime_error("local block indexing limit exceeded");
         std::vector<int> order,starts,offsets;
         order.reserve(size_t(count)*b);
-        for(const auto& tri:g.triangles) {
+        for(const auto& tri:op.patches) {
             const int begin=int(order.size());
             starts.push_back(tri.first);offsets.push_back(begin/b);
             for(int j=0;j<tri.count;++j)order.push_back(tri.first+j);

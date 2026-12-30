@@ -26,8 +26,13 @@ class Tree:
         dst = np.union1d(src, self.owner[targets])
         self.forced.update((int(i), int(j)) for i in dst for j in src)
 
-    def plan(self, index, *, compact=False):
+    def plan(self, index, *, compact=False, tuned=False):
+        if tuned and not compact:
+            raise ValueError("tuned waves require compact MLFMA")
         guard, taps, margin, extra = (5, 10, 2.6, 0) if compact else (8, 16, 3.4, 3)
+        if tuned:
+            margin = 1.5
+        extent_limit = 5 if tuned else 4
         cells, owner, forced = self.cells, self.owner, self.forced
         levels = []
         while True:
@@ -38,7 +43,7 @@ class Tree:
             for i, j in forced:
                 near[i].add(j)
             levels.append((cells, owner, near))
-            if cells.min() >= -4 and cells.max() <= 3:
+            if cells.min() >= -extent_limit and cells.max() < extent_limit:
                 break
             if len(levels) >= 6:
                 raise MemoryError("MLFMA tree too deep")
@@ -109,6 +114,9 @@ class Tree:
         return dict(
             mlfma_tree=data,
             mlfma_compact=bool(compact),
+            mlfma_tuned=bool(tuned),
+            mlfma_order_margin=margin,
+            mlfma_root_extent=extent_limit,
             mlfma_leaf=self.leaf,
             mlfma_interpolation_taps=taps,
             mlfma_min_distance_squared=guard,

@@ -324,9 +324,13 @@ def common(p, ensemble=False):
         "--mlfma-compact", dest="mlfma", action="store_const", const="compact",
         help="MLFMA для --krylov с выбором по времени и контролем по прямому произведению",
     )
+    fft.add_argument(
+        "--mlfma-tuned", dest="mlfma", action="store_const", const="tuned",
+        help="компактный MLFMA с меньшим порядком, ранней проверкой невязки и блоками по граням",
+    )
     gpu.add_argument(
         "--mlfma-leaf", type=int, metavar="N",
-        help="ребро нижней ячейки в единицах 1/k₀ для --mlfma-compact, 8–32, по умолчанию 16",
+        help="ребро нижней ячейки в единицах 1/k₀ для --mlfma-compact или --mlfma-tuned, 8–32, по умолчанию 16",
     )
     fft.add_argument(
         "--pfft", action="store_true", help="FFT дальних взаимодействий для --krylov на D6h и facets"
@@ -729,9 +733,9 @@ def validate(a):
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
     if a.mlfma and not a.krylov:
-        raise ValueError("--mlfma и --mlfma-compact требуют --krylov")
-    if a.mlfma_leaf is not None and (a.mlfma != "compact" or not 8 <= a.mlfma_leaf <= 32):
-        raise ValueError("--mlfma-leaf требует --mlfma-compact и целое число от 8 до 32")
+        raise ValueError("--mlfma, --mlfma-compact и --mlfma-tuned требуют --krylov")
+    if a.mlfma_leaf is not None and (a.mlfma not in ("compact", "tuned") or not 8 <= a.mlfma_leaf <= 32):
+        raise ValueError("--mlfma-leaf требует --mlfma-compact или --mlfma-tuned и целое число от 8 до 32")
     if a.pfft_d6h == "off":
         if not a.pfft:
             raise ValueError("--pfft-d6h off требует --pfft или --pfft-bricks")
@@ -1150,6 +1154,7 @@ def ensemble_average(a):
                     "mlfma_mode",
                     "mlfma_leaf",
                     "mlfma_first_gap",
+                    "mlfma_early_checks",
                     "mlfma_audit_rejected",
                     "mlfma_timing_rejected",
                     "mlfma_probe_s",

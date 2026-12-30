@@ -236,7 +236,9 @@ def describe(a, report):
             if getattr(a, key, False):
                 flags.append("--" + key.replace("_", "-"))
         if a.mlfma:
-            flags.append("--mlfma-compact" if a.mlfma == "compact" else "--mlfma")
+            flags.append(f"--mlfma-{a.mlfma}" if isinstance(a.mlfma, str) else "--mlfma")
+            if getattr(a, "mlfma_leaf", None) is not None:
+                flags += ["--mlfma-leaf", str(a.mlfma_leaf)]
         if a.pfft:
             profile = "pfft-bricks" if a.pfft == "bricks" else "pfft"
             flags += ["--" + profile, "--pfft-d6h", a.pfft_d6h or "off"]

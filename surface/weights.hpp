@@ -102,9 +102,9 @@ struct Segment {
     int n;
     bool power;
 };
-inline std::vector<Segment> split(const Axis &axis,double lo,double half,
-                                  double target,double dist,double k,int margin,bool outer) {
-    std::vector<Segment> out;
+template<class Emit>
+inline void segments(const Axis& axis,double lo,double half,double target,
+                     double dist,double k,int margin,bool outer,Emit emit) {
     const double hi=lo+2*half, c=clamp(target,lo,hi);
     double delta=std::hypot(target-c,dist);
     double tol=std::max(1.,half)*2.e-13;
@@ -119,12 +119,18 @@ inline std::vector<Segment> split(const Axis &axis,double lo,double half,
             auto arg=[&](double v){return std::acos(clamp(axis.param((v-lo-half)/half),-1.,1.));};
             const double range=std::abs(arg(a)-arg(b))*axis.n+k*std::abs(b-a);
             int n=margin+int(std::ceil((power?.79:.365)*range));
-            out.push_back({a,b,n,power});
+            emit(Segment{a,b,n,power});
             a=b;
             step*=4.2;
             power=false;
         }
     }
+}
+
+inline std::vector<Segment> split(const Axis &axis,double lo,double half,
+                                  double target,double dist,double k,int margin,bool outer) {
+    std::vector<Segment> out;
+    segments(axis,lo,half,target,dist,k,margin,outer,[&](Segment s){out.push_back(s);});
     return out;
 }
 

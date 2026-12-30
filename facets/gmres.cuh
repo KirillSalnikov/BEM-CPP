@@ -126,6 +126,16 @@ inline void solve(Action& op,cublasHandle_t handle,C* data,const KrylovOptions& 
             rot[j].apply(h(j,j),h(j+1,j));rot[j].apply(b[j],b[j+1]);
             k=j+1;
             if(length<1.e-12 || std::abs(b[k])<=opts.tolerance*bnorm*.8)break;
+            // The very first wave product was compared with a direct
+            // evaluation. At this scale it can be cheaper to measure the
+            // defect and restart than to minimize the projected residual
+            // further. This is never an acceptance or a deferred check.
+            if(opts.tuned_waves && !direct && !stats.ml_rejected && !stats.ml_slower &&
+               stats.cycles==first_cycle+1 && k<standard && stats.ml_gap>0. &&
+               std::abs(b[k])<=1.1*stats.ml_gap*bnorm) {
+                ++stats.early_checks;
+                break;
+            }
             scale(w,length);
             ran_full=(k==standard+live);
         }

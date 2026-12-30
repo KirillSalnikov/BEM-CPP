@@ -123,7 +123,7 @@ __global__ void receive(Layout g,Grid a,const F* __restrict__ in,const int* owne
     int b=owner[i];
     const F k=ambient?F{1.f,0.f}:real?F{a.k.x,0.f}:a.k;
     Currents field{};
-#pragma unroll 2
+#pragma unroll 4
     for(int q=lane;q<a.d;q+=32){
         auto s=a.dir[q];
         F w=shift(s,a.dr[i],k)*sign;
@@ -230,7 +230,8 @@ __global__ void phases(Grid a,float step,F* phase){
     const float3 dr=make_float3(h&1?step:-step,h&2?step:-step,h&4?step:-step);
     phase[h*a.d+j]=shift(a.dir[j],dr,a.k);
 }
-__global__ void ascend(Grid a,int low,Map map,const F* x,F* y,const F* __restrict__ phase){
+__global__ void ascend(Grid a,int low,Map map,const F* __restrict__ x,F* __restrict__ y,
+                       const F* __restrict__ phase){
     int j=blockIdx.x*blockDim.x+threadIdx.x,b=blockIdx.y;
     if(j>=a.d)return;
     int u=j/(2*a.n),v=j%(2*a.n);
@@ -255,7 +256,8 @@ __global__ void ascend(Grid a,int low,Map map,const F* x,F* y,const F* __restric
 #pragma unroll
     for(int k=0;k<2;k++)y[(2*b+k)*a.d+j]=z[k];
 }
-__global__ void descend(Grid a,int low,Map map,const int* owner,const F* x,F* y,
+__global__ void descend(Grid a,int low,Map map,const int* owner,const F* __restrict__ x,
+                        F* __restrict__ y,
                         const F* __restrict__ phase,int first){
     int j=blockIdx.x*blockDim.x+threadIdx.x,c=first+blockIdx.y;
     if(j>=low*2*a.n)return;
@@ -332,7 +334,7 @@ struct Level {
     dim3 grid()const{return dim3((a.d+127)/128,a.boxes);}
     Level(Memory& mem,const Products& g,const Tree& tree,int h,Z k,int low){
         auto& l=tree.levels[h];
-        const int degree=order(l.edge,k.real(),tree.compact);
+        const int degree=order(l.edge,k.real(),tree.compact,tree.tuned);
         const int taps=tree.compact?10:16;
         int n=degree+(tree.compact?0:3);
         if(l.keys.size()>65535 || l.shift.size()>65535 || n>1024)

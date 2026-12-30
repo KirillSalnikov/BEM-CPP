@@ -27,8 +27,10 @@ struct Tree {
     std::vector<TreeLevel> levels;
     std::vector<int> local,offset;
     size_t direct=0;
-    bool compact;
-    template<class Near> Tree(const Products& g,const Near& near,bool compact=false,int edge=16):compact(compact){
+    bool compact,tuned;
+    template<class Near> Tree(const Products& g,const Near& near,bool compact=false,int edge=16,
+                              bool tuned=false):compact(compact),tuned(tuned){
+        if(tuned && !compact)throw std::invalid_argument("tuned waves require compact MLFMA");
         if(edge<8 || edge>32 || (!compact && edge!=16))
             throw std::invalid_argument("invalid MLFMA leaf");
         std::vector<Key> cell;
@@ -59,7 +61,9 @@ struct Tree {
             auto &child=levels.back();
             int span=0;
             for(auto k:child.keys)for(int x:k)span=std::max(span,std::max(-x,x+1));
-            if(span<=4)break;
+            // A slightly wider final level can avoid an entire up/down pair.
+            // Match the root extent in the independent memory planner.
+            if(span<=(tuned?5:4))break;
             if(levels.size()>=6)throw std::runtime_error("MLFMA tree too deep");
             cell.clear();
             for(auto k:child.keys){
@@ -126,9 +130,10 @@ struct Tree {
     }
 };
 
-inline int order(double edge,double k,bool compact){
+inline int order(double edge,double k,bool compact,bool tuned=false){
     double x=sqrt(3.)*edge*k;
-    return int(ceil(x+(compact?2.6:3.4)*cbrt(x)+2));
+    const double margin=tuned?1.5:(compact?2.6:3.4);
+    return int(ceil(x+margin*cbrt(x)+2));
 }
 struct Tap {int id;float w;};
 using Rows=std::vector<std::vector<Tap>>;

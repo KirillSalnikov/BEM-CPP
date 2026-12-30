@@ -393,3 +393,15 @@ def test_auto_stream_tensor_row_limit_and_wave_tiles(plan):
                  "--gpu-arrays-gib", .5, "--task", "tmatrix")
     assert tiled["gpu_tile"] and not tiled["stream_rows"]
     assert tiled["resources"]["gpu_array_gib"] <= .5
+
+
+@pytest.mark.parametrize("mode", ["compact", "tuned"])
+def test_mlfma_profile_replay(plan, mode):
+    body = ["--ka", 8, "--shape", "sphere", "--task", "fixed", "--density", .51]
+    first = plan(*body, "--device", "cuda", "--krylov", "--mlfma-" + mode,
+                 "--mlfma-leaf", 13, "--gmres-block", 32)
+    flags = first["optimization"]["flags"]
+    assert "--mlfma-" + mode in flags and "--mlfma-leaf" in flags
+    replay = plan(*body, *flags)
+    assert replay["mlfma_mode"] == mode and replay["mlfma_leaf"] == 13
+    assert replay["resources"]["mlfma_tree"] == first["resources"]["mlfma_tree"]

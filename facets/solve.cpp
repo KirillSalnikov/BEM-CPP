@@ -79,6 +79,9 @@ struct Job {
                 ||!std::filesystem::exists(dir+"/gpu_weights")||std::filesystem::exists(dir+"/verify_gpu"))
                 throw std::invalid_argument("invalid matrix-free GMRES configuration");
             gmres.compact_waves=std::filesystem::exists(dir+"/mlfma_compact");
+            gmres.tuned_waves=std::filesystem::exists(dir+"/mlfma_tuned");
+            if(gmres.tuned_waves && !gmres.compact_waves)
+                throw std::invalid_argument("tuned waves require compact MLFMA");
             if(std::filesystem::exists(dir+"/mlfma_leaf")) {
                 std::ifstream leaf(dir+"/mlfma_leaf");
                 if(!gmres.compact_waves || !(leaf>>gmres.wave_leaf) || gmres.wave_leaf<8 || gmres.wave_leaf>32)
@@ -793,6 +796,8 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
 #ifdef PRISM_MLFMA
         field("mlfma_applications",iterative.ml_applications);
         field("mlfma_compact",job.gmres.compact_waves?"true":"false");
+        field("mlfma_tuned",job.gmres.tuned_waves?"true":"false");
+        field("mlfma_early_checks",iterative.early_checks);
         field("mlfma_leaf",job.gmres.wave_leaf);
         field("mlfma_audit_rejected",iterative.ml_rejected?"true":"false");
         if(iterative.ml_gap>=0.)field("mlfma_first_gap",iterative.ml_gap);

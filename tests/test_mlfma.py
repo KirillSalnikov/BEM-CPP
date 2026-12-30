@@ -170,3 +170,34 @@ def test_compact_preserves_all_forced_pairs():
     assert tree.plan(1.31, compact=True)["mlfma_local_pairs"] == 3
     tree.panel(0, 1, np.array([1, 2]))
     assert tree.plan(1.31, compact=True)["mlfma_local_pairs"] == 5
+
+
+def test_tuned_order_and_forced_neighbors():
+    xyz = np.array([[-65., 0., 0.], [1., 0., 0.], [64., 0., 12.], [63., 0., 12.]])
+    tree = Tree(xyz, leaf=13)
+    with pytest.raises(ValueError, match="compact"):
+        tree.plan(1.465, tuned=True)
+    tree.panel(2, 4, np.array([0]))
+    compact = tree.plan(1.465, compact=True)
+    tuned = tree.plan(1.465, compact=True, tuned=True)
+    assert len(compact["mlfma_tree"]) == 2 and len(tuned["mlfma_tree"]) == 1
+    assert tuned["mlfma_local_pairs"] == compact["mlfma_local_pairs"] == 8
+    for row in (tuned, compact):
+        c = 1.5 if row["mlfma_tuned"] else 2.6
+        for h, layer in enumerate(row["mlfma_tree"]):
+            x = np.sqrt(3) * (13 << h) * np.array([1., 1.465])
+            np.testing.assert_array_equal(layer["polar"], np.ceil(x + c * np.cbrt(x) + 2))
+
+
+def test_tuned_groups_only_coplanar_children():
+    body = mesh.load_mesh("prism", 21)
+    kw = dict(plan=True, device="cuda", density=.47, task="fixed", max_patch_edge=12,
+              gmres_block=64, gmres_coarse=32, mlfma_leaf=13, krylov=True)
+    compact, tuned = [facets.solve(body, mlfma=k, **kw).report for k in ("compact", "tuned")]
+    assert tuned["mlfma_mode"] == "tuned" and tuned["points"] == compact["points"]
+    a, b = tuned["resources"], compact["resources"]
+    for key in ("gmres_near_pairs", "gmres_planar_pairs", "gmres_coarse_sites",
+                "gmres_coarse_bytes", "mlfma_local_pairs", "gmres_near_gib"):
+        assert a[key] == b[key]
+    assert a["gmres_blocks"] < b["gmres_blocks"]
+    assert a["gmres_block_bytes"] < b["gmres_block_bytes"]

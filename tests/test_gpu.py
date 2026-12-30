@@ -1603,3 +1603,26 @@ def test_auto_stream_incident_grid_and_storage(tmp_path, tensor):
     assert auto.report["residual_max"] < 5.e-5
     np.testing.assert_array_equal(auto.matrix, explicit.matrix)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("loss,reach", [(0., 0.), (.009653489, 1.5)])
+def test_tuned_mlfma_planar_preconditioner(tmp_path, loss, reach):
+    """Include child pairs outside the correction radius, with rotated tangent frames."""
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("sphere", 5.2, ref=0)
+    kw = dict(device="cuda", density=.61, task="fixed", index=1.465, loss=loss, reach=reach,
+              max_patch_edge=3.1, threads=2, scratch=tmp_path, check=32, theta=np.linspace(0, 180, 51),
+              incident=(51., 27., 8.), krylov=True, gmres_block=32, gmres_rtol=3e-6)
+    ref = facets.solve(body, **kw)
+    result = facets.solve(body, mlfma="tuned", mlfma_leaf=13, **kw)
+    r = result.report
+    assert r["mlfma_tuned"] and r["mlfma_compact"]
+    assert r["gmres_blocks"] < ref.report["gmres_blocks"]
+    assert r["gmres_near_pairs"] == ref.report["gmres_near_pairs"]
+    assert r["gmres_residual"] <= 3e-6 and r["residual_max"] < 5e-5
+    assert 0 <= r["mlfma_early_checks"] <= 1
+    assert np.linalg.norm(result.jones - ref.jones) < 5e-5 * np.linalg.norm(ref.jones)
+    assert np.max(abs(result.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4

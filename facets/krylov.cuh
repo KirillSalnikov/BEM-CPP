@@ -86,6 +86,8 @@ struct Operator {
     struct Band {int first,end;size_t offset,items;TileRange tiles{};};
     PanelProducts panels;
     std::vector<Band> bands;
+    struct Patch {int first,count;};
+    std::vector<Patch> patches;
     std::unique_ptr<float2[]> host;
     size_t resident=0,tables=0;
     KrylovStats& stats;
@@ -125,7 +127,7 @@ struct Operator {
         }
 #ifdef PRISM_MLFMA
         compact=opts.compact_waves;
-        ml::Tree tree(g,near,compact,opts.wave_leaf);
+        ml::Tree tree(g,near,compact,opts.wave_leaf,opts.tuned_waves);
 #endif
         // Once the intervals are known, build bands from the same byte
         // counts as the external planner. Keeping whole targets in one
@@ -172,7 +174,16 @@ struct Operator {
             if(opts.block<1 || opts.block>1024 || opts.near_orbits)
                 throw std::invalid_argument("invalid local GMRES block size or compressed intervals");
             const size_t b=opts.block,width=2*b;
-            for(const auto& s:g.triangles)stats.blocks+=(s.count+b-1)/b;
+            // Bisection lists children of a planar facet consecutively.
+            // Grouping them here changes only the right inverse. Correction
+            // intervals and the physical quadrature stay on the original mesh.
+            for(size_t j=0;j<g.triangles.size();j++) {
+                const auto& s=g.triangles[j];
+                if(opts.tuned_waves && j && opts.parent[j]==opts.parent[j-1])
+                    patches.back().count+=s.count;
+                else patches.push_back({s.first,s.count});
+            }
+            for(const auto& patch:patches)stats.blocks+=(patch.count+b-1)/b;
             const size_t matrix=width*width*sizeof(float2),systems=2*stats.blocks;
             const size_t chunk=std::min(systems,(size_t(32)<<20)/matrix);
             stats.block_bytes=systems*matrix+stats.blocks*b*(16*sizeof(float2)+sizeof(int));
@@ -306,7 +317,7 @@ struct Operator {
                     for(const auto& job:near[i]) {
                         const bool flat=job.slot<0;
                         jobs[flat].push_back(job);
-                        if(jobs[flat].size()>=2048)flush(flat);
+                        if(jobs[flat].size()>=8192)flush(flat);
                     }
                 }
                 std::vector<mapped::JobPair>().swap(near[i]);
@@ -407,7 +418,8 @@ struct Operator {
                 stats.probe_pairs=i+1;
                 // Avoid spending several expensive direct products in a
                 // regime with a decisive win already on the warm measurements.
-                if(!i && direct[0]>.05 && wave[0]<.65*direct[0])break;
+                if(!i && ((direct[0]>.05 && wave[0]<.65*direct[0]) ||
+                          (direct[0]>.01 && wave[0]<.45*direct[0])))break;
             }
             std::sort(wave,wave+stats.probe_pairs);
             std::sort(direct,direct+stats.probe_pairs);
