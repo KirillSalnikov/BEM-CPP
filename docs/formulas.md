@@ -1,4 +1,4 @@
-# BEM-CPP 2.0. Формулы и реализация
+# BEM-CPP 2.1. Формулы и реализация
 
 <!-- Generated from docs/formulas.md.in by scripts/build_formula_map.py -->
 
