@@ -1673,3 +1673,32 @@ def test_mlfma_schur_cached_operator(tmp_path, block):
     assert np.max(abs(ref.matrix - hit.matrix) / ref.matrix[:, :1, :1]) < 3e-4
     assert np.linalg.norm(hit.jones - ref.jones) < 5e-5 * np.linalg.norm(ref.jones)
     assert not list(tmp_path.iterdir())
+
+
+def test_mlfma_schur_joined_regions(tmp_path):
+    """Include shared edges, both current frames, and cache invalidation."""
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("prism", 5.2)
+    kw = dict(density=.61, task="fixed", index=1.465, loss=.009653489, reach=1.5,
+              max_patch_edge=3.1, scratch=tmp_path, check=32, theta=np.linspace(0, 180, 51),
+              incident=(51., 27., 8.), krylov=True, gmres_block=64, gmres_rtol=3e-6,
+              gmres_schur=True, mlfma_leaf=13)
+    with facets.Session(device="cuda", threads=2, mlfma="tuned") as session:
+        baseline = session.solve(body, gmres_operator="keep", **kw)
+        for angle, count, reused in [(.1, 8, False), (.1, 8, True), (180, 1, False), (180, 1, True)]:
+            sol = session.solve(body, gmres_operator="keep", gmres_join_angle=angle, **kw)
+            r = sol.report
+            assert r["gmres_joined_regions"] == count == r["resources"]["gmres_region_count"]
+            assert r["gmres_operator_reused"] is reused
+            assert r["gmres_residual"] <= 3e-6 and r["residual_max"] < 5.e-5
+            assert r["gmres_near_pairs"] == baseline.report["gmres_near_pairs"]
+            assert r["gmres_planar_pairs"] == baseline.report["gmres_planar_pairs"]
+            assert np.linalg.norm(sol.jones - baseline.jones) < 5.e-5 * np.linalg.norm(baseline.jones)
+            assert np.max(abs(sol.matrix - baseline.matrix) / baseline.matrix[:, :1, :1]) < 3.e-4
+        fresh = session.solve(body, gmres_operator="consume", **kw)
+        assert not fresh.report["gmres_operator_reused"]
+        np.testing.assert_array_equal(fresh.matrix, baseline.matrix)
+    assert not list(tmp_path.iterdir())

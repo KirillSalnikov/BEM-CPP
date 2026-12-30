@@ -1,4 +1,4 @@
-// Right block Jacobi on planar patches of the triangular surface.
+// Right block Jacobi on patches of the triangular surface.
 // Included inside prism::facets::mfree after Operator.
 #pragma once
 // A planar self term has no curl. After normalization its two equations
@@ -7,6 +7,7 @@
 // (I-tD) U=t f+i g, (I+tD) V=t f-i g. This is purely local algebra.
 // No rotation, reflection, or assumed pairing of patches is involved.
 __device__ inline void coarse_pair(Layout g,int i,int j,float factor,F* sum);
+template<bool joined=false>
 __global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,int end,F t,F* dst,int origin=0) {
     const int group=base+blockIdx.z,w=2*b;
     const int row=8*blockIdx.x+threadIdx.x,col=8*blockIdx.y+threadIdx.y;
@@ -17,17 +18,17 @@ __global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,
     const F* src=nullptr;
     F temp[12]{};
     if(i>=0 && j>=0) {
-        const auto site=g.sites[i];
-        // All triangles in a block share a planar parent.
-        for(int p=site.start;p<site.end;++p) {
-            const auto s=g.intervals[p];
-            if(s.slot>=0 || j<s.begin || j>=s.end)continue;
-            src=g.saved+4*(size_t(-1-s.slot)+(j-s.begin));
-            break;
+        if constexpr(!joined) {
+            const auto site=g.sites[i];
+            for(int p=site.start;p<site.end;++p) {
+                const auto s=g.intervals[p];
+                if(s.slot>=0 || j<s.begin || j>=s.end)continue;
+                src=g.saved+4*(size_t(-1-s.slot)+(j-s.begin));
+                break;
+            }
         }
-        // The two nodes can belong to different children of the same
-        // face. Outside their near interval take the direct dyadic in
-        // the actual source and test frames, exactly as for R A P.
+        // Across an input edge use both actual frames and the complete near
+        // record, including the curl terms. Outside it use the direct kernel.
         if(!src) {
             coarse_pair(g,i,j,1.f,temp);
             src=temp+8;
@@ -35,8 +36,15 @@ __global__ void assemble_local(Layout g,const int* ids,int b,int base,int first,
     }
     for(int u=0;u<2;++u)for(int v=0;v<2;++v) {
         const F eye{float(row==col && u==v),0.f},a=src?t*src[2*u+v]:F{};
-        d[u+v*w]=eye-a;
-        d[u+v*w+w*w]=eye+a;
+        F diagonal=eye;
+        if constexpr(joined) {
+            // In U,V coordinates the diagonal curl is (C+s*C')/2.
+            // Omit the off-diagonal difference only in the right inverse.
+            const int q=2*u+v;
+            diagonal=eye-(temp[q]+g.mat.scale*temp[q+4])*.5f;
+        }
+        d[u+v*w]=diagonal-a;
+        d[u+v*w+w*w]=diagonal+a;
     }
 }
 
@@ -141,12 +149,24 @@ struct LocalBlocks {
             throw std::runtime_error("local block indexing limit exceeded");
         std::vector<int> order,starts,offsets;
         order.reserve(size_t(count)*b);
-        for(const auto& tri:op.patches) {
-            const int begin=int(order.size());
-            starts.push_back(tri.first);offsets.push_back(begin/b);
-            for(int j=0;j<tri.count;++j)order.push_back(tri.first+j);
+        auto append=[&](const auto& patch) {
+            for(int j=0;j<patch.count;++j)order.push_back(patch.first+j);
+        };
+        auto finish=[&](int begin) {
             split(g,order,begin,int(order.size()),b);
             order.resize(((order.size()+b-1)/b)*b,-1);
+        };
+        if(!op.regions.empty()) {
+            for(const auto& region:op.regions)if(!region.empty()) {
+                const int begin=int(order.size());
+                for(const auto& patch:region)append(patch);
+                finish(begin);
+            }
+        } else for(const auto& tri:op.patches) {
+            const int begin=int(order.size());
+            starts.push_back(tri.first);offsets.push_back(begin/b);
+            append(tri);
+            finish(begin);
         }
         offsets.push_back(count);
         if(order.size()!=size_t(count)*b)throw std::logic_error("inconsistent GMRES blocks");
@@ -253,8 +273,11 @@ struct LocalBlocks {
             }
             // Both signs of each planar block stay in the same chunk.
             const int first=start/2;
-            assemble_local<<<dim3((b+7)/8,(b+7)/8,amount/2),dim3(8,8)>>>
-                (op.view,ids.ptr,b,first,0,n,root,reinterpret_cast<F*>(batch.ptr),first);
+            const dim3 grid((b+7)/8,(b+7)/8,amount/2);
+            F* dst=reinterpret_cast<F*>(batch.ptr);
+            if(op.regions.empty())
+                assemble_local<false><<<grid,dim3(8,8)>>>(op.view,ids.ptr,b,first,0,n,root,dst,first);
+            else assemble_local<true><<<grid,dim3(8,8)>>>(op.view,ids.ptr,b,first,0,n,root,dst,first);
             checked(cudaGetLastError(),"assemble Schur blocks");
             invert(invert,batch.ptr,w,amount);
             // After a successful getri all info entries are zero.

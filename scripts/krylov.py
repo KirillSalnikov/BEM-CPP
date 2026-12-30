@@ -1,5 +1,7 @@
 """Geometry and memory planning for large CUDA surface solves."""
 
+import math
+
 import numpy as np
 
 
@@ -138,6 +140,42 @@ def surface_bricks(xyz, dims, step=1.18, width=12):
     return int(np.count_nonzero(directory)), int(np.prod(shape))
 
 
+def block_regions(triangles, vertices, parents, degrees):
+    """Label edge-connected triangles of similar normal, only for the right inverse.
+
+    The threshold is local to each edge. Name each region by the first
+    child of its lowest input triangle in the subdivided list.
+    """
+    n = len(triangles)
+    rank = list(range(n))
+    edge_map = {}
+    coords = np.asarray(vertices, dtype=float)[triangles]
+    normal = np.cross(coords[:, 1] - coords[:, 0], coords[:, 2] - coords[:, 0])
+    length = np.linalg.norm(normal, axis=1)
+    if not (np.isfinite(length) & (length > 0)).all():
+        raise ValueError("invalid normal for Schur region")
+    normal /= length[:, None]
+    cutoff = math.cos(math.radians(degrees))
+
+    def root(i):
+        while i != rank[i]:
+            rank[i] = rank[rank[i]]
+            i = rank[i]
+        return i
+
+    for j, tri in enumerate(triangles):
+        for k in range(3):
+            u, v = int(tri[k - 1]), int(tri[k])
+            i = edge_map.setdefault((min(u, v), max(u, v)), j)
+            if i != j and (degrees == 180 or normal[i] @ normal[j] >= cutoff):
+                a, b = root(i), root(j)
+                rank[max(a, b)] = min(a, b)
+    # Bisection emits consecutive children. Input labels and child indices
+    # differ as soon as the first triangle has been subdivided.
+    roots = np.asarray([root(i) for i in range(n)], dtype=np.int32)
+    return np.searchsorted(parents, roots[parents]).astype(np.int32)
+
+
 def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0, schur=False):
     """Bytes for Arnoldi plus a bounded setup of the two planar systems."""
     vectors = steps + 3 + 2 * recycle + int(recycle > 0)
@@ -167,7 +205,7 @@ def memory(
     corners, layout, edge, reach, restart, parents, *,
     budget=12.0, window_mib=None, pfft=False, ml_index=None, ml_compact=False, pfft_d6h=None, recycle=0,
     block=0, coarse=0, panels="warp", check_period=1, pfft_batch=2, pfft_grouped=False,
-    pfft_step=1.18, pfft_width=12, pfft_radius=14., ml_leaf=16, ml_tuned=False, schur=False,
+    pfft_step=1.18, pfft_width=12, pfft_radius=14., ml_leaf=16, ml_tuned=False, schur=False, regions=None,
 ):
     """Count near intervals via a ball query and exact point-triangle distances."""
     from scipy.special import roots_legendre
@@ -346,7 +384,11 @@ def memory(
     # The tuned preconditioner can cut across children of one face.
     # Coarse groups and quadrature above still use per-triangle counts.
     block_counts = counts
-    if ml_tuned:
+    if regions is not None:
+        block_counts = np.bincount(regions, weights=counts).astype(np.int64)
+        block_counts = block_counts[block_counts > 0].tolist()
+        extra["gmres_region_count"] = len(block_counts)
+    elif ml_tuned:
         first = np.r_[0, np.flatnonzero(np.diff(parents)) + 1]
         block_counts = np.add.reduceat(counts, first).tolist()
     auto = block == "auto"

@@ -189,6 +189,18 @@ struct Job {
                 gmres.correction_orbits=mode=="d6h-lists";
             }
 #endif
+            input>>std::ws;
+            if(input.peek()=='a') {
+                std::string tag;
+                if(!gmres.schur || !(input>>tag) || tag!="adjacent")
+                    throw std::invalid_argument("adjacent regions require Schur blocks");
+                gmres.regions.resize(faces);
+                for(int j=0;j<faces;++j) {
+                    int& id=gmres.regions[j];
+                    if(!(input>>id) || id<0 || id>j || gmres.regions[id]!=id)
+                        throw std::invalid_argument("invalid Schur region label");
+                }
+            }
             gmres.parent.resize(faces);
             for(int j=0;j<faces;++j)
                 if(!(input>>gmres.parent[j]) || gmres.parent[j]<0 ||
@@ -878,6 +890,7 @@ template<class T,class Mesh> void compute(const Job& job,const Mesh& geom,double
         field("gmres_check_period_requested",job.gmres.check_period);
         field("gmres_block_requested",job.gmres.block);
         field("gmres_schur_used",job.gmres.schur?"true":"false");
+        if(!job.gmres.regions.empty())field("gmres_joined_regions",iterative.regions);
         field("gmres_panel_mode",job.gmres.panels);
         field("gmres_panel_bytes",iterative.panel_bytes);
         field("gmres_panel_tiles",iterative.panel_tiles);

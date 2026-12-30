@@ -42,7 +42,7 @@ struct KrylovOptions {
     static constexpr double correction_rtol=1.e-4;
     double tolerance=0.;
     size_t budget=0,window=0,fft_reserve=0;
-    std::vector<int> parent;
+    std::vector<int> parent, regions;
 };
 // For pFFT the distance is already available in the CUDA kernel. Source j
 // adds the complement of the smooth split. ~j removes the split on a near panel.
@@ -63,7 +63,7 @@ struct KrylovStats {
     double residual=0.,assembly=0.,apply=0.;
     size_t peak=0,storage=0,near=0,planar=0;
     size_t host=0,window=0,windows=0,uploaded=0;
-    size_t blocks=0,block_bytes=0,block_setup_bytes=0;
+    size_t regions=0,blocks=0,block_bytes=0,block_setup_bytes=0;
     double block_setup=0.;
     size_t coarse_sites=0,coarse_bytes=0,coarse_setup_bytes=0;
     double coarse_setup=0.;

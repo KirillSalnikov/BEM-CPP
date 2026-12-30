@@ -242,3 +242,37 @@ def test_operator_requires_batch_and_resident_plan(change):
               gmres_operator="keep", mlfma="tuned", krylov=True)
     with pytest.raises(ValueError, match="gmres_operator"):
         facets.solve(mesh.load_mesh("prism", 21), **{**kw, **change})
+
+
+def test_schur_regions_require_a_shared_edge():
+    from scripts.krylov import block_regions
+
+    xyz = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 1.e-4],
+                    [-1, 0, 0], [0, -1, 0], [0, 1, 1]])
+    tri = np.array([[0, 1, 2], [0, 4, 5], [2, 1, 3], [0, 2, 6]])
+    parents = np.array([0, 0, 1, 2, 2, 2, 3])
+    np.testing.assert_array_equal(block_regions(tri, xyz, parents, .001), [0, 0, 2, 3, 3, 3, 6])
+    np.testing.assert_array_equal(block_regions(tri, xyz, parents, .1), [0, 0, 2, 0, 0, 0, 6])
+    np.testing.assert_array_equal(block_regions(tri, xyz, parents, 180), [0, 0, 2, 0, 0, 0, 0])
+
+
+def test_schur_region_plan_preserves_operator():
+    body = mesh.load_mesh("prism", 21)
+    kw = dict(plan=True, device="cuda", density=.47, task="fixed", max_patch_edge=12,
+              gmres_block=320, mlfma="tuned", gmres_schur=True, krylov=True)
+    before = facets.solve(body, **kw).report
+    after = facets.solve(body, gmres_join_angle=.1, **kw).report
+    assert "gmres_join_angle" not in before and after["gmres_join_angle"] == .1
+    assert before["points"] == after["points"]
+    a, b = before["resources"], after["resources"]
+    for k in ("gmres_near_pairs", "gmres_planar_pairs", "gmres_intervals", "gmres_vectors_gib",
+              "gmres_near_gib", "mlfma_local_pairs", "mlfma_gpu_gib"):
+        assert a[k] == b[k]
+    assert b["gmres_region_count"] == 8
+    assert b["gmres_blocks"] < a["gmres_blocks"]
+    assert b["gmres_block_bytes"] < a["gmres_block_bytes"]
+    for value in (0, -1, 181, np.nan, np.inf, "1", True):
+        with pytest.raises(ValueError, match="gmres-join-angle"):
+            facets.solve(body, gmres_join_angle=value, **kw)
+    with pytest.raises(ValueError, match="gmres-join-angle"):
+        facets.solve(body, gmres_join_angle=.1, **{**kw, "gmres_schur": False})

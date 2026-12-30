@@ -88,6 +88,7 @@ struct Operator {
     std::vector<Band> bands;
     struct Patch {int first,count;};
     std::vector<Patch> patches;
+    std::vector<std::vector<Patch>> regions;
     std::unique_ptr<float2[]> host;
     size_t resident=0,tables=0;
     KrylovStats& stats;
@@ -177,13 +178,30 @@ struct Operator {
             // Bisection lists children of a planar facet consecutively.
             // Grouping them here changes only the right inverse. Correction
             // intervals and the physical quadrature stay on the original mesh.
-            for(size_t j=0;j<g.triangles.size();j++) {
-                const auto& s=g.triangles[j];
-                if(opts.tuned_waves && j && opts.parent[j]==opts.parent[j-1])
-                    patches.back().count+=s.count;
-                else patches.push_back({s.first,s.count});
+            if(!opts.regions.empty()) {
+                if(!opts.schur || opts.regions.size()!=g.triangles.size())
+                    throw std::invalid_argument("inconsistent Schur regions");
+                // Regions need not be contiguous. Store ranges, not a second node list.
+                regions.resize(g.triangles.size());
+                for(size_t j=0;j<g.triangles.size();++j) {
+                    const auto& s=g.triangles[j];
+                    regions.at(opts.regions[j]).push_back({s.first,s.count});
+                }
+                for(const auto& region:regions)if(!region.empty()) {
+                    size_t nodes=0;
+                    for(const auto& patch:region)nodes+=patch.count;
+                    stats.blocks+=(nodes+b-1)/b;
+                    ++stats.regions;
+                }
+            } else {
+                for(size_t j=0;j<g.triangles.size();j++) {
+                    const auto& s=g.triangles[j];
+                    if(opts.tuned_waves && j && opts.parent[j]==opts.parent[j-1])
+                        patches.back().count+=s.count;
+                    else patches.push_back({s.first,s.count});
+                }
+                for(const auto& patch:patches)stats.blocks+=(patch.count+b-1)/b;
             }
-            for(const auto& patch:patches)stats.blocks+=(patch.count+b-1)/b;
             const size_t matrix=width*width*sizeof(float2),systems=2*stats.blocks;
             const size_t chunk=std::min(systems,(size_t(32)<<20)/matrix);
             if(opts.schur && (b<64 || b>512 || b%32 || stats.blocks>65535))

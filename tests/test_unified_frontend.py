@@ -778,3 +778,14 @@ def test_gmres_column_flags_do_not_change_other_backends():
     fail("plan", "--ka", 10, "--task", "fixed", "--device", "cuda", "--gmres-block", 64)
     fail("plan", "--ka", 10, "--task", "fixed", "--device", "cuda",
          "--method", "facets", "--krylov", "--gmres-sectors", "on")
+
+
+def test_schur_region_cli(capsys):
+    opts = ("--shape", "prism", "--method", "facets", "--ka", 21., "--device", "cuda",
+            "--task", "fixed", "--krylov", "--density", .47, "--mlfma-tuned",
+            "--gmres-block", 320, "--gmres-join-angle", .1)
+    call("plan", *opts, "--gmres-schur")
+    report = json.loads(capsys.readouterr().out)
+    assert report["gmres_join_angle"] == .1
+    assert report["resources"]["gmres_region_count"] == 8
+    fail("plan", *opts)

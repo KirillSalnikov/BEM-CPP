@@ -76,7 +76,7 @@ $$
 
 - [`kernel`](../facets/operator.hpp#L114) · `facets/operator.hpp`, строка 114
 - [`put`](../facets/operator.hpp#L192) · `facets/operator.hpp`, строка 192
-- [`incoming`](../facets/solve.cpp#L233) · `facets/solve.cpp`, строка 233
+- [`incoming`](../facets/solve.cpp#L245) · `facets/solve.cpp`, строка 245
 
 ## Квадратура и симметрия
 
@@ -101,7 +101,7 @@ $P_s=\sum_{g=0}^5 e^{-2\pi i sg/6}R_g/6$ и две чётности по выс�
 - [`assemble_sector`](../surface/assembly.hpp#L102) · `surface/assembly.hpp`, строка 102
 - [`excite`](../surface/probes.hpp#L51) · `surface/probes.hpp`, строка 51
 - [`solve`](../surface/solver.hpp#L25) · `surface/solver.hpp`, строка 25
-- [`compute`](../facets/solve.cpp#L512) · `facets/solve.cpp`, строка 512
+- [`compute`](../facets/solve.cpp#L524) · `facets/solve.cpp`, строка 524
 
 На треугольной сетке ключ `--gpu-tile` разбивает множество мод на группы
 $I,J$ шириной не более $w$. Для каждой группы входов решаем $A X_J=B_J$,
@@ -116,7 +116,7 @@ $2048,1024,512,\ldots,1$. Учитываются пик сборки и разм
 Резерв библиотек CUDA и драйвера нужно оставить сверх выбранного бюджета.
 
 - [`_device_arrays`](../scripts/facets.py#L373) · `scripts/facets.py`, строка 373
-- [`panel_solve`](../facets/solve.cpp#L342) · `facets/solve.cpp`, строка 342
+- [`panel_solve`](../facets/solve.cpp#L354) · `facets/solve.cpp`, строка 354
 - [`contract_panel`](../surface/cuda.hpp#L429) · `surface/cuda.hpp`, строка 429
 
 ## Блочное LU для призмы
@@ -457,16 +457,16 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 Поэтому в ОЗУ нужны только две текущие поляризации. Проверка всех столбцов
 использует другой режим хранения.
 
-- [`add_codes`](../facets/solve.cpp#L400) · `facets/solve.cpp`, строка 400
+- [`add_codes`](../facets/solve.cpp#L412) · `facets/solve.cpp`, строка 412
 - [`device_radiation_ray`](../surface/radiation.cu#L210) · `surface/radiation.cu`, строка 210
-- [`host_memory`](../scripts/krylov.py#L396) · `scripts/krylov.py`, строка 396
-- [`subdivide_patches`](../scripts/krylov.py#L6) · `scripts/krylov.py`, строка 6
-- [`memory`](../scripts/krylov.py#L166) · `scripts/krylov.py`, строка 166
-- [`bands`](../scripts/krylov.py#L102) · `scripts/krylov.py`, строка 102
+- [`host_memory`](../scripts/krylov.py#L438) · `scripts/krylov.py`, строка 438
+- [`subdivide_patches`](../scripts/krylov.py#L8) · `scripts/krylov.py`, строка 8
+- [`memory`](../scripts/krylov.py#L204) · `scripts/krylov.py`, строка 204
+- [`bands`](../scripts/krylov.py#L104) · `scripts/krylov.py`, строка 104
 - [`expand_currents`](../facets/matvec.cuh#L84) · `facets/matvec.cuh`, строка 84
 - [`distant_field`](../facets/matvec.cuh#L129) · `facets/matvec.cuh`, строка 129
 - [`corrected_field`](../facets/krylov.cuh#L12) · `facets/krylov.cuh`, строка 12
-- [`krylov_solve`](../facets/krylov.cuh#L550) · `facets/krylov.cuh`, строка 550
+- [`krylov_solve`](../facets/krylov.cuh#L568) · `facets/krylov.cuh`, строка 568
 - [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L527) · `tests/test_gpu.py`, строка 527
 - [`test_gmres_host_bands`](../tests/test_gpu.py#L702) · `tests/test_gpu.py`, строка 702
 
@@ -683,7 +683,7 @@ $$
 декартовы оси и число неизвестных GMRES не меняются. Точное совпадение
 преобразованных углов ограничено в том числе ошибкой переноса на решётку.
 
-- [`column_orbit`](../scripts/krylov.py#L40) · `scripts/krylov.py`, строка 40
+- [`column_orbit`](../scripts/krylov.py#L42) · `scripts/krylov.py`, строка 42
 - [`NearOrbit`](../facets/near_orbit.hpp#L5) · `facets/near_orbit.hpp`, строка 5
 - [`product`](../facets/near_orbit.hpp#L19) · `facets/near_orbit.hpp`, строка 19
 - [`test_pfft_d6h_equivalence`](../tests/test_gpu.py#L1341) · `tests/test_gpu.py`, строка 1341
@@ -752,7 +752,7 @@ $\Vert b-Ax\Vert_2/\Vert b\Vert_2\le\varepsilon_{\mathrm{GMRES}}$
 - [`emit`](../experiments/mlfma/waves.cuh#L42) · `experiments/mlfma/waves.cuh`, строка 42
 - [`translate`](../experiments/mlfma/waves.cuh#L168) · `experiments/mlfma/waves.cuh`, строка 168
 - [`receive`](../experiments/mlfma/waves.cuh#L116) · `experiments/mlfma/waves.cuh`, строка 116
-- [`check_wave_field`](../facets/krylov.cuh#L397) · `facets/krylov.cuh`, строка 397
+- [`check_wave_field`](../facets/krylov.cuh#L415) · `facets/krylov.cuh`, строка 415
 
 ## От токов к наблюдаемым величинам
 
@@ -883,7 +883,7 @@ $d\alpha\,d(\cos\beta)\,d\gamma/(8\pi^2)$ при $-1\le\cos\beta\le1$.
 Для $D_{6h}$ используем шесть узлов для совместимости с отражениями.
 Эта квадратура точна по $\psi$. Остальные два угла падения требуют уточнения.
 
-- [`default_euler`](../scripts/bem_cli.py#L880) · `scripts/bem_cli.py`, строка 880
+- [`default_euler`](../scripts/bem_cli.py#L886) · `scripts/bem_cli.py`, строка 886
 - [`accumulate`](../facets/directions.hpp#L88) · `facets/directions.hpp`, строка 88
 
 При рандомизации `--rqmc R N K` каждой точке $u\in[0,1)^3$ сетки Соболя соответствуют $\cos\beta=1-2u_1$, $\phi=2\pi u_2$, $\psi_j=2\pi(j+u_3)/K$ для $0\le j<K$.
@@ -911,7 +911,7 @@ $C_{\mathrm{sca}}=\bar A$ и $g=\bar B/\bar A$.
 - [`angular_integrals`](../scripts/orientation.py#L48) · `scripts/orientation.py`, строка 48
 - [`member_seed`](../scripts/orientation.py#L7) · `scripts/orientation.py`, строка 7
 - [`paired`](../scripts/orientation.py#L188) · `scripts/orientation.py`, строка 188
-- [`ensemble_average`](../scripts/bem_cli.py#L1062) · `scripts/bem_cli.py`, строка 1062
+- [`ensemble_average`](../scripts/bem_cli.py#L1069) · `scripts/bem_cli.py`, строка 1069
 - [`test_resume_scrambled_ensemble`](../tests/test_checkpoint.py#L119) · `tests/test_checkpoint.py`, строка 119
 - [`grid`](../scripts/orientation.py#L29) · `scripts/orientation.py`, строка 29
 - [`estimate`](../scripts/orientation.py#L93) · `scripts/orientation.py`, строка 93
@@ -975,7 +975,7 @@ $16r(t)r(m)$ байт. После проекции взаимности при $
 - [`integrate`](../surface/angular.cpp#L358) · `surface/angular.cpp`, строка 358
 - [`coefficients`](../vendor/iitm/mstm/so3_average.f90#L105) · `vendor/iitm/mstm/so3_average.f90`, строка 105
 - [`interpolate`](../scripts/quadrature.py#L9) · `scripts/quadrature.py`, строка 9
-- [`resample`](../scripts/bem_cli.py#L1608) · `scripts/bem_cli.py`, строка 1608
+- [`resample`](../scripts/bem_cli.py#L1615) · `scripts/bem_cli.py`, строка 1615
 
 ## Независимое усреднение по направлениям у призмы
 
@@ -1256,10 +1256,10 @@ $$
 
 - [`CodedCurrents`](../surface/residual.hpp#L14) · `surface/residual.hpp`, строка 14
 - [`Residual`](../surface/residual.hpp#L129) · `surface/residual.hpp`, строка 129
-- [`residual`](../facets/solve.cpp#L423) · `facets/solve.cpp`, строка 423
-- [`incoming_device`](../facets/solve.cpp#L313) · `facets/solve.cpp`, строка 313
+- [`residual`](../facets/solve.cpp#L435) · `facets/solve.cpp`, строка 435
+- [`incoming_device`](../facets/solve.cpp#L325) · `facets/solve.cpp`, строка 325
 - [`regular_columns`](../facets/device.cu#L623) · `facets/device.cu`, строка 623
 - [`iter_results`](../scripts/ensemble.py#L123) · `scripts/ensemble.py`, строка 123
-- [`per_shape_change`](../scripts/bem_cli.py#L1697) · `scripts/bem_cli.py`, строка 1697
-- [`compare`](../scripts/bem_cli.py#L1777) · `scripts/bem_cli.py`, строка 1777
+- [`per_shape_change`](../scripts/bem_cli.py#L1704) · `scripts/bem_cli.py`, строка 1704
+- [`compare`](../scripts/bem_cli.py#L1784) · `scripts/bem_cli.py`, строка 1784
 - [`mie`](../scripts/sphere.py#L9) · `scripts/sphere.py`, строка 9

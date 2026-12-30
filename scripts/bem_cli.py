@@ -320,6 +320,10 @@ def common(p, ensemble=False):
         "--gmres-schur", action="store_true",
         help="правый предобуславливатель с дополнением Шура и хранением FP16 для --mlfma-tuned",
     )
+    gpu.add_argument(
+        "--gmres-join-angle", type=float, metavar="DEG",
+        help="группировать для --gmres-schur соседние треугольники с углом между нормалями до DEG",
+    )
     fft = gpu.add_mutually_exclusive_group()
     fft.add_argument(
         "--mlfma", action="store_true", help="многоуровневый перенос плоских волн для --krylov"
@@ -736,6 +740,8 @@ def validate(a):
         or (not a.generic and a.strict_mesh)
     ):
         raise ValueError("для расчёта призмы на треугольниках добавьте --method facets")
+    if a.gmres_join_angle is not None and not a.gmres_schur:
+        raise ValueError("--gmres-join-angle требует --gmres-schur")
     if a.gmres_schur and (a.mlfma != "tuned" or not a.gmres_block):
         raise ValueError("--gmres-schur требует --mlfma-tuned и явный --gmres-block")
     if a.mlfma and not a.krylov:
@@ -998,6 +1004,7 @@ def general_inputs(a):
         **({"stream_bits": a.stream_bits} if a.stream_bits is not None else {}),
         **({"mlfma": a.mlfma} if a.mlfma else {}),
         **({"gmres_schur": True} if a.gmres_schur else {}),
+        **({"gmres_join_angle": a.gmres_join_angle} if a.gmres_join_angle is not None else {}),
         **({"mlfma_leaf": a.mlfma_leaf} if a.mlfma_leaf is not None else {}),
         **({"pfft": a.pfft} if a.pfft else {}),
         **({"pfft_d6h": a.pfft_d6h} if a.pfft_d6h else {}),

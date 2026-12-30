@@ -569,6 +569,7 @@ def solve(
     gmres_restart=96,
     gmres_block=0,
     gmres_schur=False,
+    gmres_join_angle=None,
     gmres_operator=None,
     gmres_coarse=0,
     gmres_quadrature="double",
@@ -712,6 +713,10 @@ def solve(
     )):
         raise ValueError("--gmres-schur needs tuned MLFMA, an explicit multiple of 32 in 64..512, "
                          "resident warp panels and no coarse or defect solve")
+    if gmres_join_angle is not None and (
+        not gmres_schur or type(gmres_join_angle) not in (int, float) or not 0 < gmres_join_angle <= 180
+    ):
+        raise ValueError("--gmres-join-angle requires --gmres-schur and an angle in (0, 180] degrees")
     if gmres_operator is not None and (
         gmres_operator not in ("keep", "consume") or (session is None and not plan)
         or not krylov or mlfma != "tuned" or panel_mode or gmres_coarse or gmres_refine
@@ -916,7 +921,11 @@ def solve(
                                       "Set --max-patch-edge explicitly and recheck the grid.")
             stream_lu = True
     if krylov:
-        from .krylov import host_memory, memory
+        from .krylov import block_regions, host_memory, memory
+
+        regions = None if gmres_join_angle is None else block_regions(
+            mesh.triangles, mesh.vertices, parents, gmres_join_angle
+        )
 
         resources["gpu_array_budget_gib"] = gpu_arrays_gib or 12.0
         resources.update(
@@ -929,7 +938,7 @@ def solve(
                 parents,
                 budget=resources["gpu_array_budget_gib"],
                 recycle=gmres_recycle,
-                block=gmres_block, coarse=gmres_coarse, panels=gmres_panels, schur=gmres_schur,
+                block=gmres_block, coarse=gmres_coarse, panels=gmres_panels, schur=gmres_schur, regions=regions,
                 check_period=gmres_check_period,
                 window_mib=gmres_window_mib,
                 pfft=pfft,
@@ -1031,6 +1040,8 @@ def solve(
             gmres_schur=gmres_schur, gmres_operator=gmres_operator,
             gmres_panels=gmres_panels,
         )
+        if gmres_join_angle is not None:
+            report["gmres_join_angle"] = gmres_join_angle
         if pfft_d6h:
             report["pfft_d6h"] = pfft_d6h
         if pfft:
@@ -1112,6 +1123,7 @@ def solve(
                    f"{pfft_step} {pfft_width} {pfft_radius}\n"
                    if pfft_batch == 1 or pfft_backend or custom_fft else "")
                 + (f"d6h-{pfft_d6h} " if pfft_d6h in ("near", "lists") else "")
+                + ("adjacent " + " ".join(map(str, regions)) + "\n" if regions is not None else "")
                 + " ".join(map(str, parents))
                 + "\n",
                 encoding="ascii",
@@ -1228,6 +1240,7 @@ def solve(
                 or report.get("gmres_check_period_requested", 1) != gmres_check_period
                 or report.get("gmres_block_requested", 0) != gmres_block
                 or report.get("gmres_schur_used", False) != gmres_schur
+                or report.get("gmres_joined_regions", 0) != resources.get("gmres_region_count", 0)
                 or (gmres_operator is not None and (
                     report.get("gmres_operator_retained") != (gmres_operator == "keep")
                     or type(report.get("gmres_operator_reused")) is not bool))
