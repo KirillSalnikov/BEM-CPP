@@ -60,9 +60,8 @@ def test_automatic_gpu_arrays_per_particle(capsys):
 
 def test_launch_from_outside_checkout(tmp_path):
     exe = ROOT / "bem"
-    assert (
-        subprocess.check_output([exe, "--version"], cwd=tmp_path, text=True).strip() == "BEM-CPP 2.0.0"
-    )
+    expected = "BEM-CPP " + (ROOT / "VERSION").read_text().strip()
+    assert subprocess.check_output([exe, "--version"], cwd=tmp_path, text=True).strip() == expected
     assert "numeric-average" in subprocess.check_output([exe, "methods"], cwd=tmp_path, text=True)
     rep = json.loads(subprocess.check_output([exe, "mesh", "greek"], cwd=tmp_path, text=True))
     assert rep["triangles"] == 802 and len(rep["removed_triangles"]) == 4

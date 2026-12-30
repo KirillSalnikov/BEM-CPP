@@ -3,7 +3,7 @@ name: Build and verify BEM-CPP
 on:
   push:
     branches: [main, 'release/**']
-    tags: ['v2.0.0']
+    tags: ['v2.1.0']
   pull_request:
   workflow_dispatch:
 
@@ -133,7 +133,7 @@ jobs:
   publish:
     needs: [host, cuda]
     runs-on: ubuntu-24.04
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v2.0.0'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     steps:
@@ -148,6 +148,16 @@ jobs:
           version=$(cat VERSION)
           test "v$version" = "$GITHUB_REF_NAME"
           python3 scripts/release_checks.py --verify-gpu results/audit/GPU.txt
+          python3 scripts/release_checks.py
+          for kind in source linux-x86_64-cpu linux-x86_64-cuda; do
+            archive="dist/BEM-CPP-$version-$kind.tar.gz"
+            test -s "$archive.sha256"
+            python3 scripts/release_checks.py --archive "$archive"
+            if [ "$kind" != source ]; then
+              rev=$(tar -xOf "$archive" "BEM-CPP-$version/PREBUILT.txt" | sed -n 2p)
+              test "$rev" = "$(git rev-parse HEAD)"
+            fi
+          done
           cp docs/manual/MANUAL.pdf "dist/BEM-CPP-$version-manual-ru.pdf"
           cp results/audit/GPU.txt dist/GPU-audit.txt
           cp results/audit/sphere.json dist/sphere-mie.json
@@ -155,10 +165,10 @@ jobs:
           sha256sum --check ./*.sha256
           sha256sum ./*.tar.gz ./*.pdf ./*.txt ./*.json > SHA256SUMS
           sha256sum --check SHA256SUMS
-      - name: Publish the verified v2.0.0 release
+      - name: Publish the verified release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "BEM-CPP 2.0.0" --notes-file docs/RELEASE.md \
+            --title "BEM-CPP $(cat VERSION)" --notes-file docs/RELEASE.md \
             dist/*.tar.gz dist/*.sha256 dist/*.txt dist/*.pdf dist/*.json dist/SHA256SUMS

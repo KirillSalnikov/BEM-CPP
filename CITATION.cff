@@ -11,8 +11,7 @@ authors:
 repository-code: https://github.com/KirillSalnikov/BEM-CPP
 url: https://github.com/KirillSalnikov/BEM-CPP
 license: MIT
-version: 2.0.0
-date-released: 2026-12-21
+version: 2.1.0
 keywords:
   - boundary element method
   - electromagnetic scattering

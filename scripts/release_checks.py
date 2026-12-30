@@ -29,6 +29,7 @@ def source_files():
         "prism",
         "pyproject.toml",
         "examples/hollow-orientation-ka200.json",
+        ".github/workflows/ci.yml",
     ]
     files = [ROOT / n for n in names]
     for folder in ("scripts", "surface", "vendor", "tests", "facets", "examples",
@@ -60,13 +61,28 @@ def snapshot():
     return entries(files)
 
 
-def verify_metadata():
+def verify_versions():
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION):
         raise SystemExit("invalid VERSION")
     if f"\nversion: {VERSION}\n" not in (ROOT / "CITATION.cff").read_text():
         raise SystemExit("update CITATION.cff")
-    if VERSION not in (ROOT / "CHANGELOG.md").read_text().split("## ", 2)[1]:
+    versions = re.findall(r"^## (.+)$", (ROOT / "CHANGELOG.md").read_text(), re.M)
+    if not versions or versions[0] != VERSION:
         raise SystemExit("update CHANGELOG.md")
+    tags = re.findall(r"^    tags: \['v([^']+)'\]$", (ROOT / ".github/workflows/ci.yml").read_text(), re.M)
+    if tags != [VERSION]:
+        raise SystemExit("update the release tag in .github/workflows/ci.yml")
+    for file in ("docs/RELEASE.md", "docs/manual/MANUAL.md"):
+        text = (ROOT / file).read_text()
+        for kind in ("linux-x86_64-cpu", "linux-x86_64-cuda"):
+            if f"BEM-CPP-{VERSION}-{kind}.tar.gz" not in text:
+                raise SystemExit(f"update package names in {file}")
+        if set(re.findall(r"/v(\d+\.\d+\.\d+)\b", text)) != {VERSION}:
+            raise SystemExit(f"update release links in {file}")
+
+
+def verify_metadata():
+    verify_versions()
     for filename in [
         "LICENSE",
         "NOTICE",
@@ -91,6 +107,14 @@ def archive(path):
     names = set()
     sources = {p.relative_to(ROOT).as_posix(): p for p in source_files()}
     sources["results/SHA256SUMS"] = RECEIPT
+    sources.update({name: ROOT / name for name in (
+        "CITATION.cff", "README.md", "CHANGELOG.md", "docs/RELEASE.md", "docs/manual/MANUAL.pdf",
+    )})
+    for line in RECEIPT.read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        if not name.startswith("results/") or ".." in Path(name).parts or sha(ROOT / name) != digest:
+            raise SystemExit(f"invalid reference data {name}")
+        sources[name] = ROOT / name
     with tarfile.open(path, "r:gz") as bundle:
         for record in bundle:
             p = Path(record.name)
@@ -108,8 +132,10 @@ def archive(path):
             seen.add(name)
             if record.isfile():
                 executable = name in ("bem", "prism") or name.startswith("build/") or name.endswith(".sh")
-                if executable and not record.mode & 0o111:
+                if executable and not record.mode & 0o100:
                     raise SystemExit(f"missing executable permission {record.name}")
+                if executable and not record.size:
+                    raise SystemExit(f"empty executable {record.name}")
                 if name in sources:
                     src = sources[name]
                     if record.size != src.stat().st_size or bundle.extractfile(record).read() != src.read_bytes():
@@ -131,6 +157,7 @@ def archive(path):
     }
     needed.update(sources)
     if "linux-x86_64" in path.name:
+        needed.add("PREBUILT.txt")
         needed.update(
             "build/" + n
             for n in ("prism", "facets", "backscatter", "fixed", "post", "far", "compact_so3")
@@ -140,7 +167,9 @@ def archive(path):
             needed.update(
                 "build/" + n + "_cuda" for n in ("prism", "facets", "backscatter", "fixed", "post")
             )
-    elif any(x.startswith("build/") for x in names):
+        if {n for n in names - needed if n.startswith("build/")}:
+            raise SystemExit("unexpected binary in release archive")
+    elif "PREBUILT.txt" in names or any(x.startswith("build/") for x in names):
         raise SystemExit("binary in source archive")
     if needed - names:
         raise SystemExit(f"missing archive files {sorted(needed - names)}")

@@ -26,6 +26,10 @@ if [ "$mode" != source ]; then
     if [ "$mode" = cuda ]; then
         bins+=(prism_cuda facets_cuda facets_mlfma fixed_cuda post_cuda backscatter_cuda)
     fi
+    if ! make -q "${bins[@]/#/build/}"; then
+        echo "Missing or stale programs. Rebuild with make $mode before packaging." >&2
+        exit 1
+    fi
     for exe in "${bins[@]}"; do
         install -m755 "build/$exe" "$stage/$folder/build/$exe"
     done

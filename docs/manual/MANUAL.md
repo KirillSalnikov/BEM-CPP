@@ -1,10 +1,10 @@
 # Первый расчёт
 
-BEM-CPP 2.0 вычисляет рассеяние плоской электромагнитной волны на однородной диэлектрической частице. Возьмём правильный шестигранный столбик и усредним результат по всем ориентациям. Для небольшого примера хватит CPU.
+BEM-CPP 2.1 вычисляет рассеяние плоской электромагнитной волны на однородной диэлектрической частице. Возьмём правильный шестигранный столбик и усредним результат по всем ориентациям. Для небольшого примера хватит CPU.
 
 ## Как установить
 
-Для Ubuntu 24.04 на x86-64, в том числе в WSL2, скачайте [пакет CPU](https://github.com/KirillSalnikov/BEM-CPP/releases/download/v2.0.0/BEM-CPP-2.0.0-linux-x86_64-cpu.tar.gz) или [пакет CPU + NVIDIA](https://github.com/KirillSalnikov/BEM-CPP/releases/download/v2.0.0/BEM-CPP-2.0.0-linux-x86_64-cuda.tar.gz). Оба содержат исходники и программы для CPU. Распакуйте один архив и откройте каталог `BEM-CPP-2.0.0`. Установите библиотеки и настройте окружение Python версии 3.10 или новее.
+Для Ubuntu 24.04 на x86-64, в том числе в WSL2, скачайте [пакет CPU](https://github.com/KirillSalnikov/BEM-CPP/releases/download/v2.1.0/BEM-CPP-2.1.0-linux-x86_64-cpu.tar.gz) или [пакет CPU + NVIDIA](https://github.com/KirillSalnikov/BEM-CPP/releases/download/v2.1.0/BEM-CPP-2.1.0-linux-x86_64-cuda.tar.gz). Оба содержат исходники и программы для CPU. Распакуйте один архив и откройте каталог `BEM-CPP-2.1.0`. Установите библиотеки и настройте окружение Python версии 3.10 или новее.
 
 ```bash
 sudo apt install python3-venv libopenblas0 libgfortran5 libgomp1
@@ -13,7 +13,7 @@ source .venv/bin/activate
 python3 -m pip install -r requirements.txt
 ```
 
-Для [сборки из исходников](https://github.com/KirillSalnikov/BEM-CPP/releases/tag/v2.0.0) дополнительно нужны компиляторы C++17 и Fortran с OpenMP и библиотека BLAS/LAPACK с 32-битными индексами. Если вы выбрали готовый пакет, пропустите этот шаг.
+Для [сборки из исходников](https://github.com/KirillSalnikov/BEM-CPP/releases/tag/v2.1.0) дополнительно нужны компиляторы C++17 и Fortran с OpenMP и библиотека BLAS/LAPACK с 32-битными индексами. Если вы выбрали готовый пакет, пропустите этот шаг.
 
 ```bash
 sudo apt install build-essential gfortran libopenblas-dev pkg-config
@@ -36,7 +36,7 @@ make -j4 cuda ARCH=sm_120
 ./bem solve --ka 80 --device cuda -j 8 -o runs/ice80
 ```
 
-У `make` ключ `-j` управляет сборкой, у `bem` задаёт число потоков CPU. В версии из main команда `plan --brief` показывает выбор CPU или CUDA, алгоритм и память. Для решения используйте новый или пустой каталог.
+У `make` ключ `-j` управляет сборкой, у `bem` задаёт число потоков CPU. Команда `plan --brief` показывает выбор CPU или CUDA, алгоритм и память. Для решения используйте новый или пустой каталог.
 
 ## Что лежит в каталоге
 
@@ -142,7 +142,7 @@ $$
 
 Укажите каталог OBJ. Сначала программа усредняет матрицы с равными весами, затем вычисляет LDR. Восемь дополнительных потоков усредняют предыдущую форму во время решения следующей. Для среднего без T укажите `--rqmc 8 32 32` вместо `--so3-threads 8`. Статистика считается по восьми повторам всего ансамбля. После остановки повторите команду с `--resume`.
 
-В [CUDA FP32](https://github.com/KirillSalnikov/BEM-CPP/blob/main/docs/large-particles.md) ключ `--tensor-lu` сократил время восьми задач пыли с 53,26 до 41,64 с. Режим `--stream-lu` переносит блоки в ОЗУ, `--stream-bits 22` экономит 31,25 %. Для `fixed` и `--rqmc` попробуйте `--krylov --density 0.58 --check 64`. При нехватке видеопамяти добавьте `--gmres-window-mib 256`. После сборки `make build/facets_mlfma` ключ `--mlfma-compact` выбирает способ расчёта дальних пар по точности и времени первой пробы.
+В [CUDA FP32](../large-particles.md) ключ `--tensor-lu` сократил время восьми задач пыли с 53,26 до 41,64 с. Режим `--stream-lu` переносит блоки в ОЗУ, `--stream-bits 22` экономит 31,25 %. Для `fixed` и `--rqmc` попробуйте `--krylov --density 0.58 --check 64`. При нехватке видеопамяти добавьте `--gmres-window-mib 256`. В пакете CUDA ключ `--mlfma-compact` выбирает способ расчёта дальних пар по точности и времени первой пробы.
 
 Повторите расчёт с `--preset standard` в каталоге `runs/dust2`. Команда `./bem compare runs/dust runs/dust2 --per-shape` берёт модуль разности до усреднения по формам и нормирует его на среднее $M_{11}$ второй сетки. Нужен `--keep-members` в обоих расчётах. Для подтверждения повторите проверку на следующей сетке.
 
