@@ -96,6 +96,7 @@ struct Operator {
     std::vector<std::vector<Patch>> regions;
     std::unique_ptr<float2[]> host;
     size_t resident=0,tables=0;
+    int block_batch=0;
     KrylovStats& stats;
 
     Operator(const Products& g,const KrylovOptions& opts,QuadratureStats& info,KrylovStats& stats)
@@ -208,12 +209,21 @@ struct Operator {
                 for(const auto& patch:patches)stats.blocks+=(patch.count+b-1)/b;
             }
             const size_t matrix=width*width*sizeof(float2),systems=2*stats.blocks;
-            const size_t chunk=std::min(systems,(size_t(32)<<20)/matrix);
             if(opts.schur && (b<64 || b>512 || b%32 || stats.blocks>65535))
                 throw std::invalid_argument("unsupported Schur block layout");
             stats.block_bytes=systems*(opts.schur?matrix/2:matrix)+stats.blocks*b*(16*sizeof(float2)+sizeof(int));
-            stats.block_setup_bytes=stats.block_bytes+(opts.schur?chunk-chunk%2:chunk)*
-                ((opts.schur?2:1)*matrix+(width+1)*sizeof(int)+2*sizeof(float2*));
+            const size_t bytes=(opts.schur?2:1)*matrix+(width+1)*sizeof(int)+2*sizeof(float2*);
+            size_t chunk=std::min(systems,(size_t(32)<<20)/matrix);
+            if(opts.schur && b==512) {
+                // Arnoldi storage is absent during setup. Fit more independent
+                // systems in that same budget for the largest blocks. Retain
+                // the existing batched BLAS path on smaller blocks.
+                const size_t room=std::min(arnoldi,size_t(256)<<20)/bytes;
+                chunk=std::min(systems,std::max(chunk,room));
+            }
+            if(opts.schur)chunk-=chunk%2;
+            block_batch=int(chunk);
+            stats.block_setup_bytes=stats.block_bytes+chunk*bytes;
         }
         if(opts.coarse) {
             if(opts.coarse<1 || opts.coarse>256 || shared)
@@ -408,7 +418,7 @@ struct Operator {
         auto owner=ml.layers[0][0]->owner.ptr;
         auto order=ml.layers[0][0]->a.ids;
         const dim3 threads(32,4);
-        if(fast)distant_field<true,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner,order);
+        if(fast)ml.local_field(view,b);
         else distant_field<false,false,true><<<(n+3)/4,threads>>>(view,b,0,ml.offset.ptr,nullptr,ml.local.ptr,owner,order);
         ml.apply(view,b);
     }

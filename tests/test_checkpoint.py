@@ -182,7 +182,9 @@ def test_scrambled_plan_and_comparison(tmp_path, capsys):
     capsys.readouterr()
     bem_cli.main(["compare", str(path), str(ref), "--per-shape"])
     diff = json.loads(capsys.readouterr().out)
-    assert diff["members"] == 3 and diff["max_percent"] >= diff["direct_mean_percent"] > 0
+    assert diff["members"] == 3 and diff["direct_mean_percent"] > 0
+    # Subtracting ensemble means and summing member differences round separately.
+    assert diff["max_percent"] + 1.e-12 >= diff["direct_mean_percent"]
     assert diff["absolute_before_mean"]
 
 

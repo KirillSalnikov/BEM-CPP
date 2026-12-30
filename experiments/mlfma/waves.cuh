@@ -8,8 +8,8 @@ struct Grid {
     const int *start,*ids;
     const float3 *dr;
     F k;
-    // Each incident polarization occupies a contiguous half, with both
-    // transverse components of a box adjacent within that half.
+    // Each incident polarization occupies a contiguous half. In the
+    // incoming field the two components of a box use separate rows.
     __device__ int row(int b,int k)const {
         return 2*((k/2)*boxes+b)+(k&1);
     }
@@ -20,6 +20,11 @@ struct Grid {
         return (n-1-row)*2*n+col+(col<n?n:-n);
     }
 };
+// In the outgoing field one 16-byte transaction supplies both components
+// of a direction. The arena offsets and each polarization half contain an
+// even number of F values. No additional device allocation is required.
+struct alignas(16) Transverse {F theta,phi;};
+static_assert(sizeof(Transverse)==2*sizeof(F));
 __device__ F shift(float4 s,float3 r,F k){
     float a=s.x*r.x+s.y*r.y+s.z*r.z;
     F z;
@@ -39,7 +44,7 @@ struct Frame2 {
     __device__ F phi(const F* f)const {return f[1]*x-f[0]*y;}
 };
 template<bool real>
-__global__ void emit(Layout g,Grid a,F* out){
+__global__ void emit(Layout g,Grid a,Transverse* out){
     // A block handles 128 directions of the same leaf. Gather each
     // noncontiguous source once, then broadcast it to all directions.
     // The last partial block must also participate in both barriers.
@@ -101,13 +106,11 @@ __global__ void emit(Layout g,Grid a,F* out){
             const F u=k*frame.theta(reverse+3)+frame.phi(reverse);
             const F v=frame.theta(reverse)-k*frame.phi(reverse+3);
             const int d=a.opposite(q);
-            out[a.row(b,2*h)*a.d+d]=(k*u).times_i()*(-1.f);
-            out[a.row(b,2*h+1)*a.d+d]=(k*v).times_i()*(-1.f);
+            out[(h*a.boxes+b)*a.d+d]={(k*u).times_i()*(-1.f),(k*v).times_i()*(-1.f)};
         }
         F u=k*frame.theta(f+3)-frame.phi(f);
         F v=k*frame.phi(f+3)+frame.theta(f);
-        out[a.row(b,2*h)*a.d+q]=(k*u).times_i()*(-1.f);
-        out[a.row(b,2*h+1)*a.d+q]=(k*v).times_i()*(-1.f);
+        out[(h*a.boxes+b)*a.d+q]={(k*u).times_i()*(-1.f),(k*v).times_i()*(-1.f)};
     }
 }
 // Compile out attenuation and complex-index products when they vanish.
@@ -123,7 +126,7 @@ __global__ void receive(Layout g,Grid a,const F* __restrict__ in,const int* owne
     int b=owner[i];
     const F k=ambient?F{1.f,0.f}:real?F{a.k.x,0.f}:a.k;
     Currents field{};
-#pragma unroll 4
+#pragma unroll 1
     for(int q=lane;q<a.d;q+=32){
         auto s=a.dir[q];
         F w=shift(s,a.dr[i],k)*sign;
@@ -165,8 +168,8 @@ __global__ void synthesize(Grid a,int degree,const double3* R,const double2* coe
 }
 // The launch bound keeps the maximum 32 warps legal on builds with a
 // different CUDA compiler or register allocation than the tuned SM 86.
-__global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const Link* __restrict__ pairs,
-                          const F* __restrict__ table,const F* __restrict__ up,F* __restrict__ down){
+__global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const uint2* __restrict__ pairs,
+                          const F* __restrict__ table,const Transverse* __restrict__ up,F* __restrict__ down){
     // Each warp samples one target at 32 angular modes. Compute the four
     // possible azimuths and two polar rows once per mode, not per source.
     // The pair list carries pre-scaled offsets into up and table.
@@ -177,20 +180,21 @@ __global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const 
     const int nx=a.n-x;
     const int r0=j-x,r1=(a.n-1-y)*w;
     const int u0=x, u1=nx<0?nx+w:nx, u2=x?w-x:0, u3=nx>0?w-nx:-nx;
-    const int delta=a.boxes*2*a.d;
+    const int delta=a.boxes*a.d;
     F z[4]={};
     const int last=start[b+1];
-    #pragma unroll 3
+    #pragma unroll 6
     for(int i=start[b];i<last;i++){
-        auto e=pairs[i];
-        const int u=(e.flip&2)?((e.flip&1)?u3:u2):((e.flip&1)?u1:u0);
-        const int row=(e.flip&4)?r1:r0;
-        const F coeff=table[e.shift+row+u];
-        const F* values=up+e.src+j;
-        z[0]=z[0]+coeff*values[0];
-        z[1]=z[1]+coeff*values[a.d];
-        z[2]=z[2]+coeff*values[delta];
-        z[3]=z[3]+coeff*values[delta+a.d];
+        const uint2 e=pairs[i];
+        const int src=int(e.x&0x1fffffffu),flip=int(e.x>>29);
+        const int u=(flip&2)?((flip&1)?u3:u2):((flip&1)?u1:u0);
+        const int row=(flip&4)?r1:r0;
+        const F coeff=table[int(e.y)+row+u];
+        const auto first=up[src+j],second=up[src+j+delta];
+        z[0]=z[0]+coeff*first.theta;
+        z[1]=z[1]+coeff*first.phi;
+        z[2]=z[2]+coeff*second.theta;
+        z[3]=z[3]+coeff*second.phi;
     }
     #pragma unroll
     for(int k=0;k<4;k++)down[a.row(b,k)*a.d+j]=z[k];
@@ -198,9 +202,12 @@ __global__ __launch_bounds__(1024) void translate(Grid a,const int* start,const 
 
 struct Map {const int* idx;const Tap* taps;};
 // Tap-major storage allows a warp to read successive longitudes together.
-template<bool back>
-__global__ void longitude(int rows,int from,int to,Map map,const F* __restrict__ x,
-                          F* __restrict__ y,size_t gap=0){
+template<class Value>
+__global__ void longitude(int rows,int from,int to,Map map,const Value* __restrict__ x,
+                          Value* __restrict__ y,size_t gap=0){
+    // Upward: the two components of one polarization. Downward: the
+    // same component of both polarizations, in two successive slabs.
+    constexpr bool back=std::is_same_v<Value,F>;
     int j=blockIdx.x*blockDim.x+threadIdx.x;
     if(j>=rows*to)return;
     int p=j%to;
@@ -210,14 +217,20 @@ __global__ void longitude(int rows,int from,int to,Map map,const F* __restrict__
 #pragma unroll 4
     for(int t=0;t<end;t++){
         auto w=map.taps[t*to+p];
-        z=z+x[base+w.id]*w.w;
-        if constexpr(back)v=v+x[size_t(rows)*from+base+w.id]*w.w;
+        const auto a=x[base+w.id];
+        if constexpr(back) {
+            z=z+a*w.w;
+            v=v+x[size_t(rows)*from+base+w.id]*w.w;
+        } else {
+            z=z+a.theta*w.w;
+            v=v+a.phi*w.w;
+        }
     }
     if constexpr(back) {
         y[j]=y[j]+z;
         y[j+gap]=y[j+gap]+v;
     }
-    else y[j]=z;
+    else y[j]={z,v};
 }
 __device__ int polar_index(int id,int p,int n){
     // 0 <= p < 2*n. A polar reflection advances exactly half a turn.
@@ -235,7 +248,7 @@ __global__ void phases(Grid a,float step,F* phase){
     const float3 dr=make_float3(h&1?step:-step,h&2?step:-step,h&4?step:-step);
     phase[h*a.d+j]=shift(a.dir[j],dr,a.k);
 }
-__global__ void ascend(Grid a,int low,Map map,const F* __restrict__ x,F* __restrict__ y,
+__global__ void ascend(Grid a,int low,Map map,const Transverse* __restrict__ x,Transverse* __restrict__ y,
                        const F* __restrict__ phase){
     int j=blockIdx.x*blockDim.x+threadIdx.x,b=blockIdx.y;
     if(j>=a.d)return;
@@ -252,14 +265,14 @@ __global__ void ascend(Grid a,int low,Map map,const F* __restrict__ x,F* __restr
         for(int t=map.idx[u];t<stop;t++){
             auto w=map.taps[t];
             int pos=polar_index(w.id,v,a.n);
-#pragma unroll
-            for(int k=0;k<2;k++)acc[k]=acc[k]+x[(2*c+k)*low*2*a.n+pos]*w.w;
+            const auto field=x[c*low*2*a.n+pos];
+            acc[0]=acc[0]+field.theta*w.w;
+            acc[1]=acc[1]+field.phi*w.w;
         }
 #pragma unroll
         for(int k=0;k<2;k++)z[k]=z[k]+acc[k]*coef;
     }
-#pragma unroll
-    for(int k=0;k<2;k++)y[(2*b+k)*a.d+j]=z[k];
+    y[b*a.d+j]={z[0],z[1]};
 }
 __global__ void descend(Grid a,int low,Map map,const int* owner,const F* __restrict__ x,
                         F* __restrict__ y,
@@ -331,7 +344,7 @@ struct Level {
     DeviceBuffer<int> start,ids,owner,links;
     DeviceBuffer<float3> dr;
     DeviceBuffer<float4> dirs;
-    DeviceBuffer<Link> pairs;
+    DeviceBuffer<uint2> pairs;
     DeviceBuffer<F> table,phase;
     Stencil phi,theta,phiT,thetaT;
     size_t off=0;
@@ -349,11 +362,13 @@ struct Level {
             throw std::runtime_error("MLFMA index overflow");
         mem.put(start,l.start);mem.put(ids,l.ids);mem.put(owner,l.owner);
         mem.put(links,l.links);
-        // d*shifts and 4*d*boxes were range checked above. Keep the order
-        // of the physical interactions and the host tree unchanged.
+        // 4*d*boxes <= INT_MAX leaves the top three bits of each unsigned
+        // d*src offset free for reflections. d*shift fits the second word.
         if(!l.pairs.empty()) {
-            auto encoded=l.pairs;
-            for(auto& e:encoded){e.shift*=d;e.src*=2*d;}
+            std::vector<uint2> encoded;
+            encoded.reserve(l.pairs.size());
+            for(const auto& e:l.pairs)
+                encoded.push_back(make_uint2(unsigned(e.src*d)|(unsigned(e.flip)<<29),e.shift*d));
             mem.put(pairs,encoded);
         }
         std::vector<float3> offsets;
@@ -419,12 +434,15 @@ struct Solver {
     DeviceBuffer<F> arena;
     DeviceBuffer<int> local,offset;
     size_t bytes=0,direct=0;
+    bool short_lists=true;
     int polar_threads=128;
     Solver(const Products& g,const Tree& tree,size_t budget) {
         Memory mem{0,budget};
         // Consecutive polar targets load many of the same rings. A wider
         // block improves L1 reuse on the tuned compact hierarchy.
-        if(tree.tuned)polar_threads=384;
+        if(tree.tuned)polar_threads=512;
+        for(size_t i=1;i<tree.offset.size();++i)
+            if(tree.offset[i]-tree.offset[i-1]>field_stride)short_lists=false;
         mem.put(local,tree.local);mem.put(offset,tree.offset);
         direct=tree.direct;
         size_t workspace=0,intermediate=0;
@@ -455,9 +473,26 @@ struct Solver {
         arena.reserve(workspace);
         bytes=mem.bytes;
     }
+    template<bool paired=false>
+    void local_field(Layout g,F* out,const float4* second=nullptr,F* other=nullptr)const {
+        const auto& leaf=*layers[0][0];
+        const int *owner=leaf.owner.ptr,*order=leaf.a.ids;
+        const int n=g.nodes;
+        const dim3 threads(32,4);
+        if(short_lists)
+            distant_field<true,false,true,int,false,false,paired,true><<<(n+3)/4,threads>>>(
+                g,out,0,offset.ptr,nullptr,local.ptr,owner,order,Correction::radius,second,other);
+        else {
+            constexpr int warps=paired?2:4;
+            distant_field<true,false,true,int,false,false,paired><<<(n+warps-1)/warps,dim3(32,warps)>>>(
+                g,out,0,offset.ptr,nullptr,local.ptr,owner,order,Correction::radius,second,other);
+        }
+    }
     void apply(Layout g,F* b){
         F* down=arena.ptr;
-        const auto outgoing=[&](const Level& l){return down+arena.capacity-l.words();};
+        const auto outgoing=[&](const Level& l){
+            return reinterpret_cast<Transverse*>(down+arena.capacity-l.words());
+        };
         for(int m=0;m<2;m++){
             auto &ls=layers[m];
             for(int h=0;h<int(ls.size());h++){
@@ -469,24 +504,24 @@ struct Solver {
                 }
                 else {
                     auto& c=*ls[h-1];
-                    int rows=c.a.boxes*2*c.a.n;
-                    F* temp=down+l.off;
+                    int rows=c.a.boxes*c.a.n;
+                    auto temp=reinterpret_cast<Transverse*>(down+l.off);
                     // Both outgoing arrays end at the same address. When the
                     // parent is shorter, move the rightmost half first so
                     // the unread left half of the child is never overwritten.
                     for(int t=0;t<2;t++) {
                         const int p=c.words()>l.words()?1-t:t;
-                        longitude<false><<<(rows*2*a.n+127)/128,128>>>(rows,2*c.a.n,2*a.n,
-                            l.phi.view(),outgoing(c)+p*c.words()/2,temp);
+                        longitude<<<(rows*2*a.n+127)/128,128>>>(rows,2*c.a.n,2*a.n,
+                            l.phi.view(),outgoing(c)+p*c.words()/4,temp);
                         const int tpb=polar_threads;
                         ascend<<<dim3((a.d+tpb-1)/tpb,a.boxes),tpb>>>(
-                            a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/2,l.phase.ptr);
+                            a,c.a.n,l.theta.view(),temp,outgoing(l)+p*l.words()/4,l.phase.ptr);
                     }
                 }
                 // At n=1024, 2*n*n directions need 65536 warps, one more
                 // than the CUDA limit along y. Split this case across z.
                 const int tiles=(a.d+31)/32,planes=tiles>65535?2:1;
-                const int boxes=std::min(32,a.boxes);
+                const int boxes=std::min(h?32:24,a.boxes);
                 const dim3 blocks((a.boxes+boxes-1)/boxes,(tiles+planes-1)/planes,planes);
                 translate<<<blocks,dim3(32,boxes)>>>(a,l.links.ptr,l.pairs.ptr,l.table.ptr,
                                                    outgoing(l),down+l.off);
@@ -509,7 +544,7 @@ struct Solver {
                     descend<<<dim3((c.a.n*2*a.n+tpb-1)/tpb,count),tpb>>>(a,c.a.n,l.thetaT.view(),
                         l.owner.ptr,down+l.off,temp,l.phase.ptr,first);
                     // The two incident polarizations use exactly the same taps.
-                    longitude<true><<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
+                    longitude<<<(rows*2*c.a.n+127)/128,128>>>(rows,2*a.n,2*c.a.n,
                         l.phiT.view(),temp,down+c.off+size_t(2)*first*c.a.d,c.words()/2);
                 }
             }

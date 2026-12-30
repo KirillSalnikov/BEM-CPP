@@ -31,9 +31,12 @@ def check(ka, aspect, task, loss, depth):
         options.update(rqmc=(4, 1, 8), seed=132)
     with facets.Session(device="cuda", threads=4) as session:
         ref = session.solve(shape, **options)
-    for mode in (True, "compact"):
+    for mode in (True, "compact", "tuned"):
+        # A smaller leaf keeps the same number of levels with the wider
+        # tuned root. This also covers the leaf size used for dust.
+        leaf = 13 if mode == "tuned" else 16
         with facets.Session(device="cuda", threads=4, mlfma=mode) as session:
-            new = session.solve(shape, **options)
+            new = session.solve(shape, mlfma_leaf=leaf, **options)
         verify(ref, new, depth, task, mode)
 
 
@@ -56,7 +59,8 @@ def verify(ref, new, depth, task, mode):
         delta = np.max(abs(new.orientation[key] - ref.orientation[key]) / ref.orientation[key][:, :, :1, :1])
     print(task, depth, mode, "operator", r["mlfma_first_gap"], "observable", delta,
           "residual", r["gmres_residual"], "seconds", r["wall_s"])
-    if mode == "compact":
+    if mode in ("compact", "tuned"):
+        assert r["mlfma_tuned"] == (mode == "tuned")
         assert r["mlfma_compact"] and not r["mlfma_audit_rejected"]
         assert r["mlfma_probe_pairs"] in (1, 3)
         if r["mlfma_timing_rejected"]:

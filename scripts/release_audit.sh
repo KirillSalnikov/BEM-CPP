@@ -9,6 +9,8 @@ case "${1:-}" in
 esac
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1
+# The independent numerical checks deliberately use Python assertions.
+unset PYTHONOPTIMIZE
 jobs="${JOBS:-2}"
 printf 'BEM-CPP %s %s\n' "$(cat VERSION)" "$1"
 date -u +%FT%TZ
@@ -36,7 +38,10 @@ if [ "$1" = --gpu ]; then
     nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
     "${NVCC:-nvcc}" --version | tail -n 2
     printf 'CUDA target %s\n' "${ARCH:-native}"
-    make -j"$jobs" cuda build/check_product_cuda
+    make -j"$jobs" cuda build/check_product_cuda build/check_tensor_cuda
+    test -x build/facets_mlfma
     make check-gpu
+    python3 experiments/mlfma/check.py
+    echo "MLFMA direct comparison passed"
 fi
 printf 'BEM-CPP %s %s passed\n' "$(cat VERSION)" "$1"

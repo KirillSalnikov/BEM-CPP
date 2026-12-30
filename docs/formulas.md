@@ -87,7 +87,7 @@ $$
 Грани остаются плоскими.
 
 - [`corrected`](../facets/operator.hpp#L149) · `facets/operator.hpp`, строка 149
-- [`fan_integral`](../facets/device.cu#L472) · `facets/device.cu`, строка 472
+- [`fan_integral`](../facets/device.cu#L528) · `facets/device.cu`, строка 528
 - [`near_weights`](../facets/patches.hpp#L76) · `facets/patches.hpp`, строка 76
 - [`horizontal`](../facets/device.cu#L137) · `facets/device.cu`, строка 137
 - [`Near`](../surface/weights.hpp#L288) · `surface/weights.hpp`, строка 288
@@ -459,14 +459,14 @@ $\max(1/2,2h)$ или $|m|>3$ используется вычисление фа
 
 - [`add_codes`](../facets/solve.cpp#L450) · `facets/solve.cpp`, строка 450
 - [`device_radiation_ray`](../surface/radiation.cu#L210) · `surface/radiation.cu`, строка 210
-- [`host_memory`](../scripts/krylov.py#L438) · `scripts/krylov.py`, строка 438
+- [`host_memory`](../scripts/krylov.py#L482) · `scripts/krylov.py`, строка 482
 - [`subdivide_patches`](../scripts/krylov.py#L8) · `scripts/krylov.py`, строка 8
-- [`memory`](../scripts/krylov.py#L204) · `scripts/krylov.py`, строка 204
+- [`memory`](../scripts/krylov.py#L208) · `scripts/krylov.py`, строка 208
 - [`bands`](../scripts/krylov.py#L104) · `scripts/krylov.py`, строка 104
 - [`expand_currents`](../facets/matvec.cuh#L85) · `facets/matvec.cuh`, строка 85
-- [`distant_field`](../facets/matvec.cuh#L131) · `facets/matvec.cuh`, строка 131
+- [`distant_field`](../facets/matvec.cuh#L132) · `facets/matvec.cuh`, строка 132
 - [`corrected_field`](../facets/krylov.cuh#L13) · `facets/krylov.cuh`, строка 13
-- [`krylov_solve`](../facets/krylov.cuh#L576) · `facets/krylov.cuh`, строка 576
+- [`krylov_solve`](../facets/krylov.cuh#L586) · `facets/krylov.cuh`, строка 586
 - [`test_matrix_free_two_polarizations`](../tests/test_gpu.py#L527) · `tests/test_gpu.py`, строка 527
 - [`test_gmres_host_bands`](../tests/test_gpu.py#L702) · `tests/test_gpu.py`, строка 702
 
@@ -639,7 +639,7 @@ $$
 - [`PanelProduct`](../surface/column_product.cuh#L67) · `surface/column_product.cuh`, строка 67
 - [`compress`](../surface/column_product.cuh#L150) · `surface/column_product.cuh`, строка 150
 - [`transform`](../experiments/pfft/pencils.cuh#L105) · `experiments/pfft/pencils.cuh`, строка 105
-- [`pack_fft`](../facets/matvec.cuh#L257) · `facets/matvec.cuh`, строка 257
+- [`pack_fft`](../facets/matvec.cuh#L261) · `facets/matvec.cuh`, строка 261
 - [`gather_grid`](../experiments/pfft/scatter.cuh#L94) · `experiments/pfft/scatter.cuh`, строка 94
 - [`FaceSolve`](../surface/column_face.cuh#L75) · `surface/column_face.cuh`, строка 75
 - [`BlockSolve`](../surface/column_blocks.cuh#L94) · `surface/column_blocks.cuh`, строка 94
@@ -748,11 +748,11 @@ $\Vert b-Ax\Vert_2/\Vert b\Vert_2\le\varepsilon_{\mathrm{GMRES}}$
 
 - [`Tree`](../scripts/mlfma.py#L9) · `scripts/mlfma.py`, строка 9
 - [`Tree`](../experiments/mlfma/tree.hpp#L26) · `experiments/mlfma/tree.hpp`, строка 26
-- [`Level`](../experiments/mlfma/waves.cuh#L329) · `experiments/mlfma/waves.cuh`, строка 329
-- [`emit`](../experiments/mlfma/waves.cuh#L42) · `experiments/mlfma/waves.cuh`, строка 42
-- [`translate`](../experiments/mlfma/waves.cuh#L168) · `experiments/mlfma/waves.cuh`, строка 168
-- [`receive`](../experiments/mlfma/waves.cuh#L116) · `experiments/mlfma/waves.cuh`, строка 116
-- [`check_wave_field`](../facets/krylov.cuh#L420) · `facets/krylov.cuh`, строка 420
+- [`Level`](../experiments/mlfma/waves.cuh#L342) · `experiments/mlfma/waves.cuh`, строка 342
+- [`emit`](../experiments/mlfma/waves.cuh#L47) · `experiments/mlfma/waves.cuh`, строка 47
+- [`translate`](../experiments/mlfma/waves.cuh#L171) · `experiments/mlfma/waves.cuh`, строка 171
+- [`receive`](../experiments/mlfma/waves.cuh#L119) · `experiments/mlfma/waves.cuh`, строка 119
+- [`check_wave_field`](../facets/krylov.cuh#L430) · `facets/krylov.cuh`, строка 430
 
 ## От токов к наблюдаемым величинам
 
@@ -863,7 +863,7 @@ $$
 
 Здесь скобки обозначают равномерное усреднение по ориентациям. У зеркальной пары $M_{14}$ меняет знак. Для одной хиральной формы он может сохраняться после усреднения. В тесте заново читается преобразованная граница OBJ, выполняется одно решение для фиксированного падения и одно через T для каждой из двух дискретизаций треугольника.
 
-- [`test_oblique_basis_and_mirror_parity`](../tests/test_facets.py#L201) · `tests/test_facets.py`, строка 201
+- [`test_oblique_basis_and_mirror_parity`](../tests/test_facets.py#L246) · `tests/test_facets.py`, строка 246
 
 Для фиксированного падения направление наблюдения и две касательные оси вращаются как единая тройка. В представлении степени $\ell$ поворот вокруг фиксированной оси имеет собственные множители $e^{i m\theta}$ с $|m|\le\ell$. Поэтому для T до порядка $L$ достаточно $2L+1$ узлов **полной окружности** для восстановления комплексных амплитуд. Произведения амплитуд ограничены частотой $2L$. Для взвешенного среднего по отдельным положениям достаточно $4L+1$ узлов для вещественных матричных элементов. Точность восстановления относится к уже усечённой T. Прямая проверка реализована в режиме `project --direct-angles`.
 
@@ -1258,7 +1258,7 @@ $$
 - [`Residual`](../surface/residual.hpp#L129) · `surface/residual.hpp`, строка 129
 - [`residual`](../facets/solve.cpp#L473) · `facets/solve.cpp`, строка 473
 - [`incoming_device`](../facets/solve.cpp#L363) · `facets/solve.cpp`, строка 363
-- [`regular_columns`](../facets/device.cu#L623) · `facets/device.cu`, строка 623
+- [`regular_columns`](../facets/device.cu#L679) · `facets/device.cu`, строка 679
 - [`iter_results`](../scripts/ensemble.py#L123) · `scripts/ensemble.py`, строка 123
 - [`per_shape_change`](../scripts/bem_cli.py#L1711) · `scripts/bem_cli.py`, строка 1711
 - [`compare`](../scripts/bem_cli.py#L1791) · `scripts/bem_cli.py`, строка 1791

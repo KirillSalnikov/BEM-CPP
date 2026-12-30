@@ -936,7 +936,7 @@ def solve(
                                       "Set --max-patch-edge explicitly and recheck the grid.")
             stream_lu = True
     if krylov:
-        from .krylov import block_regions, host_memory, memory
+        from .krylov import block_regions, check_execution, host_memory, memory
 
         regions = None if gmres_join_angle is None else block_regions(
             mesh.triangles, mesh.vertices, parents, gmres_join_angle
@@ -1232,8 +1232,14 @@ def solve(
                         f"{binary.name} exited with {process.returncode} {process.stderr or ''}"
                     )
             report.update(json.loads((work / "solver.json").read_text()))
+            if krylov:
+                check_execution(report, resources, binary.name, rays=q // 2, check_period=gmres_check_period,
+                                rtol=gmres_rtol, seeded=gmres_seed is not None, refine=gmres_refine)
             if mlfma and (
-                not report.get("mlfma_applications")
+                # All initial guesses may already satisfy a direct residual check.
+                type(report.get("mlfma_applications")) is not int
+                or report["mlfma_applications"] < 0
+                or bool(report["mlfma_applications"]) != bool(report["gmres_iterations"])
                 or report.get("mlfma_compact", False) != (mlfma in ("compact", "tuned"))
                 or report.get("mlfma_tuned", False) != (mlfma == "tuned")
                 or report.get("mlfma_leaf", 16) != mlfma_leaf
@@ -1283,18 +1289,11 @@ def solve(
                 or (gmres_ray_pairs and (
                     report.get("gmres_paired_bytes") not in (0, resources["gmres_paired_work_bytes"])
                     or not 0 <= 2 * report.get("gmres_paired_products", -1) <= report["gmres_iterations"]
-                    or (not report["gmres_paired_bytes"] and report["gmres_paired_products"])
-                    or report["gmres_applications"] != (report["gmres_iterations"] + report["gmres_cycles"]
-                                                        + report.get("gmres_initial_products", 0))))
+                    or (not report["gmres_paired_bytes"] and report["gmres_paired_products"])))
                 or (not gmres_ray_pairs and "gmres_paired_bytes" in report)
                 or (gmres_seed is not None and (
                     report.get("gmres_seed_retained") != (gmres_seed == "keep")
-                    or report.get("gmres_initial_products") not in (0, q // 2)
-                    or not 0 <= report.get("gmres_initial_rejected", -1) <= report["gmres_initial_products"]
-                    or not 0 <= report.get("gmres_interpolate_s", -1)
-                    or report["gmres_applications"] != (report["gmres_iterations"] + report["gmres_cycles"]
-                                                        + report["gmres_initial_products"])))
-                or (gmres_seed is None and report.get("gmres_initial_products", 0))
+                    or not 0 <= report.get("gmres_interpolate_s", -1)))
                 or (gmres_operator is not None and (
                     report.get("gmres_operator_retained") != (gmres_operator == "keep")
                     or type(report.get("gmres_operator_reused")) is not bool))
@@ -1307,11 +1306,8 @@ def solve(
                     or report.get("defect_sites") != npnt or report.get("defect_rays") != q // 2
                     or report.get("correction_rtol") != 1.e-4
                     or not 0 <= report.get("correction_relative", -1) <= report["correction_rtol"]))
-                or any(report.get(key, 0) != resources[key] for key in
-                       ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes",
-                        "gmres_coarse_sites", "gmres_coarse_bytes", "gmres_coarse_setup_bytes"))
             ):
-                raise RuntimeError("rebuild facets_cuda to enable --krylov and streamed rays")
+                raise RuntimeError(f"rebuild {binary.name} to enable --krylov and streamed rays")
             if gmres_window_mib is not None and (
                 report.get("gmres_windows") != resources["gmres_windows"]
                 or report.get("gmres_host_bytes") != round(resources["gmres_host_near_gib"] * GIB)
@@ -1321,7 +1317,7 @@ def solve(
                 != (report["gmres_applications"] - (report.get("gmres_panel_applications", 0)
                     if panel_mode >= 3 else 0)) * report["gmres_host_bytes"]
             ):
-                raise RuntimeError("inconsistent GMRES storage plan, check the facets_cuda build")
+                raise RuntimeError(f"inconsistent GMRES storage plan, check the {binary.name} build")
             if stream_lu and (
                 report.get("stream_blocks") != resources["stream_blocks"]
                 or report.get("stream_upper_bytes") != round(resources["stream_upper_gib"] * GIB)

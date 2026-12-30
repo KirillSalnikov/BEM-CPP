@@ -87,7 +87,8 @@ class Tree:
                 row["polar"].append(n)
                 d = 2 * n * n
                 words = 4 * len(cells) * d
-                tables += 8 * (len(cells) + 1) + 20 * len(owner) + 12 * row["links"]
+                # The GPU stores the three reflection flags in the source offset.
+                tables += 8 * (len(cells) + 1) + 20 * len(owner) + 8 * row["links"]
                 tables += 16 * d + 8 * d * row["shifts"]
                 if h:
                     # All child-to-parent displacement phases on this grid.
@@ -125,5 +126,6 @@ class Tree:
             mlfma_workspace_bytes=8 * workspace,
             mlfma_phase_bytes=phase_bytes,
             mlfma_workspace_saved_bytes=8 * (2 * extent + intermediate - workspace),
-            mlfma_host_gib=(tables + 256 * len(self.owner)) / 2**30,
+            # Keep the allowance for unpacked host links and their upload copy.
+            mlfma_host_gib=(tables + 8 * sum(row["links"] for row in data) + 256 * len(self.owner)) / 2**30,
         )

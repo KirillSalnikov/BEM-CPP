@@ -102,7 +102,7 @@ $(BUILD)/fixed_cuda: surface/fixed.cpp facets/directions.hpp $(wildcard surface/
 # Unified v2 builds. CUDA adds a GPU factorization and projection backend.
 .PHONY: cpu
 cpu: $(BUILD)/prism $(BUILD)/compact_so3 $(BUILD)/fixed $(BUILD)/backscatter $(BUILD)/post $(BUILD)/facets $(BUILD)/far
-cuda: cpu $(BUILD)/fixed_cuda $(BUILD)/backscatter_cuda $(BUILD)/post_cuda $(BUILD)/facets_cuda
+cuda: cpu $(BUILD)/fixed_cuda $(BUILD)/backscatter_cuda $(BUILD)/post_cuda $(BUILD)/facets_cuda $(BUILD)/facets_mlfma
 $(BUILD)/far: surface/far.cpp surface/waves.hpp surface/geometry.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -std=c++17 -fopenmp -Wall -Wextra $< -o $@
 FACETS := facets/solve.cpp $(wildcard facets/*.hpp) $(wildcard surface/*.hpp)

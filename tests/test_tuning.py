@@ -405,3 +405,17 @@ def test_mlfma_profile_replay(plan, mode):
     replay = plan(*body, *flags)
     assert replay["mlfma_mode"] == mode and replay["mlfma_leaf"] == 13
     assert replay["resources"]["mlfma_tree"] == first["resources"]["mlfma_tree"]
+
+
+def test_paired_incidence_profile_replay(plan):
+    body = ["--ka", 21, "--shape", "prism", "--task", "numeric-average",
+            "--rqmc", 8, 2, 48, "--density", .54]
+    first = plan(*body, "--device", "cuda", "--method", "facets", "--check", 64,
+                 "--mlfma-tuned", "--mlfma-leaf", 13, "--krylov", "--gmres-restart", 80,
+                 "--gmres-block", 512, "--gmres-schur", "--gmres-join-angle", .1, "--gmres-ray-pairs")
+    flags = first["optimization"]["flags"]
+    assert flags.count("--gmres-ray-pairs") == 1
+    replay = plan(*body, *flags)
+    assert first["gmres_ray_pairs"] and replay["gmres_ray_pairs"]
+    for field in ("gmres_paired_work_bytes", "gpu_array_gib"):
+        assert replay["resources"][field] == first["resources"][field] > 0

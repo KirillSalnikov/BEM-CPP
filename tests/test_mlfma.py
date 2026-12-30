@@ -34,6 +34,20 @@ def test_local_cardinality():
     assert len(plan["mlfma_tree"]) == 3
 
 
+def test_packed_translation_offsets():
+    # One level, two directed links and one absolute shift. Both directions
+    # have a nontrivial azimuthal reflection and opposite signs in z.
+    tree = Tree(np.array([[-32., 16., 0.], [16., -16., -16.]]))
+    plan = tree.plan(1.465)
+    row, = plan["mlfma_tree"]
+    assert row["boxes"] == row["links"] == 2 and row["shifts"] == 1
+    local_bytes = 4 * (2 + 2 + 1)
+    level_bytes = 8 * 3 + 20 * 2 + 8 * 2
+    spectra = sum(2 * n**2 * (16 + 8) for n in row["polar"])
+    expected = local_bytes + 2 * level_bytes + spectra + plan["mlfma_workspace_bytes"]
+    assert plan["mlfma_gpu_gib"] * facets.GIB == expected
+
+
 @pytest.mark.parametrize("leaf", [8, 13, 16, 32])
 def test_compact_leaf_planner(leaf):
     xyz = np.random.default_rng(42).uniform(-80, 80, (260, 3))
@@ -220,6 +234,25 @@ def test_schur_streaming_workspace(block):
     chunk = min(groups * 2, (32 << 20) // matrix)
     extra = (chunk - chunk % 2) * (2 * matrix + 4 * (2 * block + 1) + 16)
     assert b["gmres_block_setup_bytes"] - b["gmres_block_bytes"] == extra
+
+
+@pytest.mark.parametrize("block", [256, 320, 384, 448, 512])
+@pytest.mark.parametrize("n,steps", [(1200, 4), (50000, 80), (150000, 128)])
+def test_schur_batch_reuses_arnoldi_budget(block, n, steps):
+    from scripts.krylov import block_workspace
+
+    basis, groups, persistent, setup = block_workspace([n], n, steps, 0, 1, block, schur=True)
+    matrix = 8 * (2 * block) ** 2
+    per_system = 2 * matrix + 4 * (2 * block + 1) + 16
+    old = min(2 * groups, (32 << 20) // matrix)
+    old -= old % 2
+    actual, remainder = divmod(setup - persistent, per_system)
+    assert remainder == 0 and not actual % 2 and old <= actual <= 2 * groups
+    assert setup - persistent <= max(old * per_system, min(basis, 256 << 20))
+    if block == 512 and n >= 50000:
+        assert actual > old
+    else:
+        assert actual == old
 
 
 @pytest.mark.parametrize("change", [dict(gmres_block=i) for i in [0, 32, 90, 544, "auto"]] + [

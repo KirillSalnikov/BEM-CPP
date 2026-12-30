@@ -182,6 +182,7 @@ def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0, sc
     blocks = block_bytes = setup = 0
     if block or coarse:
         vectors += 1 + int(check_period > 1)
+    basis = 8 * (vectors * n * 8 + steps) + n * 128
     if block:
         blocks = sum((count + block - 1) // block for count in counts)
         if blocks * block * 8 > 2147483392:
@@ -194,10 +195,13 @@ def block_workspace(counts, n, steps, recycle, check_period, block, coarse=0, sc
             if block % 32 or not 64 <= block <= 512 or blocks > 65535:
                 raise ValueError("unsupported Schur block layout")
             block_bytes -= blocks * matrix
-            chunk -= chunk % 2
             matrix *= 2  # Batched assembly and Schur workspace before Arnoldi.
+            if block == 512:
+                # The basis does not coexist with the setup workspace.
+                room = min(basis, 256 << 20) // (matrix + 4 * (width + 1) + 16)
+                chunk = min(2 * blocks, max(chunk, room))
+            chunk -= chunk % 2
         setup = block_bytes + chunk * (matrix + 4 * (width + 1) + 16)
-    basis = 8 * (vectors * n * 8 + steps) + n * 128
     return basis, blocks, block_bytes, setup
 
 
@@ -435,6 +439,46 @@ def memory(
     )
 
 
+def valid_product_counts(report, check_period):
+    """Count GMRES products including seeds, FP64 refinement and deferred checks."""
+    counts = [report.get("gmres_" + k) for k in ("iterations", "cycles", "estimated", "applications")]
+    initial = report.get("gmres_initial_products", 0)
+    correction = report.get("correction_iterations", 0)
+    if any(type(n) is not int or n < 0 for n in (*counts, initial, correction)):
+        return False
+    iterations, cycles, estimated, applications = counts
+    verified = cycles - estimated
+    # Every active solve verifies both the first and the final cycle. At most
+    # check_period - 1 projected restarts may separate successive verifications.
+    return (cycles <= iterations + correction and bool(cycles) == bool(iterations + correction)
+            and (verified > 0 or cycles == 0)
+            and estimated <= max(0, verified - 1) * (check_period - 1)
+            and applications == iterations + correction + verified + initial)
+
+
+def check_execution(report, resources, binary, *, rays, check_period, rtol, seeded, refine):
+    """Check the actual solver output against its independently computed plan."""
+    for key in ("gmres_blocks", "gmres_block_bytes", "gmres_block_setup_bytes",
+                "gmres_coarse_sites", "gmres_coarse_bytes", "gmres_coarse_setup_bytes"):
+        if report.get(key) != resources[key]:
+            raise RuntimeError(f"{binary}: {key}={report.get(key)}, expected {resources[key]}. "
+                               "Rebuild the solver from the same sources as the planner.")
+    initial = report.get("gmres_initial_products", None if seeded else 0)
+    rejected = report.get("gmres_initial_rejected", None if seeded else 0)
+    if (not valid_product_counts(report, check_period)
+            or initial not in ((0, rays) if seeded else (0,))
+            or type(rejected) is not int or not 0 <= rejected <= initial
+            or report["gmres_cycles"] < rays - initial + rejected
+            or ("correction_iterations" in report) != refine):
+        keys = ("gmres_applications", "gmres_iterations", "gmres_cycles", "gmres_estimated",
+                "gmres_initial_products", "gmres_initial_rejected", "correction_iterations")
+        counts = {k: report.get(k) for k in keys}
+        raise RuntimeError(f"{binary}: inconsistent GMRES product counts {counts}")
+    residual = report.get("gmres_residual")
+    if type(residual) not in (int, float) or not 0 <= residual <= rtol:
+        raise RuntimeError(f"{binary}: GMRES residual {residual} outside [0, {rtol}]")
+
+
 def host_memory(resources, patches, q, check):
     """Approximate host peak over assembly, solve, FP64 audit and radiation."""
     n = resources["points"]
@@ -447,6 +491,9 @@ def host_memory(resources, patches, q, check):
     common = n * (32 * columns + 512) + patches * 1536 + resources["gmres_maps_bytes"]
     # Reuse the near list memory by releasing each band after assembly.
     prepare = (224 if resources.get("gmres_panel_bytes") else 160) * resources["gmres_intervals"] + n * 96
+    if n >= 8192:
+        # mapped::Engine keeps one pinned host window during sparse assembly.
+        prepare += 24 << 20
     if "d6h_map_bytes" in resources:
         prepare += resources["d6h_map_bytes"] + n + patches * 24 * 4
     solve = round(resources["gmres_host_near_gib"] * 2**30)

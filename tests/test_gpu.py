@@ -1775,3 +1775,48 @@ def test_mlfma_paired_incidence(tmp_path, loss):
             for key in ("gmres_iterations", "gmres_cycles", "gmres_residual"):
                 assert a[key] == b[key]
     assert not list(tmp_path.iterdir())
+
+
+def test_mlfma_long_local_lists(tmp_path):
+    """Force an all-local tree beyond the single partial-sum cutoff."""
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("sphere", 15., ref=0)
+    options = dict(device="cuda", task="fixed", threads=2, index=1.21, loss=.02, krylov=True,
+                   density=.6, padding=1., max_patch_edge=4.5, quad=5, reach=1.5, gmres_restart=36,
+                   check=32, theta=[0., 54., 180.], incident=(51., 27., 8.), scratch=tmp_path)
+    direct = facets.solve(body, **options)
+    result = facets.solve(body, mlfma="tuned", mlfma_leaf=32, **options)
+    r = result.report
+    assert 8192 < r["points"] < 16384 and r["mlfma_local_pairs"] == r["points"]**2
+    assert r["gmres_split_phase"] and r["mlfma_first_gap"] < 1e-6
+    assert r["gmres_residual"] <= 3e-6 and r["residual_max"] < 5e-5
+    assert np.linalg.norm(result.jones - direct.jones) < 5e-5 * np.linalg.norm(direct.jones)
+
+
+def test_mlfma_surface_seed_deferred_checks(tmp_path):
+    from scripts import facets, mesh
+
+    if not facets.solver_binary("cuda", mlfma="tuned").is_file():
+        pytest.skip("make build/facets_mlfma")
+    body = mesh.load_mesh("sphere", 5.2, ref=0)
+    kw = dict(index=1.465, loss=0., reach=2.3, max_patch_edge=4., krylov=True,
+              gmres_block=64, gmres_schur=True, gmres_rtol=3e-6, scratch=tmp_path, check=32,
+              theta=[0., 15., 89., 120., 160., 180.], task="fixed", incident=(51., 27., 8.),
+              gmres_restart=4, gmres_check_period=2)
+    with facets.Session(device="cuda", threads=2, mlfma="tuned") as session:
+        baseline = session.solve(body, density=.66, **kw)
+        first = session.solve(body, density=.66, gmres_seed="keep", **kw)
+        second = session.solve(body, density=.43, gmres_seed="consume", **kw)
+        ref = session.solve(body, density=.43, **kw)
+    np.testing.assert_array_equal(first.matrix, baseline.matrix)
+    assert first.report["gmres_estimated"] > 0
+    for initial, sol in enumerate((first, second)):
+        r = sol.report
+        assert r["gmres_initial_products"] == initial
+        assert r["gmres_residual"] <= 3e-6 and r["residual_max"] < 5e-5
+        assert r["gmres_applications"] == (r["gmres_iterations"] + r["gmres_cycles"]
+                                           - r["gmres_estimated"] + initial)
+    assert np.max(abs(second.matrix - ref.matrix) / ref.matrix[:, :1, :1]) < 3e-4

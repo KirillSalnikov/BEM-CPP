@@ -8,9 +8,54 @@ import pytest
 from scipy.spatial.transform import Rotation
 from scipy.special import roots_legendre
 
-from scripts import direct, facets, mesh, project
+from scripts import direct, facets, krylov, mesh, project
 from scripts.direct_so3 import mueller
 from scripts.validate_shapes import check_sphere
+
+
+def test_gmres_product_counts_include_only_executed_checks():
+    report = dict(gmres_iterations=28, gmres_cycles=7, gmres_estimated=2,
+                  gmres_applications=33, gmres_initial_products=0)
+    assert krylov.valid_product_counts(report, 2)
+    assert not krylov.valid_product_counts(report, 1)
+    report.update(gmres_initial_products=1, gmres_applications=34)
+    assert krylov.valid_product_counts(report, 2)
+    for bad in (dict(gmres_applications=36), dict(gmres_estimated=8, gmres_applications=28),
+                dict(gmres_estimated=-1, gmres_applications=37), dict(gmres_initial_products=True)):
+        assert not krylov.valid_product_counts(report | bad, 2)
+    del report["gmres_initial_products"]
+    report.update(gmres_estimated=0, gmres_applications=35)
+    assert krylov.valid_product_counts(report, 1)
+    del report["gmres_estimated"]
+    assert not krylov.valid_product_counts(report, 1)
+
+
+def test_gmres_execution_checks_cover_initial_and_correction_products():
+    plan = dict(gmres_blocks=2, gmres_block_bytes=32, gmres_block_setup_bytes=64,
+                gmres_coarse_sites=0, gmres_coarse_bytes=0, gmres_coarse_setup_bytes=0)
+
+    def check(report, seeded=True, refine=False):
+        krylov.check_execution(report, plan, "facets_mlfma", rays=2, check_period=2, rtol=3e-6,
+                               seeded=seeded, refine=refine)
+
+    # Both incoming currents already satisfy the directly checked tolerance.
+    initial = dict(plan, gmres_iterations=0, gmres_cycles=0, gmres_estimated=0, gmres_initial_products=2,
+                   gmres_initial_rejected=0, gmres_applications=2, gmres_residual=1e-6)
+    check(initial)
+    with pytest.raises(RuntimeError, match="facets_mlfma: gmres_block_setup_bytes=8, expected 64"):
+        check(dict(initial, gmres_block_setup_bytes=8))
+    for r in (float("nan"), -1, 3.1e-6, None):
+        with pytest.raises(RuntimeError, match="residual"):
+            check(dict(initial, gmres_residual=r))
+    with pytest.raises(RuntimeError, match="product counts"):
+        check(dict(initial, gmres_initial_rejected=1))
+    refined = dict(plan, gmres_iterations=11, gmres_cycles=4, gmres_estimated=0, gmres_applications=21,
+                   correction_iterations=6, gmres_residual=3e-6)
+    check(refined, False, True)
+    with pytest.raises(RuntimeError, match="product counts"):
+        check(dict(refined, gmres_applications=15), False, True)
+    with pytest.raises(RuntimeError, match="product counts"):
+        check(dict(refined, gmres_estimated=2, gmres_applications=19), False, True)
 
 
 def test_stream_checkpoint_distinguishes_updates(monkeypatch):
@@ -650,6 +695,17 @@ def test_krylov_sampled_storage_is_bounded():
 
     meta = dict(points=4_000_000, gmres_maps_bytes=0, gmres_intervals=0, gmres_host_near_gib=0)
     assert host_memory(meta, 120_000, 16, 64) == host_memory(meta, 120_000, 8192, 64)
+
+
+def test_sparse_assembly_host_window_budget():
+    from scripts.krylov import host_memory
+
+    def peak(n):
+        meta = dict(points=n, gmres_maps_bytes=0, gmres_intervals=1_000_000, gmres_host_near_gib=0)
+        return host_memory(meta, 64, 2, 64) * facets.GIB
+
+    # One more point for geometry and planning, plus one capped upload window.
+    assert peak(8192) - peak(8191) == pytest.approx(1.10 * (32 * 2 + 512 + 96 + (24 << 20)))
 
 
 def test_pfft_planning_preserves_native_interactions():

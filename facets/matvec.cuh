@@ -126,8 +126,9 @@ __device__ __forceinline__ float split_correction(float r,bool near,float radius
 
 // One warp per target. Each thread carries its own position in the short
 // sorted list of corrected source intervals. There is no dense mask.
+inline constexpr int field_stride=8192;
 template<bool split,bool correction=false,bool local=false,class Offset=int,bool orbit=false,bool exclude_close=false,
-         bool paired=false>
+         bool paired=false,bool short_list=false>
 __global__ void distant_field(Layout g,F* result,int first=0,
                               const Offset* offsets=nullptr,const Correction* pairs=nullptr,
                               const int* ids=nullptr,const int* owner=nullptr,const int* order=nullptr,
@@ -135,6 +136,7 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     // The local path can reuse one evaluation of the Green functions
     // for a second incident direction. The two polarizations stay together.
     static_assert(!paired || local);
+    static_assert(!short_list || local);
     constexpr int rays=paired?2:1,polarizations=2*rays;
     const int target=first+blockIdx.x*blockDim.y+threadIdx.y,lane=threadIdx.x;
     if(target>=g.nodes)return;
@@ -147,7 +149,7 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     CurrentArray<polarizations> sum_field{};
     // Each lane adds at most 256 source fields before starting a new
     // partial sum. This limits cancellation on very large surfaces.
-    constexpr int stride=8192;
+    constexpr int stride=field_stride;
     // With D6h lists, one row is shared. Only source indices change.
     // Use the physical coordinates and currents at the mapped indices.
     const int image=orbit?owner[i]:0;
@@ -155,8 +157,10 @@ __global__ void distant_field(Layout g,F* result,int first=0,
     const Offset begin=(correction||local)?offsets[box]:0;
     // The global pFFT pair index is wide. A single row still fits in int.
     const int count=(correction||local)?int(offsets[box+1]-begin):g.nodes;
-    for(int base=0;base<count;base+=stride) {
-        const int stop=min(count,base+stride);
+    // A checked single chunk lets the compiler drop the second set of
+    // accumulators (48 floats for two rays) throughout the hot loop.
+    for(int base=0;base<(short_list?1:count);base+=stride) {
+        const int stop=short_list?count:min(count,base+stride);
         CurrentArray<polarizations> part{};
         for(int idx=base+lane;idx<stop;idx+=32) {
             int j=idx;

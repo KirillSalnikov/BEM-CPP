@@ -123,10 +123,7 @@ struct RayProducts {
         auto b0=reinterpret_cast<F*>(x.w()),b1=reinterpret_cast<F*>(y.w());
         expand_currents<<<(n+127)/128,128>>>(first,a0);
         expand_currents<<<(n+127)/128,128>>>(second,a1);
-        auto owner=ml.layers[0][0]->owner.ptr;
-        auto order=ml.layers[0][0]->a.ids;
-        distant_field<true,false,true,int,false,false,true><<<(n+1)/2,dim3(32,2)>>>(
-            first,b0,0,ml.offset.ptr,nullptr,ml.local.ptr,owner,order,Correction::radius,second.source,b1);
+        ml.local_field<true>(first,b0,second.source,b1);
         // Share the existing angular workspace between sequential wave transfers.
         ml.apply(first,b0);
         ml.apply(second,b1);

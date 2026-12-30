@@ -276,6 +276,52 @@ template<class T> void upload(DeviceBuffer<T>& b,const std::vector<T>& data) {
     if(!data.empty())b.put(data.data(),data.size());
 }
 
+// The GPU consumes the device buffers in default-stream order. Only
+// the uploads must finish before the CPU can refill this host window.
+struct UploadStage {
+    static constexpr size_t limit=24ULL<<20;
+    unsigned char* data=nullptr;
+    cudaEvent_t ready=nullptr;
+    bool attempted=false;
+    UploadStage()=default;
+    UploadStage(const UploadStage&)=delete;
+    UploadStage& operator=(const UploadStage&)=delete;
+    ~UploadStage() {
+        // Also protect the window on exceptions between copies and record.
+        if(data)cudaStreamSynchronize(nullptr);
+        if(ready)cudaEventDestroy(ready);
+        if(data)cudaFreeHost(data);
+    }
+    bool acquire(size_t bytes){
+        if(bytes>limit)return false;
+        if(!attempted) {
+            attempted=true;
+            checked(cudaGetLastError(),"before quadrature upload");
+            const auto code=cudaMallocHost(reinterpret_cast<void**>(&data),limit);
+            if(code==cudaErrorMemoryAllocation || code==cudaErrorNotSupported) {
+                // Limited page-locked memory only changes transfer mode.
+                const auto pending=cudaGetLastError();
+                if(pending!=code)checked(pending,"quadrature upload");
+                data=nullptr;
+                return false;
+            }
+            checked(code,"allocate sparse quadrature host window");
+            checked(cudaEventCreateWithFlags(&ready,cudaEventDisableTiming),"quadrature upload fence");
+        } else if(ready)checked(cudaEventSynchronize(ready),"quadrature staging window");
+        return data!=nullptr;
+    }
+    template<class T>
+    void send(size_t& off,DeviceBuffer<T>& b,const std::vector<T>& src){
+        if(src.empty())return;
+        const size_t bytes=sizeof(T)*src.size();
+        if(bytes>limit-off)throw std::logic_error("quadrature upload exceeds staging window");
+        b.reserve(src.size());
+        std::memcpy(data+off,src.data(),bytes);
+        checked(cudaMemcpyAsync(b.ptr,data+off,bytes,cudaMemcpyHostToDevice),"stage sparse quadrature");
+        off+=bytes;
+    }
+};
+
 struct Engine {
     DeviceBuffer<Node> gauss_nodes,cardinal;
     DeviceBuffer<Details> axes;
@@ -286,6 +332,7 @@ struct Engine {
     DeviceBuffer<Transfer> rows;
     std::vector<std::vector<int>> maps;
     int max_order=0;
+    UploadStage stage;
     void setup(const Products& g) {
         std::vector<Node> base;
         std::vector<Details> meta;
@@ -380,8 +427,17 @@ struct Engine {
                 info.strips+=count;info.pairs+=end-first;info.batches++;
                 const double before=seconds();
                 rules(order);
-                upload(targets,target);upload(strips,strip);upload(pieces,piece);
-                upload(vertical_basis,vertical);upload(rows,row);
+                const size_t bytes_needed=target.size()*sizeof(Target)+strip.size()*sizeof(Strip)+
+                    piece.size()*sizeof(Piece)+vertical.size()*sizeof(double)+row.size()*sizeof(Transfer);
+                if(sparse && sites>=8192 && stage.acquire(bytes_needed)) {
+                    size_t off=0;
+                    stage.send(off,targets,target);stage.send(off,strips,strip);stage.send(off,pieces,piece);
+                    stage.send(off,vertical_basis,vertical);stage.send(off,rows,row);
+                    checked(cudaEventRecord(stage.ready),"record quadrature upload");
+                } else {
+                    upload(targets,target);upload(strips,strip);upload(pieces,piece);
+                    upload(vertical_basis,vertical);upload(rows,row);
+                }
                 work.reserve(size_t(count)*pitch);
                 const Projection proj{targets.ptr,axes.ptr,cardinal.ptr,gauss_nodes.ptr,strips.ptr,
                     pieces.ptr,vertical_basis.ptr,rows.ptr,weights.ptr,work.ptr,pitch,first_site,sparse};

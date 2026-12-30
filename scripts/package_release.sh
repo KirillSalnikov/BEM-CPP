@@ -24,7 +24,7 @@ if [ "$mode" != source ]; then
     mkdir "$stage/$folder/build"
     bins=(prism facets fixed post backscatter compact_so3 far)
     if [ "$mode" = cuda ]; then
-        bins+=(prism_cuda facets_cuda fixed_cuda post_cuda backscatter_cuda)
+        bins+=(prism_cuda facets_cuda facets_mlfma fixed_cuda post_cuda backscatter_cuda)
     fi
     for exe in "${bins[@]}"; do
         install -m755 "build/$exe" "$stage/$folder/build/$exe"

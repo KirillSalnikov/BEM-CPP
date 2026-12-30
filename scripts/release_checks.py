@@ -1,4 +1,4 @@
-"""Reproducible checks of the code, compact data and the two release archives."""
+"""Reproducible checks of the code, compact data and release archives."""
 
 import argparse
 import hashlib
@@ -19,7 +19,7 @@ def entries(files):
     return "".join(f"{sha(p)}  {p.relative_to(ROOT).as_posix()}\n" for p in sorted(files))
 
 
-def fingerprint():
+def source_files():
     names = [
         "VERSION",
         "Makefile",
@@ -28,16 +28,22 @@ def fingerprint():
         "bem",
         "prism",
         "pyproject.toml",
+        "examples/hollow-orientation-ka200.json",
     ]
     files = [ROOT / n for n in names]
-    for folder in ("scripts", "surface", "vendor", "tests", "facets", "examples", "experiments/pfft"):
+    for folder in ("scripts", "surface", "vendor", "tests", "facets", "examples",
+                   "experiments/pfft", "experiments/mlfma"):
         files.extend(
             p
             for p in (ROOT / folder).rglob("*")
             if p.is_file()
             and p.suffix in (".cpp", ".hpp", ".py", ".f90", ".cu", ".cuh", ".sh", ".obj", ".txt")
         )
-    return hashlib.sha256(entries(files).encode()).hexdigest()
+    return files
+
+
+def fingerprint():
+    return hashlib.sha256(entries(source_files()).encode()).hexdigest()
 
 
 def snapshot():
@@ -81,22 +87,34 @@ def verify_metadata():
 
 
 def archive(path):
+    seen = set()
     names = set()
+    sources = {p.relative_to(ROOT).as_posix(): p for p in source_files()}
+    sources["results/SHA256SUMS"] = RECEIPT
     with tarfile.open(path, "r:gz") as bundle:
         for record in bundle:
             p = Path(record.name)
-            if p.is_absolute() or ".." in p.parts or p.parts[0] != f"BEM-CPP-{VERSION}":
+            if not p.parts or p.is_absolute() or ".." in p.parts or p.parts[0] != f"BEM-CPP-{VERSION}":
                 raise SystemExit(f"unexpected archive path {record.name}")
             if not (record.isfile() or record.isdir()):
                 raise SystemExit(f"unexpected archive member {record.name}")
             name = "/".join(p.parts[1:])
             if (
-                name in names
+                name in seen
                 or p.suffix in (".bin", ".pyc", ".tmp", ".o", ".mod")
                 or "__pycache__" in p.parts
             ):
                 raise SystemExit(f"unexpected archive file {record.name}")
-            names.add(name)
+            seen.add(name)
+            if record.isfile():
+                executable = name in ("bem", "prism") or name.startswith("build/") or name.endswith(".sh")
+                if executable and not record.mode & 0o111:
+                    raise SystemExit(f"missing executable permission {record.name}")
+                if name in sources:
+                    src = sources[name]
+                    if record.size != src.stat().st_size or bundle.extractfile(record).read() != src.read_bytes():
+                        raise SystemExit(f"archive content differs from audited source {record.name}")
+                names.add(name)
     needed = {
         "bem",
         "VERSION",
@@ -111,12 +129,14 @@ def archive(path):
         "vendor/iitm/mstm/LICENSE",
         "examples/greek.obj",
     }
+    needed.update(sources)
     if "linux-x86_64" in path.name:
         needed.update(
             "build/" + n
             for n in ("prism", "facets", "backscatter", "fixed", "post", "far", "compact_so3")
         )
         if "cuda" in path.name:
+            needed.add("build/facets_mlfma")
             needed.update(
                 "build/" + n + "_cuda" for n in ("prism", "facets", "backscatter", "fixed", "post")
             )
@@ -125,6 +145,15 @@ def archive(path):
     if needed - names:
         raise SystemExit(f"missing archive files {sorted(needed - names)}")
     print(f"{path.name} verified")
+
+
+def verify_gpu(path):
+    lines = path.read_text().splitlines()
+    hashes = [line for line in lines if line.startswith("Source SHA256 ")]
+    if (hashes != [f"Source SHA256 {fingerprint()}"]
+            or lines[-2:] != ["MLFMA direct comparison passed", f"BEM-CPP {VERSION} --gpu passed"]):
+        raise SystemExit("GPU audit is missing or belongs to a different source tree")
+    print("GPU audit and release sources match")
 
 
 def main():
@@ -142,13 +171,7 @@ def main():
     elif a.archive:
         archive(a.archive)
     elif a.verify_gpu:
-        report = a.verify_gpu.read_text()
-        if (
-            f"Source SHA256 {fingerprint()}" not in report
-            or f"BEM-CPP {VERSION} --gpu passed" not in report
-        ):
-            raise SystemExit("GPU audit is missing or belongs to a different source tree")
-        print("GPU audit and release sources match")
+        verify_gpu(a.verify_gpu)
     else:
         verify_metadata()
 

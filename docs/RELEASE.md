@@ -11,7 +11,7 @@ BEM-CPP 2.0 решает поверхностное уравнение Мюлл�
 ### Что скачать
 
 - `BEM-CPP-2.0.0-linux-x86_64-cpu.tar.gz` для CPU с OpenMP и BLAS.
-- `BEM-CPP-2.0.0-linux-x86_64-cuda.tar.gz` для CPU и NVIDIA. Включает и сборку CPU.
+- `BEM-CPP-2.0.0-linux-x86_64-cuda.tar.gz` для CPU и NVIDIA. Включает программы CPU и решатель `facets_mlfma` для GMRES с переносом плоских волн.
 - `BEM-CPP-2.0.0-source.tar.gz` для сборки на своей машине.
 - `BEM-CPP-2.0.0-manual-ru.pdf` для быстрого старта.
 

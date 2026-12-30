@@ -218,18 +218,38 @@ struct LocalBlocks {
         }
         // Split a pair of planar systems into small pivoted leaves. The temporary
         // arrays are shared across chunks and the Arnoldi basis is still absent.
-        const int cap=std::min(2*count,int((32ULL<<20)/(matrix*sizeof(float2))));
-        const int chunk=schur?cap-cap%2:cap;
+        const int chunk=op.block_batch;
         if(!chunk)throw std::logic_error("empty GMRES inverse batch");
         DeviceBuffer<float2> batch;
         if(schur)batch.reserve(matrix*chunk);
         DeviceBuffer<float2> temp;
         temp.reserve(matrix*chunk);
+        // All Schur leaves in all chunks occupy the same diagonal slots.
+        // Upload their addresses once. Reserve distinct LU and inverse
+        // status arrays so no result can overwrite an earlier failure.
+        int leaf=w;
+        if(schur)while(leaf>64 && leaf%2==0)leaf/=2;
+        const int leaves=w/leaf;
+        const int checks=schur?2*leaves*chunk+1:chunk;
+        // The smaller pivot array at a Schur leaf pays for the enlarged
+        // address and status lists inside the original per-system allowance.
+        if(size_t(checks+leaf*chunk)*sizeof(int)+size_t(leaves+1)*chunk*sizeof(float2*)>
+           size_t(chunk)*((w+1)*sizeof(int)+2*sizeof(float2*)))
+            throw std::logic_error("local inverse scratch exceeds plan");
         DeviceBuffer<float2*> ptr;
-        std::vector<float2*> addresses(2*chunk);
+        std::vector<float2*> addresses((leaves+1)*chunk);
         DeviceBuffer<int> pivot,info;
-        pivot.reserve(size_t(w)*chunk);info.reserve(chunk);
-        std::vector<int> code(chunk);
+        pivot.reserve(size_t(leaf)*chunk);info.reserve(checks);
+        std::vector<int> code(checks);
+        if(schur) {
+            for(int i=0;i<chunk;++i) {
+                addresses[i]=temp.ptr+matrix*i;
+                for(int l=0;l<leaves;++l)
+                    addresses[(1+l)*chunk+i]=batch.ptr+matrix*i+l*leaf*(w+1);
+            }
+            ptr.put(addresses.data(),addresses.size());
+        }
+        int position=0;
         // Keep the pivoted leaf batch close to saturation. For a split
         // inverse, the two halves use the same scratch after each GEMM.
         auto invert=[&](auto& rec,float2* dst,int size,int amount)->void {
@@ -258,21 +278,30 @@ struct LocalBlocks {
                 product(D,T,C,minus,zero);                   // C <- -S^-1 C A^-1
                 return;
             }
-            for(int i=0;i<amount;++i) {
-                addresses[i]=dst+matrix*i;
-                addresses[i+amount]=temp.ptr+matrix*i;
+            if(!schur) {
+                for(int i=0;i<amount;++i) {
+                    addresses[i]=dst+matrix*i;
+                    addresses[i+amount]=temp.ptr+matrix*i;
+                }
+                ptr.put(addresses.data(),2*amount);
             }
-            ptr.put(addresses.data(),2*amount);
+            if(schur && (size!=leaf || position>=leaves || dst!=batch.ptr+position*leaf*(w+1)))
+                throw std::logic_error("invalid Schur diagonal slot");
+            auto input=schur?ptr.ptr+(position+1)*chunk:ptr.ptr;
+            auto output=schur?ptr.ptr:ptr.ptr+amount;
+            int* status=info.ptr+2*position*amount;
             auto verify=[&] {
                 info.get(code.data(),amount);
                 for(int j=0;j<amount;++j)
                     if(code[j])throw std::runtime_error("singular local block in GMRES");
             };
-            checked(cublasCgetrfBatched(blas,size,ptr.ptr,w,pivot.ptr,info.ptr,amount),"local LU");
-            verify();
-            checked(cublasCgetriBatched(blas,size,ptr.ptr,w,pivot.ptr,ptr.ptr+amount,w,info.ptr,amount),
+            checked(cublasCgetrfBatched(blas,size,input,w,pivot.ptr,status,amount),"local LU");
+            if(schur)status+=amount;
+            else verify();
+            checked(cublasCgetriBatched(blas,size,input,w,pivot.ptr,output,w,status,amount),
                     "local inverse");
-            verify();
+            if(schur)++position;
+            else verify();
             if(w==size)checked(cudaMemcpy(dst,temp.ptr,matrix*amount*sizeof(float2),
                                         cudaMemcpyDeviceToDevice),"store local GMRES inverse");
             else copy_diagonal<<<dim3((size+31)/32,(size+7)/8,amount),dim3(32,8)>>>(dst,temp.ptr,w,size);
@@ -291,13 +320,20 @@ struct LocalBlocks {
                 assemble_local<false><<<grid,dim3(8,8)>>>(op.view,ids.ptr,b,first,0,n,root,dst,first);
             else assemble_local<true><<<grid,dim3(8,8)>>>(op.view,ids.ptr,b,first,0,n,root,dst,first);
             checked(cudaGetLastError(),"assemble Schur blocks");
+            position=0;
             invert(invert,batch.ptr,w,amount);
-            // After a successful getri all info entries are zero.
+            if(position!=leaves)throw std::logic_error("inconsistent Schur diagonal layout");
+            const int last=2*leaves*amount;
+            checked(cudaMemsetAsync(info.ptr+last,0,sizeof(int)),"reset Schur status");
             const int size=int(amount*matrix);
-            pack_inverse<<<(size+255)/256,256>>>(batch.ptr,packed.ptr+matrix*start,size,info.ptr);
+            pack_inverse<<<(size+255)/256,256>>>(batch.ptr,packed.ptr+matrix*start,size,info.ptr+last);
             checked(cudaGetLastError(),"pack Schur inverse");
-            info.get(code.data(),1);
-            if(code[0])throw std::runtime_error("Schur inverse outside FP16 range");
+            // The final chunk can be shorter. Check every LU and inverse
+            // before the right inverse is ever applied.
+            info.get(code.data(),last+1);
+            for(int j=0;j<last;++j)
+                if(code[j])throw std::runtime_error("singular local block in GMRES");
+            if(code[last])throw std::runtime_error("Schur inverse outside FP16 range");
         }
         rhs.reserve(8*order.size());out.reserve(8*order.size());
         op.stats.block_setup=seconds()-tic;
